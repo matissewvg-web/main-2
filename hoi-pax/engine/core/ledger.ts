@@ -25,6 +25,10 @@ function range(key: StatKey): [number, number] {
   }
   if (key === "reputatie") return [0, 100];
   if (key === "vloot") return [0, Infinity];
+  if (key === "werkloosheid") return [0.5, 60];
+  if (key === "beleidsrente") return [-1, 200];
+  if (key === "wisselkoers") return [1, 1000];
+  if (key === "vergrijzing") return [0, 30];
   return RANGES[key] ?? [-Infinity, Infinity];
 }
 

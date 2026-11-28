@@ -2,6 +2,7 @@ import type { Tx } from "../core/ledger.js";
 import { FACTIONS, type Country, type CountryId, type FactionId, type Modifier, type Sector, type WorldState } from "../core/types.js";
 import { lawShift } from "../policy.js";
 import { FACTION_LABEL, gewogenTevredenheid } from "./factions.js";
+import { ministerEffect } from "./kabinet.js";
 
 export interface Deel {
   naam: string;
@@ -22,6 +23,10 @@ export function stabiliteitsDoel(c: Country, modifiers: Modifier[], state?: Worl
   const infl = c.metrics.inflatie - c.basis.inflatie;
   if (infl > 0) d.push({ naam: "Stijgende prijzen", waarde: -Math.min(40, infl * 0.3) });
   for (const m of modifiers) if (m.land === c.id && m.stabiliteitsdoel) d.push({ naam: m.naam, waarde: m.stabiliteitsdoel });
+  const bz = ministerEffect(c, "binnenland");
+  if (bz !== 0) d.push({ naam: `Minister van Binnenlandse Zaken (${bz > 0 ? "sterk" : "zwak"})`, waarde: bz * 1.5 });
+  const wl = c.metrics.werkloosheid - c.basis.werkloosheid;
+  if (wl > 0.05) d.push({ naam: `Werkloosheid (${c.metrics.werkloosheid.toFixed(1)}%)`, waarde: -wl * 0.8 });
   return d;
 }
 

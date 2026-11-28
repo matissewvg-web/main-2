@@ -147,7 +147,8 @@ describe("binnenland", () => {
     const { s: na } = run(s, 16, (st) => computerOrders(st, "FR"));
     expect(na.modifiers.some((m) => m.land === "FR" && m.naam === "Minderheidskabinet")).toBe(true);
     const chk = validate(na, "FR", { type: "belasting", soort: "btw", tarief: na.landen.FR!.belasting.btw + 0.01 });
-    expect(chk.kostPK).toBeCloseTo(1.5 * 1.5, 0); // 1,5 normaal × 1,5 minderheidskabinet, afgerond
+    // 1,5 normaal (plus eventueel steun kopen in het parlement) × 1,5 minderheidskabinet
+    expect(chk.kostPK).toBeGreaterThanOrEqual(1.5 * 1.5 - 0.05);
   });
 
   it("een kaart van de speler wacht op een keuze; zonder keuze valt na twee maanden de standaard", () => {

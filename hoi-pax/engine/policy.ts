@@ -61,4 +61,5 @@ export const LAW_LABEL: Record<LawKind, string> = {
   pers: "perswet",
   dienstplicht: "dienstplicht",
   handel: "handelswet",
+  centralebank: "centralebankwet",
 };

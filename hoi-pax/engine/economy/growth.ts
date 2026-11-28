@@ -2,6 +2,8 @@ import type { Tx } from "../core/ledger.js";
 import { TEKORT_LABEL, TEKORT_STRAF, vijanden } from "../industry/industry.js";
 import { RESOURCES, SECTORS, type WorldState, type Country, type CountryId, type Modifier, type Sector } from "../core/types.js";
 import { rating, SPREAD } from "./credit.js";
+import { monetairGroei } from "./monetair.js";
+import { ministerEffect } from "../politics/kabinet.js";
 import { belastingdruk, lawGrowth, LAW_LABEL } from "../policy.js";
 
 export interface Groeideel {
@@ -10,7 +12,7 @@ export interface Groeideel {
 }
 
 /** Alle redenen waarom een sector dit jaar groeit of krimpt, elk met een getal. */
-export function groeidelen(c: Country, s: Sector, tekortPct: number, modifiers: Modifier[], oorlogOpEigenGrond = false): Groeideel[] {
+export function groeidelen(c: Country, s: Sector, tekortPct: number, modifiers: Modifier[], oorlogOpEigenGrond = false, state?: WorldState): Groeideel[] {
   const d: Groeideel[] = [{ naam: "Structurele groei", waarde: c.trend[s] }];
   const stab = (c.metrics.stabiliteit - c.basis.stabiliteit) * 0.05;
   if (Math.abs(stab) > 1e-6) d.push({ naam: stab < 0 ? "Instabiliteit remt investeringen" : "Stabiliteit trekt investeringen aan", waarde: stab });
@@ -40,6 +42,9 @@ export function groeidelen(c: Country, s: Sector, tekortPct: number, modifiers: 
   if (oorlogOpEigenGrond && !c.basis.oorlog) d.push({ naam: "Oorlog op eigen grondgebied", waarde: -1.5 });
   else if (!oorlogOpEigenGrond && c.basis.oorlog) d.push({ naam: "Geen oorlog meer op eigen grondgebied", waarde: 1.5 });
   for (const l of lawGrowth(c, s)) d.push({ naam: `${LAW_LABEL[l.wet]}: ${c.wetten[l.wet].replace(/_/g, " ")}`, waarde: l.delta });
+  const eco = ministerEffect(c, "economie");
+  if (eco !== 0) d.push({ naam: `Minister van Economische Zaken (${eco > 0 ? "sterk" : "zwak"})`, waarde: eco * 0.15 });
+  if (state) d.push(...monetairGroei(state, c, s));
   for (const m of modifiers) {
     const g = m.land === c.id ? m.groei?.[s] : undefined;
     if (g) d.push({ naam: m.naam, waarde: g });
@@ -59,13 +64,16 @@ export const LANGE_TERMIJN_GROEI = 1.5;
 
 export function groeifase(tx: Tx, id: CountryId, tekortPct: number): void {
   const c = tx.land(id);
+  const voor = c.bbp.landbouw + c.bbp.industrie + c.bbp.diensten + c.bbp.grondstoffen;
   for (const s of SECTORS) {
     // Inhaalgroei en snelle groei vlakken over decennia af richting 1,5% per jaar.
     const conv = (LANGE_TERMIJN_GROEI - c.trend[s]) / 240;
     if (Math.abs(conv) > 1e-9) tx.add(id, `trend.${s}`, conv, conv < 0 ? "Inhaalgroei vlakt af" : "Achterstand wordt ingelopen", "groei");
     const y = c.bbp[s];
-    for (const deel of groeidelen(c, s, tekortPct, tx.state.modifiers, oorlogOpEigenGrond(tx.state, id))) {
+    for (const deel of groeidelen(c, s, tekortPct, tx.state.modifiers, oorlogOpEigenGrond(tx.state, id), tx.state)) {
       tx.add(id, `bbp.${s}`, (y * deel.waarde) / 1200, deel.naam, "groei");
     }
   }
+  const na = c.bbp.landbouw + c.bbp.industrie + c.bbp.diensten + c.bbp.grondstoffen;
+  tx.set(id, "groei", (Math.pow(na / voor, 12) - 1) * 100, "Groei van deze maand op jaarbasis", "groei");
 }

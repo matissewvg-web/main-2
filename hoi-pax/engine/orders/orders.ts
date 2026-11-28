@@ -5,6 +5,7 @@ import { bbpTotaal, type Tx } from "../core/ledger.js";
 import { LAWS, type Country, type CountryId, type LawKind, type SpendKind, type TaxKind, type WorldState } from "../core/types.js";
 import { leen } from "../economy/budget.js";
 import { nieuweRente, rating } from "../economy/credit.js";
+import { stemming, type Stemming } from "../politics/parlement.js";
 import { applyExtra, EXTRA_TYPES, validateExtra, type ExtraOrder } from "./extra.js";
 import { LAW_LABEL, lawIndex, SPEND_LIMIT_DEFENSIE, SPEND_LIMIT_OTHER, TAX_LIMITS } from "../policy.js";
 
@@ -23,6 +24,7 @@ export interface Check {
   vertraging: number; // beurten tot het effect
   omschrijving: string;
   alternatief?: string; // wat wél kan
+  stemming?: Stemming; // hoe het parlement stemt (democratieën)
 }
 
 const govFactor = (c: Country) => (c.regering === "democratie" ? 1 : c.regering === "hybride" ? 0.8 : 0.6);
@@ -112,13 +114,24 @@ export function validate(state: WorldState, id: CountryId, o: Order, reedsUitgeg
     }
   }
 
+  // Parlement: belastingen, uitgaven en wetten hebben een meerderheid nodig.
+  let stem: Stemming | undefined;
+  if ((o.type === "belasting" || o.type === "uitgave" || o.type === "wet") && r.length === 0) {
+    const na = structuredClone(c);
+    if (o.type === "belasting") na.belasting[o.soort] = o.tarief;
+    if (o.type === "uitgave") na.uitgave[o.post] = o.pctBbp;
+    if (o.type === "wet") (na.wetten as Record<string, string>)[o.wet] = o.niveau;
+    stem = stemming(c, na) ?? undefined;
+    if (stem && stem.tekort > 0) kost += stem.extraPK;
+  }
   for (const m of state.modifiers) if (m.land === id && m.kostfactorPK) kost *= m.kostfactorPK;
   kost = Math.round(kost * 10) / 10;
   const beschikbaar = c.metrics.politiekKapitaal - reedsUitgegevenPK;
   if (kost > beschikbaar + 1e-9) {
     r.push(`Kost ${kost.toFixed(1).replace(".", ",")} politiek kapitaal, je hebt er ${beschikbaar.toFixed(1).replace(".", ",")}.`);
   }
-  return { ok: r.length === 0, redenen: r, kostPK: kost, vertraging, omschrijving, ...(alternatief ? { alternatief } : {}) };
+  if (stem && stem.tekort > 0 && kost > beschikbaar + 1e-9) r.push(`Geen meerderheid: ${stem.voor} van 150 zetels voor; ${stem.tekort} zetels steun kopen kost ${stem.extraPK.toFixed(1).replace(".", ",")} extra politiek kapitaal.`);
+  return { ok: r.length === 0, redenen: r, kostPK: kost, vertraging, omschrijving, ...(alternatief ? { alternatief } : {}), ...(stem ? { stemming: stem } : {}) };
 }
 
 /** Voert een (opnieuw gevalideerde) order uit binnen een beurt. */

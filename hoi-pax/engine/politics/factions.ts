@@ -1,6 +1,7 @@
 import type { Tx } from "../core/ledger.js";
 import { FACTIONS, type Country, type CountryId, type FactionId } from "../core/types.js";
 import { lawShift } from "../policy.js";
+import { kabinetFacties } from "./kabinet.js";
 
 export const FACTION_LABEL: Record<FactionId, string> = {
   leger: "Leger",
@@ -74,6 +75,13 @@ export const SNELHEID_FACTIE = 0.15;
 export function factieDoel(c: Country, f: FactionId): { naam: string; waarde: number }[] {
   const s = signals(c);
   const out: { naam: string; waarde: number }[] = [];
+  const wl = c.metrics.werkloosheid - c.basis.werkloosheid;
+  if (f === "werknemers" && Math.abs(wl) > 0.05) out.push({ naam: wl > 0 ? "hogere werkloosheid" : "lagere werkloosheid", waarde: -wl * 1.5 });
+  if (c.kabinet) {
+    const nu = kabinetFacties(c)[f];
+    const toen = c.basis.kabinetFacties?.[f] ?? 0;
+    if (nu !== toen) out.push({ naam: nu > toen ? "meer ministers in het kabinet" : "minder ministers in het kabinet", waarde: (nu - toen) * 3 });
+  }
   for (const [k, w] of Object.entries(PREFERENCES[f]) as [Signal, number][]) {
     const v = s[k] * w;
     if (Math.abs(v) > 1e-6) {

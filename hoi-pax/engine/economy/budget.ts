@@ -1,10 +1,12 @@
 import { bbpTotaal, type Tx } from "../core/ledger.js";
 import { SPENDING, TAXES, type Country, type CountryId, type SpendKind, type TaxKind } from "../core/types.js";
 import { TAX_BASE } from "../policy.js";
+import { ministerEffect } from "../politics/kabinet.js";
+import { extraUitkeringen, vergrijzingskosten } from "./arbeid.js";
 
 export interface Begroting {
   inkomsten: Partial<Record<TaxKind | "steun", number>>;
-  uitgaven: Partial<Record<SpendKind | "rente", number>>;
+  uitgaven: Partial<Record<SpendKind | "rente" | "uitkeringen" | "vergrijzing", number>>;
   saldo: number; // per maand, mld (negatief = tekort)
   tekortPct: number; // geannualiseerd, % bbp (positief = tekort)
   inningsgraad: number; // 0-1
@@ -28,7 +30,7 @@ export const SPEND_LABEL: Record<SpendKind, string> = {
 
 /** Hoeveel van de verschuldigde belasting echt binnenkomt. */
 export function inningsgraad(c: Country): number {
-  let g = 0.7 + 0.3 * (c.metrics.stabiliteit / 100);
+  let g = (0.7 + 0.3 * (c.metrics.stabiliteit / 100)) * (1 + 0.02 * ministerEffect(c, "financien"));
   if (c.metrics.inflatie > 50) g *= 50 / c.metrics.inflatie; // geld is waardeloos tegen de tijd dat het binnenkomt
   return g;
 }
@@ -56,6 +58,16 @@ export function berekenBegroting(c: Country): Begroting {
   const rente = (c.metrics.schuld * c.metrics.schuldrente) / 100 / 12;
   uitgaven.rente = rente;
   saldo -= rente;
+  const uitk = extraUitkeringen(c, y);
+  if (Math.abs(uitk) > 1e-9) {
+    uitgaven.uitkeringen = uitk;
+    saldo -= uitk;
+  }
+  const verg = vergrijzingskosten(c, y);
+  if (verg > 0) {
+    uitgaven.vergrijzing = verg;
+    saldo -= verg;
+  }
   return { inkomsten, uitgaven, saldo, tekortPct: (-saldo * 12) / bbpTotaal(c) * 100, inningsgraad: graad };
 }
 
@@ -67,6 +79,8 @@ export function begrotingsfase(tx: Tx, id: CountryId, nieuweRente: number): Begr
   if (b.inkomsten.steun) tx.add(id, "kas", b.inkomsten.steun, "Buitenlandse steun", "begroting");
   for (const s of SPENDING) tx.add(id, "kas", -(b.uitgaven[s] ?? 0), SPEND_LABEL[s], "begroting");
   tx.add(id, "kas", -(b.uitgaven.rente ?? 0), "Rente op de staatsschuld", "begroting");
+  if (b.uitgaven.uitkeringen) tx.add(id, "kas", -b.uitgaven.uitkeringen, b.uitgaven.uitkeringen > 0 ? "Extra werkloosheidsuitkeringen" : "Minder werkloosheidsuitkeringen", "begroting");
+  if (b.uitgaven.vergrijzing) tx.add(id, "kas", -b.uitgaven.vergrijzing, "Vergrijzing (pensioen en zorg)", "begroting");
 
   // Inflatie holt kas en schuld uit (alles staat in vaste dollars).
   const erosie = c.metrics.inflatie / 100 / 12;

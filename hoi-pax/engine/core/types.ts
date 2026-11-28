@@ -34,6 +34,7 @@ export const LAWS = {
   pers: ["vrij", "beperkt", "staatsmedia"],
   dienstplicht: ["vrijwillig", "beperkt", "algemeen"],
   handel: ["vrijhandel", "beschermd", "autarkie"],
+  centralebank: ["onafhankelijk", "politiek"],
 } as const;
 export type LawKind = keyof typeof LAWS;
 export type LawLevel<K extends LawKind = LawKind> = (typeof LAWS)[K][number];
@@ -152,6 +153,11 @@ export const METRICS = [
   "kredietscore", // 0-100, bepaalt de rating
   "reputatie", // 0-100, betrouwbaarheid in de ogen van de wereld
   "vloot", // vlootsterkte, abstracte punten
+  "werkloosheid", // % van de beroepsbevolking
+  "groei", // bbp-groei, % per jaar (afgelopen maand, op jaarbasis)
+  "beleidsrente", // rente van de centrale bank, %
+  "wisselkoers", // index, 100 = start; lager = zwakkere munt
+  "vergrijzing", // extra pensioen- en zorgkosten, % bbp (loopt jaarlijks op)
 ] as const;
 export type MetricKey = (typeof METRICS)[number];
 
@@ -184,6 +190,9 @@ export interface Basis {
   inflatie: number;
   tekort: number; // begrotingstekort bij de start, % bbp (positief = tekort)
   spread: number; // risico-opslag bij de start, %-punt
+  werkloosheid: number;
+  groei: number; // bbp-groei bij de start, % per jaar
+  kabinetFacties: Record<FactionId, number>; // ministers per factie bij de start
   reputatie: number;
   oorlogssteun: number;
   oorlog: boolean; // was al in oorlog bij de start
@@ -210,6 +219,7 @@ export interface Country {
     belastingbasis: number; // ijkfactor zodat de startbegroting klopt
     steunPerMaand: number; // buitenlandse steun, mld per maand
     steunUitrusting: number; // militaire steun, uitrustingseenheden per maand
+    vergrijzingTempo: number; // extra kosten van vergrijzing, % bbp per tien jaar
   };
   basis: Basis;
   wanbetaling: boolean;
@@ -223,9 +233,53 @@ export interface Country {
   tekorten: Record<Resource, number>; // tekort deze maand, 0-1 (voor de speler zichtbaar)
   wachttijd: Record<string, number>; // beurt waarop een besluit/kaart weer kan
   verliezen: number; // gesneuveld, duizend, totaal
-  vlootverdeling: Record<string, number>; // gewicht per zeegebied (standaard 1)
+  vlootverdeling: Record<string, number>;
+  kabinet: Record<Post, Minister | null>;
+  parlement: Partij[]; // leeg = geen echt parlement
+  renteGestuurd: boolean; // de regering zet zelf de rente (alleen met wet centralebank = politiek)
+  energieFactor: number; // olieverbruik t.o.v. de start (kerncentrales, energietransitie) // gewicht per zeegebied (standaard 1)
   persona: Persona | null; // alleen grootmachten met een AI-leider
   geheugen: Herinnering[];
+}
+
+export const POSTEN = ["financien", "economie", "binnenland", "defensie", "buitenland"] as const;
+export type Post = (typeof POSTEN)[number];
+
+export interface Minister {
+  naam: string;
+  factie: FactionId;
+  competentie: number; // 1-5
+  loyaliteit: number; // 0-100
+}
+
+export interface Partij {
+  naam: string;
+  factie: FactionId;
+  zetels: number;
+  inRegering: boolean;
+}
+
+export interface NationaalProject {
+  id: string;
+  land: CountryId;
+  project: string;
+  start: number;
+  klaar: number;
+  kostPerMaand: number;
+  versneld: boolean;
+}
+
+export interface Meting {
+  beurt: number;
+  bbp: number;
+  groei: number;
+  schuldPct: number;
+  tekort: number;
+  inflatie: number;
+  werkloosheid: number;
+  stabiliteit: number;
+  legitimiteit: number;
+  peiling: number;
 }
 
 export interface Bericht {
@@ -286,6 +340,8 @@ export interface WorldState {
   teller: number; // voor unieke id's
   berichten: Bericht[]; // inbox: berichten van leiders (alleen tekst; gevolgen komen uit hun bevelen)
   gesprekken: Record<string, { beurt: number; overtuiging: number }>; // "P>T": indruk uit een gesprek deze beurt
+  nationaleProjecten: NationaalProject[];
+  geschiedenis: Meting[]; // maandcijfers van de speler (voor grafieken)
   einde: { land: CountryId; reden: string; beurt: number } | null; // game over voor de speler
   speler: CountryId | null; // situaties van de speler wachten op een keuze, die van computerlanden niet
 }

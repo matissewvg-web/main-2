@@ -1,5 +1,6 @@
 import { bbpTotaal, type Tx } from "../core/ledger.js";
 import type { Country, CountryId, Rating } from "../core/types.js";
+import { ministerEffect } from "../politics/kabinet.js";
 
 /** Ondergrens van de kredietscore per rating. */
 export const RATING_FLOOR: [Rating, number][] = [
@@ -29,8 +30,10 @@ export function rating(c: Country): Rating {
 
 /** De rente die het land nu op nieuwe obligaties betaalt. */
 export function nieuweRente(c: Country): number {
-  // Reële rente van het land + verwachte inflatie + risico-opslag van de rating.
-  return Math.max(0.5, c.vast.basisrente + c.metrics.inflatie) + SPREAD[rating(c)];
+  // Reële rente van het land + verwachte inflatie + risico-opslag van de rating,
+  // plus de helft van een politiek gestuurde afwijking van de centrale-bankregel.
+  const afwijking = c.renteGestuurd && c.munt !== "euro" ? c.metrics.beleidsrente - Math.max(0, c.vast.basisrente + 2 + 1.5 * (c.metrics.inflatie - 2)) : 0;
+  return Math.max(0.5, c.vast.basisrente + c.metrics.inflatie + afwijking * 0.5) + SPREAD[rating(c)];
 }
 
 export interface Factor {
@@ -50,6 +53,9 @@ export function ruweKredietscore(c: Country, tekortPct: number, metBonus = true)
   if (c.wetten.economie === "oorlogseconomie") f.push({ naam: "Oorlogseconomie", waarde: -5 });
   if (c.wetten.economie === "totale_oorlog") f.push({ naam: "Totale oorlog", waarde: -10 });
   if (c.wanbetaling) f.push({ naam: "Wanbetaling in het verleden", waarde: -40 });
+  const fin = ministerEffect(c, "financien");
+  if (fin !== 0) f.push({ naam: `Minister van Financiën (${fin > 0 ? "sterk" : "zwak"})`, waarde: fin });
+  if (c.wetten.centralebank === "politiek" && c.basis.wetten.centralebank !== "politiek") f.push({ naam: "Centrale bank onder politieke controle", waarde: -6 });
   if (metBonus && c.vast.kredietbonus !== 0) f.push({ naam: "Vertrouwen in munt en instellingen", waarde: c.vast.kredietbonus });
   const score = Math.max(0, Math.min(100, f.reduce((s, x) => s + x.waarde, 0)));
   return { score, factoren: f };

@@ -16,6 +16,11 @@ import { relatiefase } from "./diplomacy/diplomacy.js";
 import { verkiezingsfase } from "./politics/elections.js";
 import { situatiefase } from "./events/situations.js";
 import { inlichtingenfase } from "./intel/intel.js";
+import { centraleBankfase } from "./economy/monetair.js";
+import { arbeidsfase } from "./economy/arbeid.js";
+import { projectenfase } from "./economy/projecten.js";
+import { kabinetfase } from "./politics/kabinet.js";
+import { peiling } from "./politics/elections.js";
 
 export type Orders = Partial<Record<CountryId, Order[]>>;
 
@@ -56,13 +61,16 @@ export function resolveTurn(prev: Readonly<WorldState>, orders: Orders = {}): Tu
   }
 
   industriefase(tx);
+  projectenfase(tx);
   for (const id of ids) {
     const c = tx.land(id);
+    centraleBankfase(tx, id);
     const b = begrotingsfase(tx, id, nieuweRente(c));
     begrotingen[id] = b;
     kredietfase(tx, id, b.tekortPct);
     inflatiefase(tx, id, b.tekortPct);
     groeifase(tx, id, b.tekortPct);
+    arbeidsfase(tx, id);
     legerfase(tx, id);
   }
   oorlogsfase(tx);
@@ -72,12 +80,22 @@ export function resolveTurn(prev: Readonly<WorldState>, orders: Orders = {}): Tu
     factiefase(tx, id);
     politiekfase(tx, id);
     onrustfase(tx, id);
+    kabinetfase(tx, id);
     verkiezingsfase(tx, id);
     regimefase(tx, id);
   }
   situatiefase(tx);
   inlichtingenfase(state);
 
+  if (state.speler && state.landen[state.speler]) {
+    const c = state.landen[state.speler]!;
+    const y = c.bbp.landbouw + c.bbp.industrie + c.bbp.diensten + c.bbp.grondstoffen;
+    state.geschiedenis.push({
+      beurt: state.beurt, bbp: y, groei: c.metrics.groei, schuldPct: (c.metrics.schuld / y) * 100, tekort: begrotingen[state.speler]?.tekortPct ?? 0,
+      inflatie: c.metrics.inflatie, werkloosheid: c.metrics.werkloosheid, stabiliteit: c.metrics.stabiliteit, legitimiteit: c.metrics.legitimiteit, peiling: peiling(c).stand,
+    });
+    if (state.geschiedenis.length > 600) state.geschiedenis.shift();
+  }
   state.beurt += 1;
   state.maand += 1;
   if (state.maand > 12) {

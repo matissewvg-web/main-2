@@ -7,6 +7,7 @@ import type { CountryId, Region, RegionId, Treaty, TreatyType, WorldState } from
 import { embargoTussen, vijanden } from "../industry/industry.js";
 import { inOorlog, kracht } from "../military/army.js";
 import { draagOver } from "../military/war.js";
+import { ministerEffect } from "../politics/kabinet.js";
 
 export const RESTWERELD_BBP = 40000;
 export const MAX_GEHEUGEN = 40;
@@ -71,6 +72,8 @@ export function dealwaarde(state: WorldState, P: CountryId, T: CountryId, clausu
   }
   const herinnering = t.geheugen.filter((h) => h.over === P).reduce((sum, h) => sum + h.gewicht, 0);
   if (herinnering !== 0) delen.push({ naam: `Wat ${t.naam} zich herinnert van ${p.naam}`, waarde: Math.max(-15, Math.min(15, herinnering * 0.5)) });
+  const bz = ministerEffect(p, "buitenland");
+  if (bz !== 0) delen.push({ naam: `Diplomaten van ${p.naam} (${bz > 0 ? "sterk" : "zwak"})`, waarde: bz });
   const krachtP = kracht(p);
   const krachtT = Math.max(1, kracht(t));
   for (const c of clausules) {

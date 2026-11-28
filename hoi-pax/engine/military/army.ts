@@ -4,6 +4,7 @@
 
 import { bbpTotaal, type Tx } from "../core/ledger.js";
 import type { Country, CountryId, WorldState } from "../core/types.js";
+import { ministerEffect } from "../politics/kabinet.js";
 
 export const MAN_PER_DIVISIE = 10; // duizend
 export const UITRUSTING_PER_DIVISIE = 1000;
@@ -65,7 +66,7 @@ export function legerbudget(state: WorldState, c: Country): Legerbudget {
   const dekking = onderhoud > 0 ? Math.min(1, landmacht / onderhoud) : 1;
   const extra = (g: "staal" | "olie" | "chips") => Math.max(0, c.tekorten[g] - c.basis.tekorten[g]);
   const tekort = Math.min(1, Math.max(extra("staal"), extra("chips"), extra("olie") * 0.5));
-  const capaciteit = fabrieken(state, c.id).militair * OUTPUT_PER_FABRIEK * c.leger.efficientie * (1 - tekort);
+  const capaciteit = fabrieken(state, c.id).militair * OUTPUT_PER_FABRIEK * c.leger.efficientie * (1 - tekort) * (1 + 0.03 * ministerEffect(c, "defensie"));
   const productie = Math.max(0, Math.min(capaciteit, Math.max(0, landmacht - onderhoud) / KOST_EENHEID));
   return { landmacht, onderhoud, dekking, capaciteit, productie };
 }

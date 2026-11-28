@@ -25,7 +25,7 @@ export function behoefte(state: WorldState, id: CountryId): Record<Resource, num
   const div = state.landen[id]!.leger.divisies;
   return {
     staal: f.civiel * 1 + f.militair * 2,
-    olie: f.civiel * 0.8 + f.militair * 1 + div * 0.3,
+    olie: (f.civiel * 0.8 + f.militair * 1 + div * 0.3) * state.landen[id]!.energieFactor,
     chips: f.civiel * 0.5 + f.militair * 1,
   };
 }

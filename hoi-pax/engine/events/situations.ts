@@ -194,6 +194,27 @@ export const KAARTEN: Kaart[] = [
     computer: "ontslaan",
   },
   {
+    id: "coalitiecrisis",
+    wachttijd: 12,
+    wanneer: (_s, c) => {
+      const p = c.parlement.find((x) => x.inRegering && c.facties[x.factie].tevredenheid < 30);
+      return p ? { titel: `${p.naam} dreigen de coalitie te verlaten`, tekst: `Hun achterban (${p.factie}) zit op ${c.facties[p.factie].tevredenheid.toFixed(0)}. Zonder hen heeft de coalitie ${c.parlement.filter((x) => x.inRegering && x !== p).reduce((s, x) => s + x.zetels, 0)} van de 150 zetels.`, data: { factie: p.factie } } : null;
+    },
+    opties: (_s, _c, data): Optie[] => [
+      { id: "concessie", label: "Concessies doen", uitleg: `Politiek kapitaal -4, ${String(data?.factie)} +6`, effect: (tx, id, sit) => {
+        tx.add(id, "politiekKapitaal", -4, "Concessies aan een coalitiepartner", "situatie");
+        tx.add(id, `factie.${String(sit.data?.factie)}` as never, 6, "Concessies aan een coalitiepartner", "situatie");
+      } },
+      { id: "laten_gaan", label: "Laat ze gaan", uitleg: "De partij verlaat de coalitie", effect: (tx, id, sit) => {
+        const p = tx.land(id).parlement.find((x) => x.factie === sit.data?.factie);
+        if (p) p.inRegering = false;
+        tx.event(id, `${p?.naam ?? "De partij"} verlaat de coalitie.`);
+      } },
+    ],
+    standaard: "laten_gaan",
+    computer: "concessie",
+  },
+  {
     id: "vredesvoorstel",
     wachttijd: 6,
     wanneer: (s, c) => {
@@ -367,6 +388,16 @@ export const BESLUITEN: Besluit[] = [
       tx.add(id, "leger.mankracht", mankrachtMax(tx.state, id) * 0.5, "Algemene mobilisatie", "besluit");
       tx.add(id, "factie.werknemers", -5, "Algemene mobilisatie", "besluit");
       tx.state.modifiers.push({ id: tx.nieuwId("mob"), land: id, naam: "Mobilisatie", oorzaak: "Besluit", groei: { diensten: -1 }, tot: { beurt: tx.state.beurt + 12 } });
+    },
+  },
+  {
+    id: "pensioenhervorming", naam: "Pensioenhervorming (pensioenleeftijd omhoog)", kostPK: 10, wachttijd: 60,
+    uitleg: "Vergrijzingskosten -1,5% van het bbp, werknemers -8, stabiliteit -3",
+    beschikbaar: (_s, c) => (c.metrics.vergrijzing >= 0.5 ? null : `Pas zinvol als de vergrijzingskosten oplopen (nu ${c.metrics.vergrijzing.toFixed(1)}% bbp, minstens 0,5).`),
+    effect: (tx, id) => {
+      tx.add(id, "vergrijzing", -1.5, "Pensioenhervorming", "besluit");
+      tx.add(id, "factie.werknemers", -8, "Pensioenhervorming", "besluit");
+      tx.add(id, "stabiliteit", -3, "Pensioenhervorming", "besluit");
     },
   },
   {

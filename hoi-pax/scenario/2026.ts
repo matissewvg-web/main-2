@@ -20,6 +20,9 @@ import { inningsgraad } from "../engine/economy/budget.js";
 import { RATING_MID, ruweKredietscore, SPREAD } from "../engine/economy/credit.js";
 import { TAX_BASE } from "../engine/policy.js";
 import { markt } from "../engine/industry/industry.js";
+import { taylor } from "../engine/economy/monetair.js";
+import { kabinetFacties, startKabinet } from "../engine/politics/kabinet.js";
+import { startParlement } from "../engine/politics/parlement.js";
 import { MAN_PER_DIVISIE, mankrachtMax, UITRUSTING_PER_DIVISIE } from "../engine/military/army.js";
 import { PERSONAS, ZEEGRENZEN, GRENZEN, LEGERS, maakRegio, MILITAIRE_FABRIEKEN, OPENHEID, REGIO_RIJEN, startEmbargos, startOorlogen, startRelatie, startVerdragen, STEUN_UITRUSTING, VERKIEZINGEN } from "./wereld2026.js";
 
@@ -49,7 +52,7 @@ interface Rij {
   facties?: Partial<Record<FactionId, [number, number]>>; // [invloed, tevredenheid]
 }
 
-const vrede = (pers: Laws["pers"], dienstplicht: Laws["dienstplicht"], handel: Laws["handel"], economie: Laws["economie"] = "vrede"): Laws => ({ economie, pers, dienstplicht, handel });
+const vrede = (pers: Laws["pers"], dienstplicht: Laws["dienstplicht"], handel: Laws["handel"], economie: Laws["economie"] = "vrede"): Laws => ({ economie, pers, dienstplicht, handel , centralebank: "onafhankelijk" });
 
 const RIJEN: Rij[] = [
   { id: "VS", naam: "Verenigde Staten", niveau: 1, regering: "democratie", munt: "eigen", bbp: 30300, sectoren: [0.01, 0.17, 0.79, 0.03], groei: 2.0, schuld: 122, tekort: 6.5, uitgaven: 37, defensie: 3.4, inflatie: 2.8, basisrente: 1.5, schuldrente: 3.4, rating: "AA", belasting: [0.3, 0.21, 0.07, 0.17], stabiliteit: 50, legitimiteit: 60, oorlogssteun: 40, wetten: vrede("vrij", "vrijwillig", "beschermd"), facties: { nationalisten: [18, 55], minderheden: [15, 40] } },
@@ -120,6 +123,11 @@ function maakLand(r: Rij): Country {
       kredietscore: RATING_MID[r.rating],
       reputatie: REPUTATIE[r.id] ?? 60,
       vloot: VLOOT[r.id] ?? 0,
+      werkloosheid: WERKLOOS[r.id] ?? 5,
+      groei: r.groei,
+      beleidsrente: 0, // wordt hieronder gezet volgens de regel van de centrale bank
+      wisselkoers: 100,
+      vergrijzing: 0,
     },
     bbp,
     trend,
@@ -127,7 +135,7 @@ function maakLand(r: Rij): Country {
     uitgave,
     wetten: { ...r.wetten },
     facties,
-    vast: { basisrente: r.basisrente, kredietbonus: 0, belastingbasis: 1, steunPerMaand: r.steun ?? 0, steunUitrusting: STEUN_UITRUSTING[r.id] ?? 0 },
+    vast: { basisrente: r.basisrente, kredietbonus: 0, belastingbasis: 1, steunPerMaand: r.steun ?? 0, steunUitrusting: STEUN_UITRUSTING[r.id] ?? 0, vergrijzingTempo: VERGRIJZING[r.id] ?? 0.5 },
     basis: {
       belasting: { ...belasting },
       uitgave: { ...uitgave },
@@ -142,6 +150,9 @@ function maakLand(r: Rij): Country {
       oorlogssteun: r.oorlogssteun,
       oorlog: r.id === "RU" || r.id === "UA",
       tekorten: { staal: 0, olie: 0, chips: 0 },
+      werkloosheid: WERKLOOS[r.id] ?? 5,
+      groei: r.groei,
+      kabinetFacties: {} as Record<FactionId, number>,
     },
     wanbetaling: false,
     leger: { divisies: 0, uitrusting: 0, mankracht: 0, organisatie: 0, ervaring: 0, efficientie: 0.8 },
@@ -154,9 +165,22 @@ function maakLand(r: Rij): Country {
     wachttijd: {},
     verliezen: 0,
     vlootverdeling: {},
+    kabinet: {} as Country["kabinet"],
+    parlement: [],
+    renteGestuurd: false,
+    energieFactor: 1,
     persona: PERSONAS[r.id] ?? null,
     geheugen: [],
   };
+
+  if (POLITIEKE_CB.includes(r.id)) {
+    c.wetten.centralebank = "politiek";
+    c.basis.wetten.centralebank = "politiek";
+  }
+  c.parlement = startParlement(c);
+  const coalitie = c.parlement.filter((p) => p.inRegering).sort((a, b) => b.zetels - a.zetels).map((p) => p.factie);
+  c.kabinet = startKabinet(c, coalitie);
+  c.basis.kabinetFacties = kabinetFacties(c);
 
   // IJking 1: belastingbasis zodat inkomsten = uitgaven - tekort - steun.
   const y = bbpTotaal(c);
@@ -172,6 +196,13 @@ function maakLand(r: Rij): Country {
 
 /** Vlootsterkte bij de start (abstract: een vliegdekschipgroep is ongeveer 25 punten). */
 const VLOOT: Record<string, number> = { VS: 300, CN: 250, RU: 90, VK: 70, FR: 60, JP: 80, IN: 60, DE: 25, TR: 40, IR: 20, NL: 12, BE: 3, PL: 8, UA: 2 };
+
+/** Werkloosheid eind 2025 (afgeronde schattingen, nationale definities kunnen afwijken). */
+const WERKLOOS: Record<string, number> = { VS: 4.3, CN: 5.2, RU: 2.3, DE: 3.6, FR: 7.5, VK: 4.8, JP: 2.5, IN: 7.5, TR: 8.5, PL: 3.0, NL: 3.9, BE: 6.0, IR: 9.0, UA: 11 };
+/** Extra pensioen- en zorgkosten door vergrijzing, % bbp per tien jaar (ruwe schatting). */
+const VERGRIJZING: Record<string, number> = { VS: 0.4, CN: 0.9, RU: 0.5, DE: 0.8, FR: 0.5, VK: 0.4, JP: 1.0, IN: 0.2, TR: 0.4, PL: 0.8, NL: 0.6, BE: 0.6, IR: 0.3, UA: 0.5 };
+/** Landen waar de regering de centrale bank in de praktijk stuurt. */
+const POLITIEKE_CB = ["CN", "RU", "IR", "TR"];
 
 const REPUTATIE: Record<string, number> = { VS: 55, CN: 45, RU: 25, DE: 70, FR: 65, VK: 65, JP: 70, IN: 60, TR: 45, PL: 65, NL: 70, BE: 70, IR: 20, UA: 65 };
 
@@ -225,12 +256,14 @@ export function scenario2026(speler: string | null = null): WorldState {
       c.basisAngst[x] = c.relaties[x]!.angst;
     }
   }
+  for (const c of Object.values(landen)) c.metrics.beleidsrente = 0;
   const state: WorldState = {
     beurt: 0, jaar: 2026, maand: 1, landen, wachtrij: [], modifiers: [], regios,
     oorlogen: startOorlogen(), frontorders: [], verdragen: startVerdragen(), embargos: startEmbargos(),
-    projecten: [], situaties: [], inlichtingen: {}, teller: 0, gesprekken: {}, berichten: [], einde: null, speler,
+    projecten: [], situaties: [], inlichtingen: {}, teller: 0, gesprekken: {}, berichten: [], nationaleProjecten: [], geschiedenis: [], einde: null, speler,
   };
   for (const c of Object.values(landen)) c.leger.mankracht = Math.max(0, mankrachtMax(state, c.id) - c.leger.divisies * MAN_PER_DIVISIE);
+  for (const c of Object.values(landen)) c.metrics.beleidsrente = taylor(state, c);
   const m = markt(state);
   for (const c of Object.values(landen)) {
     c.tekorten = { ...m.tekort[c.id]! };

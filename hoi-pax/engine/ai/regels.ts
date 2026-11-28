@@ -7,6 +7,8 @@ import type { CountryId, FactionId, WorldState } from "../core/types.js";
 import { berekenBegroting } from "../economy/budget.js";
 import { validate, type Order } from "../orders/orders.js";
 import { ONRUST_MIN_INVLOED } from "../politics/stability.js";
+import { kandidaten } from "../politics/kabinet.js";
+import { POSTEN } from "../core/types.js";
 import { vijanden } from "../industry/industry.js";
 import { inOorlog, MAN_PER_DIVISIE, vulling } from "../military/army.js";
 import { berekenGevecht, frontRegios } from "../military/war.js";
@@ -50,6 +52,16 @@ export function regelOrders(state: WorldState, id: CountryId): Order[] {
       orders.push(p.order);
       uitgegeven += p.kost;
     }
+  }
+
+  // 1b. Een vacante ministerpost vullen met de meest competente kandidaat.
+  for (const post of POSTEN) {
+    if (c.kabinet[post]) continue;
+    const k = kandidaten(state, id, post);
+    const beste = k.map((x, i) => [x.competentie, i] as const).sort((a, b) => b[0] - a[0])[0]![1];
+    const p = probeer(state, id, [{ type: "benoem", post, kandidaat: beste }], uitgegeven);
+    if (p) { orders.push(p.order); uitgegeven += p.kost; }
+    break;
   }
 
   // 2. Loopt het tekort uit de hand of stijgt de schuld te hard: bezuinigen of belasting omhoog.

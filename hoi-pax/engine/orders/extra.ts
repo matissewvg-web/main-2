@@ -10,6 +10,11 @@ import { MAN_PER_DIVISIE, UITRUSTING_PER_DIVISIE } from "../military/army.js";
 import { berekenGevecht } from "../military/war.js";
 import { kustgebieden, landingsfactor, VLOOT_BOUWTIJD, VLOOT_KOST, vlootIn, ZEEGEBIEDEN } from "../military/navy.js";
 import type { Check } from "./orders.js";
+import { POSTEN, type FactionId, type Post } from "../core/types.js";
+import { kandidaten, POST_LABEL } from "../politics/kabinet.js";
+import { coalitieZetels } from "../politics/parlement.js";
+import { taylor } from "../economy/monetair.js";
+import { MAX_NATIONALE_PROJECTEN, projectKost, PROJECTEN } from "../economy/projecten.js";
 
 export type ExtraOrder =
   | { type: "bouw"; regio: RegionId; soort: "civiel" | "militair" | "infra" }
@@ -24,11 +29,19 @@ export type ExtraOrder =
   | { type: "besluit"; id: string }
   | { type: "kies"; situatie: string; optie: string }
   | { type: "inlichtingen"; doel: CountryId; bedrag: number }
+  | { type: "benoem"; post: Post; kandidaat: number }
+  | { type: "ontsla"; post: Post }
+  | { type: "rente"; niveau: number }
+  | { type: "rente_regel" }
+  | { type: "project"; project: string }
+  | { type: "project_versnel"; project: string }
+  | { type: "project_stop"; project: string }
+  | { type: "coalitie"; factie: FactionId; aan: boolean }
   | { type: "vloot_bouw"; punten: number }
   | { type: "vloot_verdeel"; zone: string; gewicht: number }
   | { type: "gesprek"; met: CountryId; overtuiging: number; samenvatting: string };
 
-export const EXTRA_TYPES = new Set(["bouw", "rekruteer", "demobiliseer", "oorlog", "aanval", "stop_aanval", "embargo", "voorstel", "verbreek", "besluit", "kies", "inlichtingen", "gesprek", "vloot_bouw", "vloot_verdeel"]);
+export const EXTRA_TYPES = new Set(["bouw", "rekruteer", "demobiliseer", "oorlog", "aanval", "stop_aanval", "embargo", "voorstel", "verbreek", "besluit", "kies", "inlichtingen", "gesprek", "vloot_bouw", "vloot_verdeel", "benoem", "ontsla", "rente", "rente_regel", "project", "project_versnel", "project_stop", "coalitie"]);
 
 const nl1 = (x: number) => x.toFixed(1).replace(".", ",");
 
@@ -159,6 +172,64 @@ export function validateExtra(state: WorldState, id: CountryId, o: ExtraOrder): 
       if (o.optie === "onderhandelen" && c.metrics.politiekKapitaal < 4) r.push("Onderhandelen kost 4 politiek kapitaal.");
       break;
     }
+    case "benoem": {
+      const k = POSTEN.includes(o.post) ? kandidaten(state, id, o.post)[o.kandidaat] : undefined;
+      omschrijving = k ? `${k.naam} (${k.factie}, competentie ${k.competentie}) benoemen tot minister van ${POST_LABEL[o.post]}` : "minister benoemen";
+      if (!POSTEN.includes(o.post)) r.push(`Onbekende post. Kies uit: ${POSTEN.join(", ")}.`);
+      else if (!k) r.push("Kies kandidaat 0, 1 of 2.");
+      kost = 2 + (c.kabinet[o.post] ? 3 : 0);
+      break;
+    }
+    case "ontsla":
+      omschrijving = `minister van ${POST_LABEL[o.post] ?? o.post} ontslaan`;
+      if (!c.kabinet[o.post]) r.push("Die post is al vacant.");
+      kost = 3;
+      break;
+    case "rente":
+      omschrijving = `beleidsrente op ${nl1(o.niveau)}% (regel: ${nl1(taylor(state, c))}%)`;
+      if (c.munt === "euro") r.push("De ECB bepaalt de rente voor de eurozone.");
+      else if (c.wetten.centralebank !== "politiek") { r.push("De centrale bank is onafhankelijk."); alternatief = "wet centralebank politiek (kost kredietscore en legitimiteit)"; }
+      if (!(o.niveau >= 0 && o.niveau <= 100)) r.push("Rente tussen 0% en 100%.");
+      kost = 1;
+      break;
+    case "rente_regel":
+      omschrijving = "de centrale bank weer de regel laten volgen";
+      if (!c.renteGestuurd) r.push("De bank volgt de regel al.");
+      break;
+    case "project": {
+      const def = PROJECTEN[o.project];
+      if (!def) { r.push(`Onbekend project. Kies uit: ${Object.keys(PROJECTEN).join(", ")}.`); break; }
+      const k = projectKost(state, id, o.project);
+      omschrijving = `${def.naam}: ${nl1(k.totaal)} mld over ${def.maanden} maanden (${nl1(k.perMaand)} mld per maand)`;
+      const lopend = state.nationaleProjecten.filter((p) => p.land === id);
+      if (lopend.some((p) => p.project === o.project)) r.push("Dit project loopt al.");
+      if (lopend.length >= MAX_NATIONALE_PROJECTEN) r.push(`Je hebt al ${MAX_NATIONALE_PROJECTEN} nationale projecten lopen.`);
+      kost = 5;
+      vertraging = def.maanden;
+      break;
+    }
+    case "project_versnel": {
+      const p = state.nationaleProjecten.find((x) => x.land === id && x.project === o.project);
+      omschrijving = `${PROJECTEN[o.project]?.naam ?? o.project} versnellen (+50% per maand, kwart van de resterende tijd eraf)`;
+      if (!p) r.push("Dat project loopt niet.");
+      else if (p.versneld) r.push("Al versneld.");
+      break;
+    }
+    case "project_stop":
+      omschrijving = `${PROJECTEN[o.project]?.naam ?? o.project} stopzetten (betaald geld is weg)`;
+      if (!state.nationaleProjecten.some((x) => x.land === id && x.project === o.project)) r.push("Dat project loopt niet.");
+      kost = 2;
+      break;
+    case "coalitie": {
+      const p = c.parlement.find((x) => x.factie === o.factie);
+      omschrijving = `${p?.naam ?? o.factie} ${o.aan ? "in de coalitie opnemen" : "uit de coalitie zetten"}`;
+      if (!p) { r.push(c.parlement.length ? "Die partij bestaat niet." : "Dit land heeft geen echt parlement."); break; }
+      if (o.aan && p.inRegering) r.push("Die partij zit al in de coalitie.");
+      if (!o.aan && !p.inRegering) r.push("Die partij zit niet in de coalitie.");
+      if (o.aan && c.facties[o.factie].tevredenheid < 40) r.push(`${p.naam} wil niet: hun achterban (${o.factie}) is te ontevreden (${c.facties[o.factie].tevredenheid.toFixed(0)}, nodig 40).`);
+      kost = o.aan ? 6 : 2;
+      break;
+    }
     case "vloot_bouw":
       omschrijving = `${o.punten} vlootpunten bouwen (${nl1(o.punten * VLOOT_KOST)} mld nu, klaar over ${VLOOT_BOUWTIJD} maanden)`;
       if (!(o.punten > 0)) r.push("Aantal moet positief zijn.");
@@ -260,6 +331,56 @@ export function applyExtra(tx: Tx, id: CountryId, o: ExtraOrder, oorzaak: string
     case "inlichtingen":
       investeer(tx, id, o.doel, o.bedrag);
       break;
+    case "benoem": {
+      const k = kandidaten(s, id, o.post)[o.kandidaat]!;
+      const oud = c.kabinet[o.post];
+      if (oud) tx.add(id, `factie.${oud.factie}`, -5, `${oud.naam} ontslagen als minister van ${POST_LABEL[o.post]}`, "kabinet");
+      c.kabinet[o.post] = { ...k };
+      tx.event(id, `${k.naam} is de nieuwe minister van ${POST_LABEL[o.post]} (${k.factie}, competentie ${k.competentie}).`);
+      break;
+    }
+    case "ontsla": {
+      const oud = c.kabinet[o.post]!;
+      c.kabinet[o.post] = null;
+      tx.add(id, `factie.${oud.factie}`, -5, `${oud.naam} ontslagen als minister van ${POST_LABEL[o.post]}`, "kabinet");
+      tx.event(id, `${oud.naam} ontslagen. De post ${POST_LABEL[o.post]} is vacant.`);
+      break;
+    }
+    case "rente":
+      c.renteGestuurd = true;
+      tx.set(id, "beleidsrente", o.niveau, oorzaak, "monetair");
+      break;
+    case "rente_regel":
+      c.renteGestuurd = false;
+      tx.event(id, "De centrale bank volgt weer de regel.");
+      break;
+    case "project": {
+      const def = PROJECTEN[o.project]!;
+      const k = projectKost(s, id, o.project);
+      s.nationaleProjecten.push({ id: tx.nieuwId("np"), land: id, project: o.project, start: s.beurt, klaar: s.beurt + def.maanden, kostPerMaand: k.perMaand, versneld: false });
+      tx.event(id, `Gestart: ${def.naam}, klaar over ${def.maanden} maanden.`);
+      break;
+    }
+    case "project_versnel": {
+      const p = s.nationaleProjecten.find((x) => x.land === id && x.project === o.project)!;
+      const rest = p.klaar - s.beurt;
+      p.klaar = s.beurt + Math.ceil(rest * 0.75);
+      p.kostPerMaand *= 1.5;
+      p.versneld = true;
+      tx.event(id, `${PROJECTEN[o.project]!.naam} versneld: klaar over ${p.klaar - s.beurt} maanden.`);
+      break;
+    }
+    case "project_stop":
+      s.nationaleProjecten = s.nationaleProjecten.filter((x) => !(x.land === id && x.project === o.project));
+      tx.event(id, `${PROJECTEN[o.project]!.naam} stopgezet.`);
+      break;
+    case "coalitie": {
+      const p = c.parlement.find((x) => x.factie === o.factie)!;
+      p.inRegering = o.aan;
+      tx.add(id, `factie.${o.factie}`, o.aan ? 5 : -8, o.aan ? `${p.naam} treedt toe tot de coalitie` : `${p.naam} uit de coalitie gezet`, "parlement");
+      tx.event(id, `${p.naam} ${o.aan ? "treedt toe tot" : "verlaat"} de coalitie. Coalitie: ${coalitieZetels(c)} van 150 zetels.`);
+      break;
+    }
     case "vloot_bouw":
       tx.add(id, "kas", -o.punten * VLOOT_KOST, oorzaak, "vloot");
       s.wachtrij.push({ soort: "stat", beurt: s.beurt + VLOOT_BOUWTIJD, land: id, key: "vloot", delta: o.punten, oorzaak: "Nieuwe schepen in dienst" });

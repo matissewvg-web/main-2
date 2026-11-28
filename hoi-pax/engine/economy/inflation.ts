@@ -1,5 +1,6 @@
 import type { Tx } from "../core/ledger.js";
-import type { Country, CountryId } from "../core/types.js";
+import type { Country, CountryId, WorldState } from "../core/types.js";
+import { monetairInflatie } from "./monetair.js";
 import { lawShift } from "../policy.js";
 
 export interface Ankerdeel {
@@ -8,7 +9,7 @@ export interface Ankerdeel {
 }
 
 /** Waar de inflatie naartoe trekt. Boven 50% en met een tekort versterkt ze zichzelf. */
-export function inflatieAnker(c: Country, tekortPct: number): Ankerdeel[] {
+export function inflatieAnker(c: Country, tekortPct: number, state?: WorldState): Ankerdeel[] {
   const i = c.metrics.inflatie;
   if (i > 50 && tekortPct > 1) {
     return [{ naam: "Hyperinflatie: prijzen stijgen omdat iedereen verwacht dat ze stijgen", waarde: i * 1.04 + 2 }];
@@ -25,13 +26,14 @@ export function inflatieAnker(c: Country, tekortPct: number): Ankerdeel[] {
   if (handel !== 0) delen.push({ naam: "Handelswet", waarde: handel * 1.5 });
   const eco = lawShift(c, "economie");
   if (eco !== 0) delen.push({ naam: "Economiewet (schaarste aan consumptiegoederen)", waarde: eco * 1 });
+  if (state) delen.push(...monetairInflatie(state, c));
   return delen;
 }
 
 export function inflatiefase(tx: Tx, id: CountryId, tekortPct: number): void {
   const c = tx.land(id);
   const snelheid = 0.08;
-  const delen = inflatieAnker(c, tekortPct);
+  const delen = inflatieAnker(c, tekortPct, tx.state);
   // De eerste ankerpost (doel of hyperinflatie) en het uitdoven van de huidige inflatie zijn één beweging.
   const [eerste, ...rest] = delen;
   tx.add(id, "inflatie", ((eerste?.waarde ?? 0) - c.metrics.inflatie) * snelheid, eerste?.naam ?? "Inflatie", "inflatie");
