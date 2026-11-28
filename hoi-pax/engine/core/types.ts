@@ -93,6 +93,17 @@ export interface FrontOrder {
   van: RegionId;
   naar: RegionId;
   divisies: number;
+  /** Door een frontplan gemaakt (wordt elke maand opnieuw gekozen). */
+  plan?: boolean;
+}
+
+/** HoI4-achtig gevechtsplan: divisies op een front tegen één land; de engine kiest elke maand de doelen. */
+export interface Frontplan {
+  land: CountryId;
+  tegen: CountryId;
+  divisies: number;
+  /** Speerpunt: provincie waar het plan naartoe duwt (bv. de hoofdstad). */
+  doel?: RegionId;
 }
 
 export type TreatyType = "handelsverdrag" | "nonagressie" | "alliantie" | "garantie";
@@ -334,6 +345,7 @@ export interface WorldState {
   regios: Record<RegionId, Region>;
   oorlogen: War[];
   frontorders: FrontOrder[];
+  frontplannen: Frontplan[];
   verdragen: Treaty[];
   embargos: Embargo[];
   projecten: Project[];

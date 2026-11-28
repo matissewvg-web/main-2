@@ -4,7 +4,8 @@
 
 import { wisIndex } from "../core/index.js";
 import { bbpTotaal, type Tx } from "../core/ledger.js";
-import { SECTORS, type CountryId, type FrontOrder, type Region, type RegionId, type Terrain, type WorldState } from "../core/types.js";
+import { SECTORS, type CountryId, type FrontOrder, type Frontplan, type Region, type RegionId, type Terrain, type WorldState } from "../core/types.js";
+import { regiosVan } from "../core/index.js";
 import { MAN_PER_DIVISIE, UITRUSTING_PER_DIVISIE, vulling } from "./army.js";
 import { vijanden } from "../industry/industry.js";
 import { landingsfactor } from "./navy.js";
@@ -168,8 +169,70 @@ function verlies(tx: Tx, id: CountryId, divisies: number, fractie: number, oorza
   return mensen;
 }
 
+/** Afstand in km (equirectangulair). */
+function km(a: Region, b: Region): number {
+  const x = (a.lon - b.lon) * Math.cos(((a.lat + b.lat) / 2) * (Math.PI / 180));
+  return Math.sqrt(x * x + (a.lat - b.lat) ** 2) * 111;
+}
+
+/** Hoeveel divisies een land nog vrij heeft naast losse aanvallen en andere plannen. */
+export function vrijVoorPlan(state: WorldState, id: CountryId, behalve?: CountryId): number {
+  const los = state.frontorders.filter((o) => o.land === id && !o.plan).reduce((s, o) => s + o.divisies, 0);
+  const plannen = (state.frontplannen ?? []).filter((p) => p.land === id && p.tegen !== behalve).reduce((s, p) => s + p.divisies, 0);
+  return Math.max(0, state.landen[id]!.leger.divisies - los - plannen);
+}
+
+export interface Planaanval { van: RegionId; naar: RegionId; divisies: number; verhouding: number }
+
+/** Kiest de aanvallen van een frontplan: de zwakste punten van het front (beste verhouding),
+ *  met voorrang voor wat dichter bij het speerpunt ligt. Deterministisch. */
+export function planAanvallen(state: WorldState, p: Frontplan): Planaanval[] {
+  const anderen = state.frontorders.filter((o) => !(o.land === p.land && o.plan));
+  const doel = p.doel ? state.regios[p.doel] : undefined;
+  const kandidaten = new Map<RegionId, { van: RegionId; score: number; verhouding: number }>();
+  for (const r of [...regiosVan(state, p.land)].sort((a, b) => a.id.localeCompare(b.id))) {
+    for (const b of r.buren) {
+      const br = state.regios[b];
+      if (!br || br.land !== p.tegen) continue;
+      const proef = { land: p.land, van: r.id, naar: b, divisies: Math.min(p.divisies, breedte(br)) };
+      const g = berekenGevecht(state, proef, [...anderen, proef]);
+      if (!g) continue;
+      const score = g.verhouding - (doel ? km(br, doel) / 1500 : 0) + (br.land !== br.kern || br.kern === p.land ? 0.3 : 0);
+      const oud = kandidaten.get(b);
+      if (!oud || score > oud.score) kandidaten.set(b, { van: r.id, score, verhouding: g.verhouding });
+    }
+  }
+  const lijst = [...kandidaten.entries()].sort((a, b) => b[1].score - a[1].score || a[0].localeCompare(b[0]));
+  if (!lijst.length || p.divisies < 1) return [];
+  // Niet versnipperen: ongeveer één aanval per 12 divisies, hoogstens 6 tegelijk.
+  const n = Math.max(1, Math.min(6, lijst.length, Math.floor(p.divisies / 12)));
+  const gekozen = lijst.slice(0, n);
+  const per = Math.floor(p.divisies / n);
+  let rest = p.divisies - per * n;
+  return gekozen.map(([naar, k]) => {
+    const d = per + (rest-- > 0 ? 1 : 0);
+    return { van: k.van, naar, divisies: d, verhouding: k.verhouding };
+  });
+}
+
+/** Zet de frontplannen om in aanvallen voor deze maand. */
+export function voerPlannenUit(state: WorldState): void {
+  state.frontplannen = (state.frontplannen ?? []).filter((p) => state.landen[p.land] && vijanden(state, p.land, p.tegen));
+  state.frontorders = state.frontorders.filter((o) => !o.plan);
+  for (const p of [...state.frontplannen].sort((a, b) => (a.land + a.tegen).localeCompare(b.land + b.tegen))) {
+    const max = vrijVoorPlan(state, p.land, p.tegen);
+    const plan = { ...p, divisies: Math.min(p.divisies, max) };
+    for (const a of planAanvallen(state, plan)) {
+      if (a.divisies < 1) continue;
+      state.frontorders = state.frontorders.filter((o) => !(o.land === p.land && o.naar === a.naar));
+      state.frontorders.push({ land: p.land, van: a.van, naar: a.naar, divisies: a.divisies, plan: true });
+    }
+  }
+}
+
 export function oorlogsfase(tx: Tx): void {
   const s = tx.state;
+  voerPlannenUit(s);
   // Ongeldige orders vallen weg (regio verloren, geen oorlog meer).
   s.frontorders = s.frontorders.filter((o) => berekenGevecht(s, o) !== null);
   const gevechten = s.frontorders.map((o) => berekenGevecht(s, o)!).filter(Boolean);

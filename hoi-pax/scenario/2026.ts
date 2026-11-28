@@ -256,7 +256,7 @@ export function scenario2026(speler: string | null = null): WorldState {
   for (const c of Object.values(landen)) c.metrics.beleidsrente = 0;
   const state: WorldState = {
     beurt: 0, jaar: 2026, maand: 1, landen, wachtrij: [], modifiers: [], regios,
-    oorlogen: startOorlogen(), frontorders: [], verdragen: startVerdragen(), embargos: startEmbargos(),
+    oorlogen: startOorlogen(), frontorders: [], frontplannen: [], verdragen: startVerdragen(), embargos: startEmbargos(),
     projecten: [], situaties: [], inlichtingen: {}, teller: 0, gesprekken: {}, berichten: [], nationaleProjecten: [], geschiedenis: [], einde: null, speler,
   };
   for (const c of Object.values(landen)) c.leger.mankracht = Math.max(0, mankrachtMax(state, c.id) - c.leger.divisies * MAN_PER_DIVISIE);

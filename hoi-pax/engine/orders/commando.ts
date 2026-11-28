@@ -6,7 +6,7 @@ import type { Clausule } from "../diplomacy/diplomacy.js";
 import { BOUW } from "../industry/industry.js";
 import type { Order } from "./orders.js";
 
-export const COMMANDO_ORDERS = ["belasting", "uitgave", "lenen", "bijdrukken", "wet", "bouw", "rekruteer", "demobiliseer", "oorlog", "aanval", "stopaanval", "embargo", "verbreek", "besluit", "inlichtingen", "kies", "voorstel", "vloot", "benoem", "ontsla", "rente", "project", "coalitie"];
+export const COMMANDO_ORDERS = ["belasting", "uitgave", "lenen", "bijdrukken", "wet", "bouw", "rekruteer", "demobiliseer", "oorlog", "aanval", "stopaanval", "embargo", "verbreek", "besluit", "inlichtingen", "kies", "voorstel", "vloot", "benoem", "ontsla", "rente", "project", "coalitie", "front"];
 
 export function parseCommando(state: WorldState, speler: CountryId, cmd: string, args: string[]): Order | string {
   const getal = (s: string | undefined) => Number((s ?? "").replace("%", "").replace(",", "."));
@@ -42,6 +42,13 @@ export function parseCommando(state: WorldState, speler: CountryId, cmd: string,
     case "demobiliseer": return { type: "demobiliseer", aantal: Math.round(getal(args[0])) };
     case "oorlog": return { type: "oorlog", doel: (args[0] ?? "").toUpperCase() };
     case "aanval": return { type: "aanval", van: (args[0] ?? "").toUpperCase(), naar: (args[1] ?? "").toUpperCase(), divisies: Math.round(getal(args[2])) };
+    // front RU 40 [UA-14]  |  front RU stop
+    case "front": {
+      const tegen = (args[0] ?? "").toUpperCase();
+      if (args[1] === "stop") return { type: "frontplan_stop", tegen };
+      const doel = args[2]?.toUpperCase();
+      return { type: "frontplan", tegen, divisies: Math.round(getal(args[1])), ...(doel ? { doel } : {}) };
+    }
     case "stopaanval": return { type: "stop_aanval", naar: (args[0] ?? "").toUpperCase() };
     case "embargo": return { type: "embargo", doel: (args[0] ?? "").toUpperCase(), aan: args[1] !== "uit" };
     case "verbreek": return { type: "verbreek", met: (args[0] ?? "").toUpperCase(), verdrag: (args[1] ?? "") as never };

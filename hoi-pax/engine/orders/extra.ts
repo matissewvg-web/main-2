@@ -7,7 +7,7 @@ import { BESLUITEN, besluitStatus, kiesOptie, situatieOpties } from "../events/s
 import { BOUW, MAX_PROJECTEN, vijanden } from "../industry/industry.js";
 import { investeer, niveau } from "../intel/intel.js";
 import { MAN_PER_DIVISIE, UITRUSTING_PER_DIVISIE } from "../military/army.js";
-import { berekenGevecht } from "../military/war.js";
+import { berekenGevecht, voerPlannenUit, vrijVoorPlan } from "../military/war.js";
 import { kustgebieden, landingsfactor, VLOOT_BOUWTIJD, VLOOT_KOST, vlootIn, ZEEGEBIEDEN } from "../military/navy.js";
 import type { Check } from "./orders.js";
 import { POSTEN, type FactionId, type Post } from "../core/types.js";
@@ -27,6 +27,8 @@ export type ExtraOrder =
   | { type: "voorstel"; aan: CountryId; clausules: Clausule[] }
   | { type: "verbreek"; met: CountryId; verdrag: TreatyType }
   | { type: "besluit"; id: string }
+  | { type: "frontplan"; tegen: CountryId; divisies: number; doel?: RegionId }
+  | { type: "frontplan_stop"; tegen: CountryId }
   | { type: "kies"; situatie: string; optie: string }
   | { type: "inlichtingen"; doel: CountryId; bedrag: number }
   | { type: "benoem"; post: Post; kandidaat: number }
@@ -41,7 +43,7 @@ export type ExtraOrder =
   | { type: "vloot_verdeel"; zone: string; gewicht: number }
   | { type: "gesprek"; met: CountryId; overtuiging: number; samenvatting: string };
 
-export const EXTRA_TYPES = new Set(["bouw", "rekruteer", "demobiliseer", "oorlog", "aanval", "stop_aanval", "embargo", "voorstel", "verbreek", "besluit", "kies", "inlichtingen", "gesprek", "vloot_bouw", "vloot_verdeel", "benoem", "ontsla", "rente", "rente_regel", "project", "project_versnel", "project_stop", "coalitie"]);
+export const EXTRA_TYPES = new Set(["bouw", "rekruteer", "demobiliseer", "oorlog", "aanval", "stop_aanval", "embargo", "voorstel", "verbreek", "besluit", "kies", "inlichtingen", "gesprek", "vloot_bouw", "vloot_verdeel", "benoem", "ontsla", "rente", "rente_regel", "project", "project_versnel", "project_stop", "coalitie", "frontplan", "frontplan_stop"]);
 
 const nl1 = (x: number) => x.toFixed(1).replace(".", ",");
 
@@ -124,6 +126,21 @@ export function validateExtra(state: WorldState, id: CountryId, o: ExtraOrder): 
       if (!(o.divisies > 0) || o.divisies + elders > c.leger.divisies) r.push(`Je hebt ${nl1(c.leger.divisies - elders)} divisies vrij.`);
       break;
     }
+    case "frontplan": {
+      const doel = o.doel ? state.regios[o.doel] : undefined;
+      omschrijving = `frontplan tegen ${naam(o.tegen)}: ${o.divisies} divisies${doel ? `, speerpunt ${doel.naam}` : ""}`;
+      if (!bestaat(o.tegen)) break;
+      if (!vijanden(state, id, o.tegen)) r.push(`Je bent niet in oorlog met ${naam(o.tegen)}.`);
+      else if (!Object.values(state.regios).some((x) => x.land === id && x.buren.some((b) => state.regios[b]?.land === o.tegen))) r.push(`Er is geen landfront met ${naam(o.tegen)}. Val over zee aan vanaf een kustprovincie.`);
+      const vrij = vrijVoorPlan(state, id, o.tegen);
+      if (!(o.divisies >= 1) || o.divisies > vrij) r.push(`Je hebt ${nl1(vrij)} divisies vrij voor dit front.`);
+      if (o.doel && (!doel || doel.land !== o.tegen)) r.push("Het speerpunt moet een provincie van de vijand zijn.");
+      break;
+    }
+    case "frontplan_stop":
+      omschrijving = `frontplan tegen ${naam(o.tegen)} stoppen (troepen graven zich in)`;
+      if (!(state.frontplannen ?? []).some((p) => p.land === id && p.tegen === o.tegen)) r.push("Daar loopt geen frontplan.");
+      break;
     case "stop_aanval":
       omschrijving = `aanval op ${state.regios[o.naar]?.naam ?? o.naar} stoppen`;
       if (!state.frontorders.some((f) => f.land === id && f.naar === o.naar)) r.push("Daar loopt geen aanval.");
@@ -289,6 +306,18 @@ export function applyExtra(tx: Tx, id: CountryId, o: ExtraOrder, oorzaak: string
     }
     case "stop_aanval":
       s.frontorders = s.frontorders.filter((f) => !(f.land === id && f.naar === o.naar));
+      break;
+    case "frontplan": {
+      s.frontplannen = (s.frontplannen ?? []).filter((p) => !(p.land === id && p.tegen === o.tegen));
+      s.frontplannen.push({ land: id, tegen: o.tegen, divisies: o.divisies, ...(o.doel ? { doel: o.doel } : {}) });
+      voerPlannenUit(s);
+      const aanvallen = s.frontorders.filter((f) => f.plan && f.land === id && s.regios[f.naar]?.land === o.tegen);
+      tx.event(id, `Frontplan tegen ${s.landen[o.tegen]!.naam}: ${o.divisies} divisies, aanvallen op ${aanvallen.map((f) => s.regios[f.naar]!.naam).join(", ") || "nog geen geschikt doel"}.`);
+      break;
+    }
+    case "frontplan_stop":
+      s.frontplannen = (s.frontplannen ?? []).filter((p) => !(p.land === id && p.tegen === o.tegen));
+      s.frontorders = s.frontorders.filter((f) => !(f.plan && f.land === id && s.regios[f.naar]?.land === o.tegen));
       break;
     case "embargo":
       if (o.aan) stelEmbargoIn(tx, id, o.doel, oorzaak);

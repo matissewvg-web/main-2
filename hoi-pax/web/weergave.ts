@@ -13,7 +13,9 @@ import { HORIZON, oorzaakVerschil, waarom, type Quote, type Snapshot } from "../
 import { BOUW } from "../engine/industry/industry.js";
 import { dossier } from "../engine/intel/intel.js";
 import { fabrieken, legerbudget, mankrachtMax, vulling } from "../engine/military/army.js";
-import { berekenGevecht } from "../engine/military/war.js";
+import { berekenGevecht, planAanvallen, vrijVoorPlan } from "../engine/military/war.js";
+import { validate } from "../engine/orders/orders.js";
+import { vlag } from "./vlaggen.js";
 import { kustgebieden, overwicht, vlootIn, ZEEGEBIEDEN } from "../engine/military/navy.js";
 import { gevaren } from "../engine/politics/stability.js";
 import type { Krant } from "../engine/news/news.js";
@@ -111,10 +113,76 @@ export function htmlLeger(state: WorldState, id: CountryId): string {
   <tr><td>Productie</td><td class="n">${nl(b.productie, 0)} van max ${nl(b.capaciteit, 0)} per maand</td></tr>
   <tr><td>Fabrieken</td><td class="n">${nl(f.civiel, 0)} civiel · ${nl(f.militair, 0)} militair</td></tr>
   <tr><td>Tekorten</td><td class="n">${Object.entries(c.tekorten).map(([k, v]) => `${k} ${nl(v * 100, 0)}%`).join(" · ")}</td></tr></table>
-  ${aanvallen ? `<h3>Aanvallen</h3><table><tr><th>Front</th><th class="n">Div</th><th class="n">Verh.</th><th class="n">Voortgang</th><th></th></tr>${aanvallen}</table>` : ""}
+  ${htmlFronten(state, id)}
+  ${aanvallen ? `<h3>Aanvallen deze maand</h3><table><tr><th>Front</th><th class="n">Div</th><th class="n">Verh.</th><th class="n">Voortgang</th><th></th></tr>${aanvallen}</table>` : ""}
   ${kustgebieden(id).length ? `<h3>Vloot: ${nl(c.metrics.vloot, 0)} punten</h3><table><tr><th>Zeegebied</th><th class="n">Sterkte</th><th class="n">Overwicht</th><th class="n">Gewicht</th></tr>${kustgebieden(id).map((z) => `<tr><td>${esc(ZEEGEBIEDEN[z]!.naam)}</td><td class="n">${nl(vlootIn(state, id, z), 0)}</td><td class="n">${state.oorlogen.length ? nl(Math.min(10, overwicht(state, id, z)), 1) : "–"}</td><td class="n"><button data-cmd="vloot ${z} ${(c.vlootverdeling[z] ?? 1) + 1}">+</button> ${nl(c.vlootverdeling[z] ?? 1, 0)} <button data-cmd="vloot ${z} ${Math.max(0, (c.vlootverdeling[z] ?? 1) - 1)}">−</button></td></tr>`).join("")}</table><div class="knoprij"><button data-cmd="vloot bouw 10">10 vlootpunten bouwen (15 mld, 24 mnd)</button></div><p class="zwak">Landen over zee vraagt overwicht 0,5+; onder 0,67 in al je zeeën ben je geblokkeerd (import halveert).</p>` : ""}
   <div class="knoprij"><button data-cmd="rekruteer 5">5 divisies opleiden</button><button data-cmd="demobiliseer 5">5 demobiliseren</button></div>
-  <p class="zwak">Aanvallen: klik een eigen regio aan het front op de kaart, dan een vijandelijke buur.</p>`;
+  <p class="zwak">Losse aanval: klik een eigen provincie aan het front op de kaart, dan een vijandelijke buur.</p>`;
+}
+
+/** HoI4-achtige fronten: per vijand een front, divisies toewijzen, offensief met speerpunt. */
+export function htmlFronten(state: WorldState, id: CountryId): string {
+  const vijanden = [...new Set(state.oorlogen.flatMap((w) => (w.aanvallers.includes(id) ? w.verdedigers : w.verdedigers.includes(id) ? w.aanvallers : [])))];
+  if (!vijanden.length) return "";
+  const kaarten = vijanden.map((v) => {
+    const eigen = Object.values(state.regios).filter((r) => r.land === id && r.buren.some((b) => state.regios[b]?.land === v));
+    const hunne = new Set(eigen.flatMap((r) => r.buren.filter((b) => state.regios[b]?.land === v)));
+    const plan = (state.frontplannen ?? []).find((p) => p.land === id && p.tegen === v);
+    const vrij = vrijVoorPlan(state, id, v);
+    const voorstel = plan?.divisies ?? Math.max(1, Math.floor(vrij * 0.6));
+    const hoofdstad = Object.values(state.regios).find((r) => r.kern === v && r.hoofdstad && r.land === v);
+    const doelen = [...(hoofdstad ? [hoofdstad.id] : []), ...[...hunne].slice(0, 12)].filter((x, i, a) => a.indexOf(x) === i);
+    const aanvallen = plan ? planAanvallen(state, plan) : [];
+    return `<div class="kaartje front"><span class="titel">${vlag(v, 22)} Front tegen ${esc(state.landen[v]!.naam)}</span>
+      <p class="zwak">${eigen.length} eigen frontprovincies · ${hunne.size} vijandelijke · ${plan ? `<span class="goed">offensief: ${plan.divisies} divisies${plan.doel ? `, speerpunt ${esc(state.regios[plan.doel]?.naam ?? plan.doel)}` : ""}</span>` : "geen plan: je troepen verdedigen"}</p>
+      ${aanvallen.length ? `<table><tr><th>Doel</th><th class="n">Div</th><th class="n">Verh.</th></tr>${aanvallen.map((a) => `<tr><td>${esc(state.regios[a.naar]!.naam)}</td><td class="n">${a.divisies}</td><td class="n">${kl(a.verhouding - 1, nl(a.verhouding, 2))}</td></tr>`).join("")}</table>` : ""}
+      <form class="frontform knoprij" data-front="${v}">
+        <label>Divisies <input name="div" type="number" min="1" max="${Math.floor(vrij)}" value="${Math.min(voorstel, Math.floor(vrij))}" style="width:70px"></label>
+        <label>Speerpunt <select name="doel"><option value="">zwakste punten</option>${doelen.map((d) => `<option value="${d}" ${plan?.doel === d ? "selected" : ""}>${esc(state.regios[d]!.naam)}${state.regios[d]!.hoofdstad ? " (hoofdstad)" : ""}</option>`).join("")}</select></label>
+        <button>${plan ? "Plan aanpassen" : "Offensief plannen"}</button>
+        ${plan ? `<button type="button" data-cmd="front ${v} stop">Stop offensief</button>` : ""}
+      </form>
+      <p class="zwak">${nl(vrij, 0)} divisies vrij voor dit front. Het plan kiest elke maand opnieuw de zwakste punten (of duwt naar het speerpunt) en schuift mee met het front.</p></div>`;
+  }).join("");
+  return `<h2>Fronten</h2>${kaarten}`;
+}
+
+export interface Actielog { beurt: number; jaar: number; maand: number; acties: string[]; gevolgen: string[] }
+
+/** Pax Historia-achtig overzicht van al je acties: deze maand en wat er eerder van terechtkwam. */
+export function htmlActies(state: WorldState, speler: CountryId, pending: Order[], log: Actielog[], suggesties: { tekst: string; cmd: string }[]): string {
+  const c = state.landen[speler]!;
+  let pk = 0;
+  const kaarten = pending.map((o, i) => {
+    const v = validate(state, speler, o);
+    pk += v.kostPK;
+    return `<div class="actie"><span class="nr">${i + 1}</span><div><b>${esc(v.omschrijving.charAt(0).toUpperCase() + v.omschrijving.slice(1))}</b><br><span class="zwak">${nl(v.kostPK)} PK · ${v.vertraging === 0 ? "werkt deze maand" : `werkt na ${v.vertraging} mnd`}${v.ok ? "" : ` · <span class="slecht">${esc(v.redenen.join(" "))}</span>`}</span></div><button data-schrap="${i}" title="Schrappen">✕</button></div>`;
+  }).join("");
+  const eerder = log.slice(-12).reverse().map((l) => `<details class="kaartje"><summary><b>${l.maand}/${l.jaar}</b> · ${l.acties.length} acties · ${l.gevolgen.length} gebeurtenissen</summary>
+    ${l.acties.length ? `<p class="zwak">Je deed:</p><ul>${l.acties.map((a) => `<li>${esc(a)}</li>`).join("")}</ul>` : ""}
+    ${l.gevolgen.length ? `<p class="zwak">Wat er gebeurde:</p><ul>${l.gevolgen.map((a) => `<li>${esc(a)}</li>`).join("")}</ul>` : ""}</details>`).join("");
+  return `<h2>Deze maand</h2>
+    ${kaarten || `<p class="zwak">Nog geen acties. Schrijf hieronder wat je wilt doen, of kies een idee.</p>`}
+    <p>${pending.length} acties · <span class="${pk > c.metrics.politiekKapitaal ? "slecht" : ""}">${nl(pk)} van ${nl(c.metrics.politiekKapitaal)} politiek kapitaal</span></p>
+    <form data-nieuweactie class="chatinvoer"><input name="tekst" placeholder="Nieuwe actie, bv. 'verlaag de btw naar 19' of 'project woningbouw'" autocomplete="off"><button>Doorrekenen</button></form>
+    ${suggesties.length ? `<div class="breed"><h3>Ideeën</h3><div class="knoprij">${suggesties.map((s) => `<button class="idee" data-cmd="${esc(s.cmd)}" title="${esc(s.cmd)}">✦ ${esc(s.tekst)}</button>`).join("")}</div></div>` : ""}
+    <h2>Eerder</h2>${eerder || `<p class="zwak">Nog niets gespeeld.</p>`}`;
+}
+
+/** Alle gesprekken op één plek, plus een groepschat met meerdere landen tegelijk. */
+export function htmlChats(state: WorldState, speler: CountryId, chat: Record<string, Chatregel[]>): string {
+  const lijst = Object.entries(chat).filter(([k]) => !k.startsWith("groep:")).map(([land, h]) => {
+    const laatst = h.at(-1);
+    return `<a href="#" class="chatrij" data-land="${land}">${vlag(land, 26)}<span><b>${esc(state.landen[land]?.naam ?? land)}</b><br><span class="zwak">${esc((laatst?.tekst ?? "").slice(0, 70))}</span></span></a>`;
+  }).join("");
+  const groepen = Object.entries(chat).filter(([k]) => k.startsWith("groep:")).map(([k, h]) => `<div class="kaartje chat"><span class="titel">Groep: ${k.slice(6).split(",").map((x) => esc(state.landen[x]?.naam ?? x)).join(", ")}</span>${htmlDraad(h, `data-groep="${k.slice(6)}"`, "Bericht aan de hele groep…", "")}</div>`).join("");
+  const landen = Object.values(state.landen).filter((l) => l.id !== speler).sort((a, b) => a.naam.localeCompare(b.naam, "nl"));
+  return `<h2>Gesprekken</h2>${lijst || `<p class="zwak">Nog geen gesprekken.</p>`}
+    <form data-nieuwgesprek class="chatinvoer"><select name="land">${landen.map((l) => `<option value="${l.id}">${esc(l.naam)}</option>`).join("")}</select><button>Gesprek openen</button></form>
+    <h2>Groepschat</h2>${groepen}
+    <form data-nieuwegroep class="kaartje"><p class="zwak">Kies landen en stuur één bericht; elk land antwoordt voor zichzelf, volgens zijn eigen belang.</p>
+      <div class="vinkjes">${landen.map((l) => `<label>${vlag(l.id, 18)}<input type="checkbox" name="land" value="${l.id}"> ${esc(l.naam)}</label>`).join("")}</div>
+      <div class="chatinvoer"><input name="tekst" placeholder="Bv. 'laten we samen een handelsverdrag sluiten'" autocomplete="off"><button>Stuur naar groep</button></div></form>`;
 }
 
 export function htmlRegio(state: WorldState, speler: CountryId, rid: string): string {
@@ -251,6 +319,10 @@ export function htmlQuote(state: WorldState, speler: CountryId, o: Order, q: Quo
   if (o.type === "aanval") {
     const g = berekenGevecht(state, { land: speler, van: o.van, naar: o.naar, divisies: o.divisies }, [...state.frontorders.filter((f) => !(f.land === speler && f.naar === o.naar)), { land: speler, van: o.van, naar: o.naar, divisies: o.divisies }]);
     if (g) extra = `<h3>Gevecht (zonder toeval)</h3><table><tr><th>Aanval</th><th class="n"></th><th>Verdediging</th><th class="n"></th></tr>${Array.from({ length: Math.max(g.delenAanval.length, g.delenVerdediging.length) }, (_, i) => `<tr><td>${esc(g.delenAanval[i]?.naam ?? "")}</td><td class="n">${g.delenAanval[i] ? nl(g.delenAanval[i]!.waarde, 2) : ""}</td><td>${esc(g.delenVerdediging[i]?.naam ?? "")}</td><td class="n">${g.delenVerdediging[i] ? nl(g.delenVerdediging[i]!.waarde, 2) : ""}</td></tr>`).join("")}<tr><th>Kracht</th><th class="n">${nl(g.aanvalKracht)}</th><th>Kracht</th><th class="n">${nl(g.verdedigKracht)}</th></tr></table><p>Verhouding ${kl(g.verhouding - 1, nl(g.verhouding, 2))}: ${g.voortgangPerMaand > 0 ? `+${nl(g.voortgangPerMaand, 0)} voortgang per maand (100 = ingenomen)` : "het front komt niet vooruit"}.</p>`;
+  }
+  if (o.type === "frontplan") {
+    const a = planAanvallen(state, { land: speler, tegen: o.tegen, divisies: o.divisies, ...(o.doel ? { doel: o.doel } : {}) });
+    extra = `<h3>Wat het plan deze maand doet</h3>${a.length ? `<table><tr><th>Van</th><th>Naar</th><th class="n">Div</th><th class="n">Verh.</th></tr>${a.map((x) => `<tr><td>${esc(state.regios[x.van]!.naam)}</td><td>${esc(state.regios[x.naar]!.naam)}</td><td class="n">${x.divisies}</td><td class="n">${kl(x.verhouding - 1, nl(x.verhouding, 2))}</td></tr>`).join("")}</table><p class="zwak">Boven 1 schuift het front op; daaronder kost het alleen mensen. Elke maand kiest het plan opnieuw.</p>` : `<p class="slecht">Geen geschikt doel langs het front.</p>`}`;
   }
   if (o.type === "voorstel") {
     const d = dealwaarde(state, speler, o.aan, o.clausules as Clausule[]);

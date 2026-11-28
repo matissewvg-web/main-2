@@ -212,7 +212,7 @@ export function antwoordOffline(state: WorldState, ander: CountryId, speler: Cou
     const zwaarst = [...d.delen].sort((a, b) => a.waarde - b.waarde)[0];
     const sterkst = [...d.delen].sort((a, b) => b.waarde - a.waarde)[0];
     const antwoord = akkoord
-      ? `${aanhef} ${wat.charAt(0).toUpperCase() + wat.slice(1)}: daar kunnen wij mee leven${sterkst ? `, vooral om ${sterkst.naam.toLowerCase()}` : ""}. Dien het formeel in en we tekenen.${toonzin}`
+      ? `${aanhef} ${wat.charAt(0).toUpperCase() + wat.slice(1)}: daar kunnen wij mee leven${sterkst ? `, vooral om ${sterkst.naam.charAt(0).toLowerCase()}${sterkst.naam.slice(1)}` : ""}. Dien het formeel in en we tekenen.${toonzin}`
       : `${aanhef} ${wat.charAt(0).toUpperCase() + wat.slice(1)}? Nee, nu niet.${zwaarst && zwaarst.waarde < 0 ? ` ${zwaarst.naam} weegt te zwaar.` : ""} ${metGesprek > d.drempel - 6 ? "Met iets extra's komen we misschien in de buurt." : "Daarvoor moet er eerst veel veranderen."}${toonzin}`;
     return { antwoord, overtuiging, samenvatting: `${p.naam} stelde ${wat} voor`, voorstel: { clausules, akkoord } };
   }

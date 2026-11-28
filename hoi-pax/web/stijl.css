@@ -201,3 +201,23 @@ code { background: rgba(255,255,255,.08); border-radius: 6px; padding: 1px 6px; 
 .kaartje.chat .draad { max-height: 260px; }
 .kolommen .kaartje.chat, .kolommen h2 { column-span: all; }
 .kolommen .kaartje.chat { max-width: 820px; }
+
+/* ── dock linksonder (acties en gesprekken) ───────────────────────────── */
+#dock { position: fixed; left: 12px; bottom: 14px; z-index: 4; display: flex; gap: 8px; }
+#dock button { position: relative; width: 52px; height: 52px; border-radius: 50%; display: grid; place-items: center; padding: 0;
+  background: var(--glas-sterk); border: 1px solid var(--lijn); color: var(--goud-licht); box-shadow: var(--schaduw); backdrop-filter: blur(8px); }
+#dock button:hover, #dock button.actief { background: var(--goud); color: #1a1408; }
+#dock .badge { position: absolute; top: -4px; right: -4px; background: var(--slecht); color: #fff; border-radius: 999px; padding: 0 6px; font-size: 11px; font-family: system-ui; }
+#provinciekaart { bottom: 80px; }
+.actie { display: grid; grid-template-columns: 28px 1fr auto; gap: 10px; align-items: start; padding: 10px 12px; margin: 0 0 8px; border-radius: var(--r-m); background: rgba(255,255,255,.04); border: 1px solid rgba(255,255,255,.07); column-span: all; max-width: 820px; }
+.actie .nr { width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; background: var(--goud); color: #1a1408; font-weight: 700; font-size: 12px; }
+.actie button { background: none; border: none; color: var(--zwak); }
+.idee { border-style: dashed; }
+.chatrij { display: flex; gap: 10px; align-items: center; padding: 8px 10px; border-radius: var(--r-m); text-decoration: none; color: inherit; column-span: all; max-width: 820px; }
+.chatrij:hover { background: rgba(255,255,255,.05); }
+.vinkjes { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 4px 10px; max-height: 180px; overflow: auto; margin: 6px 0; font-size: 13px; }
+.vinkjes label { display: flex; align-items: center; gap: 6px; }
+.kolommen form.kaartje, .kolommen .kaartje.front, .kolommen details.kaartje, .kolommen > form, .kolommen > p { column-span: all; max-width: 820px; }
+.frontform label { display: inline-flex; align-items: center; gap: 6px; }
+@media (max-width: 700px) { #dock { bottom: 84px; } }
+.breed { column-span: all; max-width: 820px; }

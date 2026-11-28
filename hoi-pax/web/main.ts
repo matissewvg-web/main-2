@@ -12,7 +12,7 @@ import { berekenBegroting } from "../engine/economy/budget.js";
 import { rating } from "../engine/economy/credit.js";
 import { quote } from "../engine/feedback/quote.js";
 import { BOUW, vijanden } from "../engine/industry/industry.js";
-import { dealwaarde, MAX_OVERTUIGING } from "../engine/diplomacy/diplomacy.js";
+import { dealwaarde, MAX_OVERTUIGING, type Clausule } from "../engine/diplomacy/diplomacy.js";
 import { BESLUITEN, besluitStatus } from "../engine/events/situations.js";
 import { antwoordOffline, besluitUitTekst, bevestigKeuze, kiesUitTekst, situatieAfzender, vraagVerduidelijking } from "../engine/gesprek/chat.js";
 import { dossier } from "../engine/intel/intel.js";
@@ -50,6 +50,50 @@ const chat: Record<string, W.Chatregel[]> = {};
 const sitChat: Record<string, W.Chatregel[]> = {};
 const kabinetChat: W.Chatregel[] = [];
 const SECRETARIS = "Secretaris van de ministerraad";
+const actieLog: W.Actielog[] = [];
+const DOCK_TITEL: Record<string, string> = { acties: "Acties", chats: "Gesprekken" };
+
+/** Ideeën voor acties uit de toestand (de "brainstorm"-knop van Pax Historia, maar zonder AI). */
+function ideeen(): { tekst: string; cmd: string }[] {
+  const c = state.landen[speler]!;
+  const uit: { tekst: string; cmd: string }[] = [];
+  const b = berekenBegroting(c);
+  const vijand = state.oorlogen.flatMap((w) => (w.aanvallers.includes(speler) ? w.verdedigers : w.verdedigers.includes(speler) ? w.aanvallers : []))[0];
+  if (vijand && !(state.frontplannen ?? []).some((p) => p.land === speler && p.tegen === vijand)) uit.push({ tekst: `Offensief tegen ${state.landen[vijand]!.naam}`, cmd: `front ${vijand} ${Math.max(1, Math.floor(c.leger.divisies * 0.4))}` });
+  if (b.tekortPct > c.basis.tekort + 1) uit.push({ tekst: "Btw één punt omhoog", cmd: `belasting btw ${Math.round(c.belasting.btw * 100 + 1)}` });
+  if (b.tekortPct < c.basis.tekort - 1) uit.push({ tekst: "Inkomstenbelasting één punt omlaag", cmd: `belasting inkomen ${Math.round(c.belasting.inkomen * 100 - 1)}` });
+  if (c.metrics.werkloosheid > 7) uit.push({ tekst: "Woningbouwprogramma (banen)", cmd: "project woningbouw" });
+  if (c.metrics.stabiliteit < 40) uit.push({ tekst: "Sociale uitgaven +0,5% bbp", cmd: `uitgave sociaal ${(c.uitgave.sociaal * 100 + 0.5).toFixed(1).replace(".", ",")}` });
+  if (c.uitgave.defensie < 0.02 && !vijand) uit.push({ tekst: "Defensie naar 2% (NAVO-norm)", cmd: "uitgave defensie 2" });
+  if (!state.nationaleProjecten.some((p) => p.land === speler)) uit.push({ tekst: "Digitale overheid", cmd: "project digitale_overheid" });
+  const rivaal = Object.entries(c.relaties).sort((x, y) => y[1].angst - x[1].angst)[0]?.[0];
+  if (rivaal) uit.push({ tekst: `Inlichtingen over ${state.landen[rivaal]!.naam}`, cmd: `inlichtingen ${rivaal} 2` });
+  return uit.slice(0, 6);
+}
+
+function dock() {
+  const n = pending.length;
+  const gesprekken = Object.keys(chat).length;
+  $("#dock").innerHTML = `<button data-menu="acties" class="${menu === "acties" ? "actief" : ""}" title="Acties deze maand"><svg viewBox="0 0 24 24" width="22" height="22"><path d="M13 2 4 14h7l-1 8 9-12h-7z" fill="currentColor"/></svg>${n ? `<span class="badge">${n}</span>` : ""}</button>
+    <button data-menu="chats" class="${menu === "chats" ? "actief" : ""}" title="Gesprekken en groepschats"><svg viewBox="0 0 24 24" width="22" height="22"><path d="M4 4h16v11H8l-4 4z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>${gesprekken ? `<span class="badge">${gesprekken}</span>` : ""}</button>`;
+}
+
+/** Eén bericht aan meerdere landen; elk antwoordt via de engine. */
+async function groepsbericht(landen: CountryId[], tekst: string) {
+  const sleutel = `groep:${[...landen].sort().join(",")}`;
+  const regels = (chat[sleutel] ??= []);
+  regels.push({ rol: "speler", tekst });
+  const akkoorden: { land: CountryId; clausules: Clausule[] }[] = [];
+  for (const land of landen) {
+    const a = antwoordOffline(state, land, speler, tekst);
+    regels.push({ rol: "leider", wie: state.landen[land]!.naam, tekst: a.antwoord });
+    if (a.voorstel?.akkoord) akkoorden.push({ land, clausules: a.voorstel.clausules });
+  }
+  menu = "chats";
+  alles();
+  focusChat(`[data-groep="${[...landen].sort().join(",")}"]`);
+  for (const k of akkoorden) await toonQuote({ type: "voorstel", aan: k.land, clausules: k.clausules });
+}
 
 function bewaar() {
   try { localStorage.setItem(OPSLAG, naarSave(state, new Date().toISOString())); } catch { /* geen opslag beschikbaar */ }
@@ -155,6 +199,7 @@ const MENU: [string, string][] = [
 ];
 
 function menubalk() {
+  dock();
   const sits = state.situaties.filter((x) => x.land === speler).length;
   const post = state.berichten.filter((b) => b.aan === speler && b.beurt === state.beurt - 1).length;
   $("#menubalk").innerHTML = MENU.map(([id, label]) => {
@@ -170,7 +215,7 @@ function menubalk() {
 function venster() {
   const v = $("#venster");
   if (!menu) { v.hidden = true; v.replaceChildren(); return; }
-  const titel = menu === "dossier" && dossierLand ? state.landen[dossierLand]!.naam : (MENU.find(([id]) => id === menu)?.[1] ?? "");
+  const titel = menu === "dossier" && dossierLand ? state.landen[dossierLand]!.naam : (MENU.find(([id]) => id === menu)?.[1] ?? DOCK_TITEL[menu] ?? "");
   const vlagje = menu === "dossier" && dossierLand ? vlag(dossierLand, 30) : menu === "overzicht" ? vlag(speler, 30) : "";
   const inhoud: Record<string, () => string> = {
     overzicht: () => W.htmlLand(state, speler) + W.htmlFacties(state, speler),
@@ -180,6 +225,8 @@ function venster() {
     leger: () => W.htmlLeger(state, speler),
     diplomatie: () => W.htmlDiplomatie(state, speler, chat),
     besluiten: () => W.htmlBesluiten(state, speler, sitChat, kabinetChat),
+    acties: () => W.htmlActies(state, speler, pending, actieLog, ideeen()),
+    chats: () => W.htmlChats(state, speler, chat),
     krant: () => W.htmlKrant(krant),
     grafieken: () => (state.geschiedenis.length >= 2 ? REEKSEN.map((r) => grafiekSvg(state.geschiedenis.slice(-120), r)).join("") : `<p class="zwak">Speel eerst een paar maanden; dan verschijnen hier je cijfers door de tijd.</p>`),
     dossier: () => (dossierLand ? W.htmlDossier(state, speler, dossierLand, chat[dossierLand] ?? []) : ""),
@@ -329,6 +376,7 @@ async function volgende(stil = false) {
         r = resolveTurn(state, { ...computerOrders(state, speler), [speler]: pending });
       }
     } else r = resolveTurn(state, { ...computerOrders(state, speler), [speler]: pending });
+    actieLog.push({ beurt: oud.beurt, jaar: oud.jaar, maand: oud.maand, acties: pending.map((o) => validate(oud, speler, o).omschrijving), gevolgen: r.events.filter((e) => e.land === speler).map((e) => e.tekst) });
     vorig = oud;
     state = r.state;
     ledger = r.ledger;
@@ -513,12 +561,31 @@ document.addEventListener("submit", (e) => {
     const inp = $<HTMLInputElement>("#bevel");
     const tekst = inp.value.trim();
     if (tekst) { inp.value = ""; void bevel(tekst); }
+  } else if (f.dataset.front) {
+    const d = new FormData(f);
+    const doel = (d.get("doel") ?? "").toString();
+    void toonQuote({ type: "frontplan", tegen: f.dataset.front, divisies: Math.round(Number(d.get("div"))), ...(doel ? { doel } : {}) });
+  } else if (f.dataset.nieuwgesprek !== undefined) {
+    dossierLand = (new FormData(f).get("land") ?? "").toString();
+    menu = "dossier";
+    alles();
+    focusChat(`[data-praat="${dossierLand}"]`);
+  } else if (f.dataset.nieuwegroep !== undefined) {
+    const d = new FormData(f);
+    const landen = d.getAll("land").map(String);
+    const tekst = (d.get("tekst") ?? "").toString().trim();
+    if (landen.length >= 2 && tekst) void groepsbericht(landen, tekst);
+    else alert("Kies minstens twee landen en schrijf een bericht.");
+  } else if (f.dataset.nieuweactie !== undefined) {
+    const tekst = (new FormData(f).get("tekst") ?? "").toString().trim();
+    if (tekst) void bevel(tekst);
   } else {
     const tekst = (new FormData(f).get("tekst") ?? "").toString().trim();
     if (!tekst) return;
     if (f.dataset.praat) void praatMet(f.dataset.praat, tekst);
     else if (f.dataset.situatie) antwoordSituatie(f.dataset.situatie, tekst);
     else if (f.dataset.kabinet) void kabinetZeg(tekst);
+    else if (f.dataset.groep) void groepsbericht(f.dataset.groep.split(","), tekst);
   }
 });
 
