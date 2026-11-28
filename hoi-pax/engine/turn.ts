@@ -6,11 +6,12 @@ import { groeifase } from "./economy/growth.js";
 import { inflatiefase } from "./economy/inflation.js";
 import { applyOrder, type Order } from "./orders/orders.js";
 import { factiefase } from "./politics/factions.js";
-import { onrustfase, politiekfase } from "./politics/stability.js";
+import { onrustfase, politiekfase, regimefase } from "./politics/stability.js";
 import { LAW_LABEL } from "./policy.js";
 import { industriefase } from "./industry/industry.js";
 import { legerfase } from "./military/army.js";
 import { oorlogsfase } from "./military/war.js";
+import { vlootfase } from "./military/navy.js";
 import { relatiefase } from "./diplomacy/diplomacy.js";
 import { verkiezingsfase } from "./politics/elections.js";
 import { situatiefase } from "./events/situations.js";
@@ -65,12 +66,14 @@ export function resolveTurn(prev: Readonly<WorldState>, orders: Orders = {}): Tu
     legerfase(tx, id);
   }
   oorlogsfase(tx);
+  vlootfase(tx);
   for (const id of ids) {
     relatiefase(tx, id);
     factiefase(tx, id);
     politiekfase(tx, id);
     onrustfase(tx, id);
     verkiezingsfase(tx, id);
+    regimefase(tx, id);
   }
   situatiefase(tx);
   inlichtingenfase(state);

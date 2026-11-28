@@ -6,13 +6,13 @@ import { bbpTotaal, type Tx } from "../core/ledger.js";
 import { SECTORS, type CountryId, type FrontOrder, type Region, type RegionId, type Terrain, type WorldState } from "../core/types.js";
 import { MAN_PER_DIVISIE, UITRUSTING_PER_DIVISIE, vulling } from "./army.js";
 import { vijanden } from "../industry/industry.js";
+import { landingsfactor } from "./navy.js";
 
 export const BREEDTE: Record<Terrain, number> = { vlak: 36, woestijn: 30, bos: 24, berg: 18, stad: 21 };
 export const VERDEDIGING: Record<Terrain, number> = { vlak: 1, woestijn: 1.1, bos: 1.3, berg: 1.6, stad: 1.5 };
 export const INGEGRAVEN = 1.2;
 export const FORT_BONUS = 0.25;
 export const LANDINGSBREEDTE = 12; // zoveel divisies kunnen tegelijk aan land
-export const LANDINGSSTRAF = 0.5; // geen vloot in deze versie: elke landing is zwaar
 
 /** Aanvoer in een regio voor een land: infrastructuur en afstand tot de hoofdstad over eigen gebied. */
 export function aanvoer(state: WorldState, regio: RegionId, id: CountryId): number {
@@ -97,7 +97,7 @@ export function berekenGevecht(state: WorldState, o: FrontOrder, orders: FrontOr
     { naam: "Organisatie", waarde: A.leger.organisatie / 100 },
     { naam: "Aanvoer", waarde: supA },
     { naam: "Ervaring", waarde: 1 + A.leger.ervaring },
-    ...(overZee ? [{ naam: "Landing vanaf zee", waarde: LANDINGSSTRAF }] : []),
+    ...(overZee ? [(() => { const l = landingsfactor(state, o.land, o.van, o.naar); return { naam: `Landing vanaf zee (zeeoverwicht ${l.overwicht >= 10 ? "volledig" : l.overwicht.toFixed(1).replace(".", ",")})`, waarde: Math.max(0.01, l.factor) }; })()] : []),
   ];
   const delenVerdediging = [
     { naam: `Divisies (${nD.toFixed(1)}, frontbreedte ${breedte})`, waarde: effectief(nD, breedte) },

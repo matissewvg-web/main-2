@@ -9,6 +9,7 @@ import { rating } from "../economy/credit.js";
 import { dealwaarde, onthoud, heeftVerdrag, sluitVrede, voerDealUit } from "../diplomacy/diplomacy.js";
 import { vijanden } from "../industry/industry.js";
 import { inOorlog, kracht, mankrachtMax } from "../military/army.js";
+import { oorlogOpEigenGrond } from "../economy/growth.js";
 import { gecapituleerd } from "../military/war.js";
 
 interface Optie extends SituationOption {
@@ -124,6 +125,73 @@ export const KAARTEN: Kaart[] = [
     ],
     standaard: "negeren",
     computer: "budget",
+  },
+  {
+    id: "vluchtelingen",
+    wachttijd: 18,
+    wanneer: (s, c) => {
+      const buur = Object.keys(s.landen).find((x) => x !== c.id && !vijanden(s, c.id, x) && oorlogOpEigenGrond(s, x) &&
+        Object.values(s.regios).some((r) => r.land === c.id && r.buren.some((b) => s.regios[b]?.land === x)));
+      return buur ? { titel: `Vluchtelingen uit ${s.landen[buur]!.naam}`, tekst: `De oorlog in ${s.landen[buur]!.naam} drijft mensen over de grens.`, data: { van: buur } } : null;
+    },
+    opties: (_s, c) => [
+      { id: "opvangen", label: "Opvangen", uitleg: `Kas -${pct(bbpTotaal(c) * 0.002)} mld, reserve +50k, nationalisten -4, minderheden +3, vertrouwen van het buurland +10`, effect: (tx, id, sit) => {
+        tx.add(id, "kas", -bbpTotaal(tx.land(id)) * 0.002, "Opvang van vluchtelingen", "situatie");
+        tx.add(id, "leger.mankracht", 50, "Vluchtelingen melden zich", "situatie");
+        tx.add(id, "factie.nationalisten", -4, "Opvang van vluchtelingen", "situatie");
+        tx.add(id, "factie.minderheden", 3, "Opvang van vluchtelingen", "situatie");
+        tx.add(String(sit.data?.van), `vertrouwen.${id}`, 10, "Nam onze vluchtelingen op", "diplomatie");
+        onthoud(tx, String(sit.data?.van), id, "Nam onze vluchtelingen op", 5);
+      } },
+      { id: "grens_dicht", label: "Grens dicht", uitleg: "Nationalisten +5, minderheden -5, reputatie -3", effect: (tx, id) => {
+        tx.add(id, "factie.nationalisten", 5, "Grens gesloten voor vluchtelingen", "situatie");
+        tx.add(id, "factie.minderheden", -5, "Grens gesloten voor vluchtelingen", "situatie");
+        tx.add(id, "reputatie", -3, "Grens gesloten voor vluchtelingen", "situatie");
+      } },
+    ],
+    standaard: "opvangen",
+    computer: "opvangen",
+  },
+  {
+    id: "energiecrisis",
+    wachttijd: 12,
+    wanneer: (_s, c) => (c.tekorten.olie - c.basis.tekorten.olie > 0.15 ? { titel: "Energiecrisis", tekst: `Er komt ${(c.tekorten.olie * 100).toFixed(0)}% te weinig olie en brandstof binnen. De prijzen aan de pomp schieten omhoog.` } : null),
+    opties: (_s, c) => [
+      { id: "subsidie", label: "Energieprijzen subsidiëren", uitleg: `Kas -${pct(bbpTotaal(c) * 0.005)} mld, werknemers +4, inflatie -0,5`, effect: (tx, id) => {
+        tx.add(id, "kas", -bbpTotaal(tx.land(id)) * 0.005, "Energiesubsidie", "situatie");
+        tx.add(id, "factie.werknemers", 4, "Energiesubsidie", "situatie");
+        tx.add(id, "inflatie", -0.5, "Energiesubsidie", "situatie");
+      } },
+      { id: "rantsoen", label: "Brandstof rantsoeneren", uitleg: "Stabiliteit -3, bedrijfsleven -3, inflatie -1", effect: (tx, id) => {
+        tx.add(id, "stabiliteit", -3, "Brandstofrantsoen", "situatie");
+        tx.add(id, "factie.bedrijfsleven", -3, "Brandstofrantsoen", "situatie");
+        tx.add(id, "inflatie", -1, "Brandstofrantsoen", "situatie");
+      } },
+      { id: "niets", label: "De markt laten werken", uitleg: "Inflatie +1,5, werknemers -4", effect: (tx, id) => {
+        tx.add(id, "inflatie", 1.5, "Energieprijzen stijgen", "situatie");
+        tx.add(id, "factie.werknemers", -4, "Energieprijzen stijgen", "situatie");
+      } },
+    ],
+    standaard: "niets",
+    computer: "subsidie",
+  },
+  {
+    id: "schandaal",
+    wachttijd: 18,
+    wanneer: (_s, c) => (c.regering === "democratie" && c.metrics.legitimiteit < 40 ? { titel: "Schandaal rond een minister", tekst: `De pers onthult belangenverstrengeling. Legitimiteit staat op ${c.metrics.legitimiteit.toFixed(0)}.` } : null),
+    opties: () => [
+      { id: "ontslaan", label: "De minister ontslaan", uitleg: "Politiek kapitaal -3, legitimiteit +4", effect: (tx, id) => {
+        tx.add(id, "politiekKapitaal", -3, "Minister ontslagen", "situatie");
+        tx.add(id, "legitimiteit", 4, "Minister ontslagen", "situatie");
+      } },
+      { id: "onderzoek", label: "Onafhankelijk onderzoek", uitleg: "Politiek kapitaal -1, legitimiteit +1", effect: (tx, id) => {
+        tx.add(id, "politiekKapitaal", -1, "Onderzoek naar het schandaal", "situatie");
+        tx.add(id, "legitimiteit", 1, "Onderzoek naar het schandaal", "situatie");
+      } },
+      { id: "ontkennen", label: "Ontkennen", uitleg: "Legitimiteit -5", effect: (tx, id) => tx.add(id, "legitimiteit", -5, "Schandaal ontkend", "situatie") },
+    ],
+    standaard: "ontkennen",
+    computer: "ontslaan",
   },
   {
     id: "vredesvoorstel",

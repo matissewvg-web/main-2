@@ -6,7 +6,7 @@ import type { Clausule } from "../diplomacy/diplomacy.js";
 import { BOUW } from "../industry/industry.js";
 import type { Order } from "./orders.js";
 
-export const COMMANDO_ORDERS = ["belasting", "uitgave", "lenen", "bijdrukken", "wet", "bouw", "rekruteer", "demobiliseer", "oorlog", "aanval", "stopaanval", "embargo", "verbreek", "besluit", "inlichtingen", "kies", "voorstel"];
+export const COMMANDO_ORDERS = ["belasting", "uitgave", "lenen", "bijdrukken", "wet", "bouw", "rekruteer", "demobiliseer", "oorlog", "aanval", "stopaanval", "embargo", "verbreek", "besluit", "inlichtingen", "kies", "voorstel", "vloot"];
 
 export function parseCommando(state: WorldState, speler: CountryId, cmd: string, args: string[]): Order | string {
   const getal = (s: string | undefined) => Number((s ?? "").replace("%", "").replace(",", "."));
@@ -52,6 +52,10 @@ export function parseCommando(state: WorldState, speler: CountryId, cmd: string,
       const sit = eigen[Number(args[0]) - 1];
       if (!sit) return "Welke situatie? Zie 'situaties'.";
       return { type: "kies", situatie: sit.id, optie: args[1] ?? "" };
+    }
+    case "vloot": {
+      if (args[0] === "bouw") return { type: "vloot_bouw", punten: Math.round(getal(args[1])) };
+      return { type: "vloot_verdeel", zone: args[0] ?? "", gewicht: getal(args[1]) };
     }
     case "voorstel": {
       // voorstel DE handelsverdrag geld:5 vrede:PL-WEST,PL-OOST:herstel=10

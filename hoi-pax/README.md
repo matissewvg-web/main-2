@@ -6,7 +6,8 @@ Grand strategy in 2026: de engine rekent, de AI (later) vertelt en onderhandelt.
 npm install
 npm run web             # speel in de browser: http://localhost:5173 (kaart, panelen, vooruitblik)
 npm run speel -- NL     # speel in de terminal (land: VS CN RU DE FR VK JP IN TR PL NL BE IR UA)
-npm test                # 45 tests: kern, economie, oorlog, diplomatie, binnenland, inlichtingen, vertaler, AI-leiders, saves
+npm test                # 51 tests: kern, economie, oorlog, vloot, diplomatie, binnenland, inlichtingen, vertaler, AI-leiders, saves
+npm run eval            # vertaler-eval: 40 opdrachten tegen het echte model (API-sleutel nodig)
 npm run balans -- 50    # 14 landen × 6 strategieën × 50 jaar
 npm run typecheck
 ```

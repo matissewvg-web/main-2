@@ -24,6 +24,7 @@ function range(key: StatKey): [number, number] {
     return [0, Infinity];
   }
   if (key === "reputatie") return [0, 100];
+  if (key === "vloot") return [0, Infinity];
   return RANGES[key] ?? [-Infinity, Infinity];
 }
 

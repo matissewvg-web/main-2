@@ -119,6 +119,7 @@ function maakLand(r: Rij): Country {
       schuldrente: r.schuldrente,
       kredietscore: RATING_MID[r.rating],
       reputatie: REPUTATIE[r.id] ?? 60,
+      vloot: VLOOT[r.id] ?? 0,
     },
     bbp,
     trend,
@@ -152,6 +153,7 @@ function maakLand(r: Rij): Country {
     tekorten: { staal: 0, olie: 0, chips: 0 },
     wachttijd: {},
     verliezen: 0,
+    vlootverdeling: {},
     persona: PERSONAS[r.id] ?? null,
     geheugen: [],
   };
@@ -167,6 +169,9 @@ function maakLand(r: Rij): Country {
   c.vast.kredietbonus = RATING_MID[r.rating] - ruweKredietscore(c, r.tekort, false).score;
   return c;
 }
+
+/** Vlootsterkte bij de start (abstract: een vliegdekschipgroep is ongeveer 25 punten). */
+const VLOOT: Record<string, number> = { VS: 300, CN: 250, RU: 90, VK: 70, FR: 60, JP: 80, IN: 60, DE: 25, TR: 40, IR: 20, NL: 12, BE: 3, PL: 8, UA: 2 };
 
 const REPUTATIE: Record<string, number> = { VS: 55, CN: 45, RU: 25, DE: 70, FR: 65, VK: 65, JP: 70, IN: 60, TR: 45, PL: 65, NL: 70, BE: 70, IR: 20, UA: 65 };
 
@@ -223,7 +228,7 @@ export function scenario2026(speler: string | null = null): WorldState {
   const state: WorldState = {
     beurt: 0, jaar: 2026, maand: 1, landen, wachtrij: [], modifiers: [], regios,
     oorlogen: startOorlogen(), frontorders: [], verdragen: startVerdragen(), embargos: startEmbargos(),
-    projecten: [], situaties: [], inlichtingen: {}, teller: 0, gesprekken: {}, berichten: [], speler,
+    projecten: [], situaties: [], inlichtingen: {}, teller: 0, gesprekken: {}, berichten: [], einde: null, speler,
   };
   for (const c of Object.values(landen)) c.leger.mankracht = Math.max(0, mankrachtMax(state, c.id) - c.leger.divisies * MAN_PER_DIVISIE);
   const m = markt(state);

@@ -10,7 +10,7 @@ import { FACTIONS, type Country, type CountryId, type FactionId, type LedgerEntr
 import { rating } from "../economy/credit.js";
 import { validate, type Check, type Order } from "../orders/orders.js";
 import { FACTION_LABEL } from "../politics/factions.js";
-import { ONRUST_DREMPEL, ONRUST_MIN_INVLOED } from "../politics/stability.js";
+import { gevaren, ONRUST_DREMPEL, ONRUST_MIN_INVLOED } from "../politics/stability.js";
 import { resolveTurn } from "../turn.js";
 
 export interface Snapshot {
@@ -128,6 +128,8 @@ export function quote(state: WorldState, id: CountryId, order: Order, bestaand: 
   if (met.inflatie > 50 && zonder.inflatie <= 50) w.push("Inflatie boven 50%: hyperinflatie die zichzelf versterkt zolang er een tekort is.");
   else if (met.inflatie > zonder.inflatie + 3) w.push(`Inflatie over een jaar ${met.inflatie.toFixed(1)}% in plaats van ${zonder.inflatie.toFixed(1)}%.`);
   if (met.stabiliteit < 30 && zonder.stabiliteit >= 30) w.push("Stabiliteit zakt onder 30.");
+  for (const g of gevaren(state.landen[id]!)) w.push(g);
+  if (p.eventsMet.some((e) => e.includes("spel is voorbij")) && !p.eventsZonder.some((e) => e.includes("spel is voorbij"))) w.unshift("Met dit bevel valt je regering binnen een jaar.");
   const nieuweEvents = p.eventsMet.filter((e) => !p.eventsZonder.includes(e) && !e.includes("Bevel:") && !e.includes("gaat in over"));
   for (const e of nieuweEvents.slice(0, 3)) w.push(`Gebeurt alleen met dit bevel: ${e}`);
 

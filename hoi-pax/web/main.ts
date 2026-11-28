@@ -97,7 +97,8 @@ function topbalk() {
     <span class="knoppen">
       <button data-actie="ai" title="AI-leiders voor de grootmachten (vereist een API-sleutel op de server)">${aiAan ? "AI-leiders: aan" : "AI-leiders: uit"}</button>
       <button data-actie="opslaan">Opslaan</button><button data-actie="laden">Laden</button>
-      <button class="hoofd" data-actie="volgende" ${bezig ? "disabled" : ""}>${bezig ? "Bezig..." : "Volgende maand ▸"}</button>
+      <button data-actie="spring" ${bezig || state.einde ? "disabled" : ""} title="3 maanden vooruit met je huidige beleid; stopt bij iets belangrijks">+3 mnd ▸▸</button>
+      <button class="hoofd" data-actie="volgende" ${bezig || state.einde ? "disabled" : ""}>${bezig ? "Bezig..." : "Volgende maand ▸"}</button>
     </span>`;
 }
 
@@ -155,7 +156,7 @@ function kaart() {
     tip,
   });
   const oorlogen = state.oorlogen.map((w) => `${w.aanvallers.join("+")} tegen ${w.verdedigers.join("+")}`).join(" · ");
-  $("#legenda").innerHTML = `Stippen = regio's in de kleur van de eigenaar · rode lijn = front · gestippeld = over zee${oorlogen ? ` · <span class="slecht">Oorlog: ${W.esc(oorlogen)}</span>` : ""}`;
+  $("#legenda").innerHTML = `Vlakken = regio's in de kleur van de eigenaar · gearceerd = bezet · rode lijn = front · gestippeld = over zee · scrollen = zoomen${oorlogen ? ` · <span class="slecht">Oorlog: ${W.esc(oorlogen)}</span>` : ""}`;
 }
 
 function alles() {
@@ -203,8 +204,17 @@ async function bevel(tekst: string) {
   }
 }
 
-async function volgende() {
-  if (bezig) return;
+async function spring(n: number) {
+  for (let i = 0; i < n; i++) {
+    const sit = state.situaties.filter((x) => x.land === speler).length;
+    const oorlogen = state.oorlogen.length;
+    await volgende(i < n - 1);
+    if (state.einde || state.situaties.filter((x) => x.land === speler).length > sit || state.oorlogen.length !== oorlogen) break;
+  }
+}
+
+async function volgende(stil = false) {
+  if (bezig || state.einde) return;
   bezig = true;
   topbalk();
   const oud = state;
@@ -229,7 +239,10 @@ async function volgende() {
     const eigen = r.events.filter((e) => e.land === speler).map((e) => e.tekst);
     const brieven = state.berichten.filter((b) => b.aan === speler && b.beurt === oud.beurt);
     bewaar();
-    if (eigen.length || brieven.length || krant[0]?.koppen.length) {
+    if (state.einde) {
+      modal(`<h2 class="slecht">${W.esc(state.einde.reden)}</h2><p>Je regering is gevallen in ${MAANDEN[state.maand - 1]} ${state.jaar}. Het spel is voorbij.</p><div class="knoprij"><button data-actie="laden">Save laden</button><button data-herstart>Opnieuw beginnen</button></div>`);
+      $("#modal [data-herstart]").addEventListener("click", () => { try { localStorage.removeItem(OPSLAG); } catch { /* niets */ } location.reload(); });
+    } else if (!stil && (eigen.length || brieven.length || krant[0]?.koppen.length)) {
       modal(`<h2>${MAANDEN[state.maand - 1]} ${state.jaar}</h2>${eigen.map((x) => `<p>• ${W.esc(x)}</p>`).join("")}
         ${brieven.map((b) => `<div class="bericht"><b>${W.esc(state.landen[b.van]!.naam)}</b> (${W.esc(b.soort)}): ${W.esc(b.tekst)}</div>`).join("")}
         ${krant[0]?.koppen.length ? `<h3>${W.esc(krant[0].naam)}</h3><ul>${krant[0].koppen.map((k) => `<li>${W.esc(k)}</li>`).join("")}</ul>` : ""}
@@ -272,6 +285,7 @@ document.addEventListener("click", (e) => {
   } else if (knop.dataset.actie) {
     const a = knop.dataset.actie;
     if (a === "volgende") void volgende();
+    if (a === "spring") void spring(3);
     if (a === "eigenland") { gekozenLand = speler; gekozenRegio = null; tab = "land"; alles(); }
     if (a === "ai") { aiAan = !aiAan; topbalk(); }
     if (a === "opslaan") {

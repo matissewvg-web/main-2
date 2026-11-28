@@ -8,6 +8,7 @@ import { BOUW, MAX_PROJECTEN, vijanden } from "../industry/industry.js";
 import { investeer, niveau } from "../intel/intel.js";
 import { MAN_PER_DIVISIE, UITRUSTING_PER_DIVISIE } from "../military/army.js";
 import { berekenGevecht } from "../military/war.js";
+import { kustgebieden, landingsfactor, VLOOT_BOUWTIJD, VLOOT_KOST, vlootIn, ZEEGEBIEDEN } from "../military/navy.js";
 import type { Check } from "./orders.js";
 
 export type ExtraOrder =
@@ -23,9 +24,11 @@ export type ExtraOrder =
   | { type: "besluit"; id: string }
   | { type: "kies"; situatie: string; optie: string }
   | { type: "inlichtingen"; doel: CountryId; bedrag: number }
+  | { type: "vloot_bouw"; punten: number }
+  | { type: "vloot_verdeel"; zone: string; gewicht: number }
   | { type: "gesprek"; met: CountryId; overtuiging: number; samenvatting: string };
 
-export const EXTRA_TYPES = new Set(["bouw", "rekruteer", "demobiliseer", "oorlog", "aanval", "stop_aanval", "embargo", "voorstel", "verbreek", "besluit", "kies", "inlichtingen", "gesprek"]);
+export const EXTRA_TYPES = new Set(["bouw", "rekruteer", "demobiliseer", "oorlog", "aanval", "stop_aanval", "embargo", "voorstel", "verbreek", "besluit", "kies", "inlichtingen", "gesprek", "vloot_bouw", "vloot_verdeel"]);
 
 const nl1 = (x: number) => x.toFixed(1).replace(".", ",");
 
@@ -99,6 +102,10 @@ export function validateExtra(state: WorldState, id: CountryId, o: ExtraOrder): 
       if (!van || !naar) { r.push("Onbekende regio."); break; }
       if (van.land !== id) r.push(`${van.naam} is niet van jou.`);
       if (!van.buren.includes(o.naar) && !van.zee.includes(o.naar)) r.push(`${van.naam} grenst niet aan ${naar.naam}, ook niet over zee.`);
+      else if (!van.buren.includes(o.naar)) {
+        const l = landingsfactor(state, id, o.van, o.naar);
+        if (l.factor === 0) r.push(`Geen zeeoverwicht in ${ZEEGEBIEDEN[l.zone ?? ""]?.naam ?? "dit zeegebied"} (verhouding ${nl1(l.overwicht)}, minstens 0,5 nodig). Verplaats of bouw eerst vloot.`);
+      }
       if (!vijanden(state, id, naar.land)) r.push(`Je bent niet in oorlog met ${naam(naar.land)}.`);
       const elders = state.frontorders.filter((f) => f.land === id && f.naar !== o.naar).reduce((s, f) => s + f.divisies, 0);
       if (!(o.divisies > 0) || o.divisies + elders > c.leger.divisies) r.push(`Je hebt ${nl1(c.leger.divisies - elders)} divisies vrij.`);
@@ -152,6 +159,19 @@ export function validateExtra(state: WorldState, id: CountryId, o: ExtraOrder): 
       if (o.optie === "onderhandelen" && c.metrics.politiekKapitaal < 4) r.push("Onderhandelen kost 4 politiek kapitaal.");
       break;
     }
+    case "vloot_bouw":
+      omschrijving = `${o.punten} vlootpunten bouwen (${nl1(o.punten * VLOOT_KOST)} mld nu, klaar over ${VLOOT_BOUWTIJD} maanden)`;
+      if (!(o.punten > 0)) r.push("Aantal moet positief zijn.");
+      if (!kustgebieden(id).length) r.push(`${c.naam} ligt aan geen enkel zeegebied in dit spel.`);
+      if (o.punten * VLOOT_KOST > c.metrics.kas + bbpTotaal(c) * 0.02) r.push("Te weinig geld; leen eerst of bouw minder.");
+      vertraging = VLOOT_BOUWTIJD;
+      break;
+    case "vloot_verdeel":
+      omschrijving = `vloot: gewicht ${o.gewicht} in ${ZEEGEBIEDEN[o.zone]?.naam ?? o.zone}`;
+      if (!ZEEGEBIEDEN[o.zone]) r.push(`Onbekend zeegebied. Kies uit: ${Object.keys(ZEEGEBIEDEN).join(", ")}.`);
+      else if (!kustgebieden(id).includes(o.zone)) r.push(`${c.naam} ligt niet aan ${ZEEGEBIEDEN[o.zone]!.naam}. Jouw zeegebieden: ${kustgebieden(id).join(", ") || "geen"}.`);
+      if (!(o.gewicht >= 0 && o.gewicht <= 10)) r.push("Gewicht tussen 0 en 10 (standaard 1).");
+      break;
     case "gesprek":
       omschrijving = `gesprek met ${naam(o.met)}`;
       bestaat(o.met);
@@ -239,6 +259,14 @@ export function applyExtra(tx: Tx, id: CountryId, o: ExtraOrder, oorzaak: string
     }
     case "inlichtingen":
       investeer(tx, id, o.doel, o.bedrag);
+      break;
+    case "vloot_bouw":
+      tx.add(id, "kas", -o.punten * VLOOT_KOST, oorzaak, "vloot");
+      s.wachtrij.push({ soort: "stat", beurt: s.beurt + VLOOT_BOUWTIJD, land: id, key: "vloot", delta: o.punten, oorzaak: "Nieuwe schepen in dienst" });
+      break;
+    case "vloot_verdeel":
+      c.vlootverdeling[o.zone] = o.gewicht;
+      tx.event(id, `Vloot verdeeld: ${kustgebieden(id).map((z) => `${ZEEGEBIEDEN[z]!.naam} ${nl1(vlootIn(s, id, z))}`).join(", ")}.`);
       break;
     case "gesprek":
       s.gesprekken[`${id}>${o.met}`] = { beurt: s.beurt, overtuiging: o.overtuiging };

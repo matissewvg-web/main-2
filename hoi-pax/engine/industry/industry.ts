@@ -6,6 +6,7 @@
 import type { Tx } from "../core/ledger.js";
 import { RESOURCES, type CountryId, type Resource, type WorldState } from "../core/types.js";
 import { fabrieken, inOorlog } from "../military/army.js";
+import { geblokkeerd } from "../military/navy.js";
 
 /** Aanbod van de rest van de wereld per maand (landen buiten het spel). */
 export const RESTWERELD: Record<Resource, number> = { staal: 300, olie: 400, chips: 300 };
@@ -72,7 +73,8 @@ export function markt(state: WorldState): Markt {
   }
   const handelsfactor = (id: string) => {
     const w = state.landen[id]!.wetten.handel;
-    return w === "autarkie" ? 0 : w === "beschermd" ? 0.9 : 1;
+    const basis = w === "autarkie" ? 0 : w === "beschermd" ? 0.9 : 1;
+    return geblokkeerd(state, id) ? basis * 0.5 : basis;
   };
   const mag = (koper: string, verkoper: string) => koper !== verkoper && !embargoTussen(state, koper, verkoper) && !vijanden(state, koper, verkoper);
 

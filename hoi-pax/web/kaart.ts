@@ -2,6 +2,7 @@
 // Spellanden krijgen de kleur van de eigenaar van het grootste deel van hun gebied; regio's
 // zijn stippen in de kleur van hun eigenaar. Fronten zijn rood, overtochten over zee gestippeld.
 
+import { Delaunay } from "d3-delaunay";
 import { geoNaturalEarth1, geoPath } from "d3-geo";
 import { feature } from "topojson-client";
 import type { Feature, FeatureCollection, Geometry } from "geojson";
@@ -46,7 +47,7 @@ function pasToe(svg: SVGSVGElement) {
   svg.querySelector("#zoomlaag")?.setAttribute("transform", `translate(${zicht.x},${zicht.y}) scale(${zicht.k})`);
   // Stippen en lijnen niet mee laten groeien.
   svg.querySelectorAll<SVGElement>("circle.regio").forEach((c) => c.setAttribute("transform", `translate(${c.getAttribute("cx")},${c.getAttribute("cy")}) scale(${1 / zicht.k}) translate(${-Number(c.getAttribute("cx"))},${-Number(c.getAttribute("cy"))})`));
-  svg.querySelectorAll<SVGElement>("line, path.landvorm").forEach((l) => l.style.setProperty("vector-effect", "non-scaling-stroke"));
+  svg.querySelectorAll<SVGElement>("line, path.landvorm, path.regiovlak").forEach((l) => l.style.setProperty("vector-effect", "non-scaling-stroke"));
 }
 
 let gekoppeld = false;
@@ -105,6 +106,45 @@ export function tekenKaart(svg: SVGSVGElement, state: WorldState, speler: Countr
   }
   wereldG.appendChild(gLand);
 
+  // Regiovlakken: elk spelland verdeeld rond zijn regio's, afgesneden op de landsgrens.
+  const gVlak = el("g", {});
+  for (const f of landen.features as Feature<Geometry, { name: string }>[]) {
+    const id = ISO_NAAR_ID[String(f.id)];
+    if (!id || !state.landen[id]) continue;
+    const d = pad(f);
+    if (!d) continue;
+    const kern = Object.values(state.regios).filter((r) => r.kern === id);
+    if (kern.length < 2) continue;
+    const clip = el("clipPath", { id: `clip-${id}` });
+    clip.appendChild(el("path", { d }));
+    defs.appendChild(clip);
+    const [[x0, y0], [x1, y1]] = pad.bounds(f);
+    const punten = kern.map((r) => (projectie([r.lon, r.lat]) ?? [0, 0]) as [number, number]);
+    const vor = Delaunay.from(punten).voronoi([x0 - 1, y0 - 1, x1 + 1, y1 + 1]);
+    const g = el("g", { "clip-path": `url(#clip-${id})` });
+    kern.forEach((r, i) => {
+      const cel = vor.renderCell(i);
+      if (!cel) return;
+      const p = el("path", { d: cel, class: "regiovlak" }) as SVGElement;
+      p.style.fill = KLEUR[r.land] ?? "#777";
+      p.style.fillOpacity = r.land === speler ? "0.9" : "0.6";
+      if (r.land !== r.kern) p.style.fill = `url(#bezet-${r.land})`;
+      p.addEventListener("click", () => h.opRegio(r.id));
+      p.addEventListener("mousemove", (e) => h.tip(`${r.naam} · ${state.landen[r.land]!.naam}${r.land !== r.kern ? " (bezet)" : ""}`, e.clientX, e.clientY));
+      p.addEventListener("mouseleave", () => h.tip(null));
+      g.appendChild(p);
+    });
+    gVlak.appendChild(g);
+  }
+  // Arcering voor bezet gebied, per bezetter.
+  for (const bezetter of new Set(Object.values(state.regios).filter((r) => r.land !== r.kern).map((r) => r.land))) {
+    const pat = el("pattern", { id: `bezet-${bezetter}`, width: 6, height: 6, patternUnits: "userSpaceOnUse", patternTransform: "rotate(45)" });
+    pat.appendChild(el("rect", { width: 6, height: 6, fill: KLEUR[bezetter] ?? "#777", "fill-opacity": 0.75 }));
+    pat.appendChild(el("line", { x1: 0, y1: 0, x2: 0, y2: 6, stroke: "#000", "stroke-opacity": 0.35, "stroke-width": 3 }));
+    defs.appendChild(pat);
+  }
+  wereldG.appendChild(gVlak);
+
   const xy = (rid: RegionId): [number, number] => {
     const r = state.regios[rid]!;
     return projectie([r.lon, r.lat]) ?? [0, 0];
@@ -141,7 +181,7 @@ export function tekenKaart(svg: SVGSVGElement, state: WorldState, speler: Countr
   for (const r of Object.values(state.regios)) {
     const [x, y] = xy(r.id);
     const straal = 4 + Math.sqrt(Math.max(r.gewicht, 0.05)) * 6;
-    const c = el("circle", { cx: x, cy: y, r: straal, fill: KLEUR[r.land] ?? "#999", class: `regio ${r.land !== r.kern ? "bezet" : ""} ${gekozen === r.id ? "gekozen" : ""}` });
+    const c = el("circle", { cx: x, cy: y, r: straal * 0.6, fill: KLEUR[r.land] ?? "#999", class: `regio ${r.land !== r.kern ? "bezet" : ""} ${gekozen === r.id ? "gekozen" : ""}` });
     c.addEventListener("click", (e) => { e.stopPropagation(); h.opRegio(r.id); });
     c.addEventListener("mousemove", (e) => {
       const v = Object.entries(r.voortgang).filter(([, x]) => x > 0).map(([a, x]) => `aanval ${a} ${x.toFixed(0)}/100`);

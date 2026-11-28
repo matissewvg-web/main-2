@@ -14,7 +14,7 @@ export const MODEL = "claude-opus-5-5";
 
 const ORDER_TYPES = [
   "belasting", "uitgave", "obligaties", "bijdrukken", "wet", "bouw", "rekruteer", "demobiliseer", "oorlog",
-  "aanval", "stop_aanval", "embargo", "voorstel", "verbreek", "besluit", "kies", "inlichtingen",
+  "aanval", "stop_aanval", "embargo", "voorstel", "verbreek", "besluit", "kies", "inlichtingen", "vloot_bouw", "vloot_verdeel",
 ] as const;
 const CLAUSULES = ["handelsverdrag", "nonagressie", "alliantie", "garantie_van_mij", "garantie_voor_mij", "geld", "embargo_opheffen", "vrede"] as const;
 
@@ -40,7 +40,7 @@ export const SCHEMA = {
           van: { type: "string", description: "aanval: eigen regio-id" },
           naar: { type: "string", description: "aanval/stop_aanval: vijandelijke regio-id" },
           land: { type: "string", description: "landcode voor oorlog, embargo, voorstel, verbreek, inlichtingen" },
-          id: { type: "string", description: "besluit: besluit-id; kies: situatie-id" },
+          id: { type: "string", description: "besluit: besluit-id; kies: situatie-id; vloot_verdeel: zeegebied (noordzee, atlantisch, stille, oostchinees, japans, zwarte, arabisch)" },
           verdrag: { type: "string", description: "verbreek: handelsverdrag|nonagressie|alliantie|garantie; kies: optie-id" },
           getal: { type: "number", description: "belasting/uitgave: procent; obligaties/bijdrukken/inlichtingen: mld; rekruteer/demobiliseer/aanval: aantal divisies" },
           aan: { type: "boolean", description: "embargo: true = instellen, false = opheffen" },
@@ -94,6 +94,8 @@ export function naarOrder(v: Vlak): Order | string {
     case "besluit": return { type: "besluit", id: v.id };
     case "kies": return { type: "kies", situatie: v.id, optie: v.verdrag };
     case "inlichtingen": return { type: "inlichtingen", doel: v.land, bedrag: n };
+    case "vloot_bouw": return { type: "vloot_bouw", punten: Math.round(n) };
+    case "vloot_verdeel": return { type: "vloot_verdeel", zone: v.id, gewicht: n };
     case "voorstel": {
       const clausules: Clausule[] = [];
       for (const c of v.clausules ?? []) {

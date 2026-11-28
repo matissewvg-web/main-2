@@ -217,3 +217,26 @@ describe("inlichtingen en kranten", () => {
     expect(staat.koppen.some((k) => k.includes("staking"))).toBe(false);
   });
 });
+
+describe("eindes en nieuwe situaties", () => {
+  it("een coup bij de speler beëindigt het spel; bij een computerland komt er een nieuw regime", () => {
+    const s = scenario2026("FR");
+    for (const id of ["FR", "TR"]) {
+      s.landen[id]!.facties.leger.tevredenheid = 5;
+      s.landen[id]!.basis.tevredenheid.leger = 5;
+      s.landen[id]!.facties.leger.invloed = 20;
+      s.landen[id]!.metrics.legitimiteit = 20;
+      s.landen[id]!.basis.legitimiteit = 20;
+    }
+    const r = resolveTurn(s);
+    expect(r.state.einde?.land).toBe("FR");
+    expect(r.state.landen.TR!.regering).toBe("autocratie");
+    expect(r.events.some((e) => e.land === "TR" && e.tekst.includes("Nieuw regime"))).toBe(true);
+  });
+
+  it("buren van een land in oorlog krijgen een vluchtelingenkaart", () => {
+    const s = scenario2026("PL");
+    const { s: na } = run(s, 1, () => ({}));
+    expect(na.situaties.some((x) => x.land === "PL" && x.kaart === "vluchtelingen")).toBe(true);
+  });
+});

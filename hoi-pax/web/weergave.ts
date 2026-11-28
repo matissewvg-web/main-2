@@ -13,6 +13,8 @@ import { BOUW } from "../engine/industry/industry.js";
 import { dossier } from "../engine/intel/intel.js";
 import { fabrieken, legerbudget, mankrachtMax, vulling } from "../engine/military/army.js";
 import { berekenGevecht } from "../engine/military/war.js";
+import { kustgebieden, overwicht, vlootIn, ZEEGEBIEDEN } from "../engine/military/navy.js";
+import { gevaren } from "../engine/politics/stability.js";
 import type { Krant } from "../engine/news/news.js";
 import type { Order } from "../engine/orders/orders.js";
 import { FACTION_LABEL, factieDoel } from "../engine/politics/factions.js";
@@ -39,7 +41,9 @@ export function htmlLand(state: WorldState, id: CountryId): string {
   const y = bbpTotaal(c);
   const b = berekenBegroting(c);
   const p = c.verkiezing !== null ? peiling(c) : null;
+  const gv = gevaren(c);
   return `<h2>${esc(c.naam)}</h2>
+  ${gv.map((g) => `<p class="slecht">⚠ ${esc(g)}</p>`).join("")}
   <p class="zwak">${esc(c.regering)} · ${c.munt === "euro" ? "euro" : "eigen munt"} · reputatie ${nl(c.metrics.reputatie, 0)}</p>
   <table>
     <tr><td>Bbp</td><td class="n">${mld(y)}</td></tr>
@@ -101,6 +105,7 @@ export function htmlLeger(state: WorldState, id: CountryId): string {
   <tr><td>Fabrieken</td><td class="n">${nl(f.civiel, 0)} civiel · ${nl(f.militair, 0)} militair</td></tr>
   <tr><td>Tekorten</td><td class="n">${Object.entries(c.tekorten).map(([k, v]) => `${k} ${nl(v * 100, 0)}%`).join(" · ")}</td></tr></table>
   ${aanvallen ? `<h3>Aanvallen</h3><table><tr><th>Front</th><th class="n">Div</th><th class="n">Verh.</th><th class="n">Voortgang</th><th></th></tr>${aanvallen}</table>` : ""}
+  ${kustgebieden(id).length ? `<h3>Vloot: ${nl(c.metrics.vloot, 0)} punten</h3><table><tr><th>Zeegebied</th><th class="n">Sterkte</th><th class="n">Overwicht</th><th class="n">Gewicht</th></tr>${kustgebieden(id).map((z) => `<tr><td>${esc(ZEEGEBIEDEN[z]!.naam)}</td><td class="n">${nl(vlootIn(state, id, z), 0)}</td><td class="n">${state.oorlogen.length ? nl(Math.min(10, overwicht(state, id, z)), 1) : "–"}</td><td class="n"><button data-cmd="vloot ${z} ${(c.vlootverdeling[z] ?? 1) + 1}">+</button> ${nl(c.vlootverdeling[z] ?? 1, 0)} <button data-cmd="vloot ${z} ${Math.max(0, (c.vlootverdeling[z] ?? 1) - 1)}">−</button></td></tr>`).join("")}</table><div class="knoprij"><button data-cmd="vloot bouw 10">10 vlootpunten bouwen (15 mld, 24 mnd)</button></div><p class="zwak">Landen over zee vraagt overwicht 0,5+; onder 0,67 in al je zeeën ben je geblokkeerd (import halveert).</p>` : ""}
   <div class="knoprij"><button data-cmd="rekruteer 5">5 divisies opleiden</button><button data-cmd="demobiliseer 5">5 demobiliseren</button></div>
   <p class="zwak">Aanvallen: klik een eigen regio aan het front op de kaart, dan een vijandelijke buur.</p>`;
 }

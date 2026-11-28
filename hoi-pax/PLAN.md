@@ -10,24 +10,25 @@
 
 ## Status
 
-**De basis van alle systemen staat** (`engine/`, `scenario/`, `tests/`, `tools/`, `web/`). 45 tests slagen; `npm run balans` geeft geen NaN of oneindige waarden. Speelbaar in de browser (`npm run web`) en in de terminal (`npm run speel`).
+**De basis van alle systemen staat** (`engine/`, `scenario/`, `tests/`, `tools/`, `web/`). 51 tests slagen; `npm run balans` geeft geen NaN of oneindige waarden. Speelbaar in de browser (`npm run web`) en in de terminal (`npm run speel`).
 
 | Systeem | Wat er is | Nog niet |
 |---|---|---|
 | Kern | Grootboek als enige schrijfweg, wachtrij, modifiers, deterministisch, savegames | |
 | Economie | Begroting, schuld, rating, rente, inflatie, bbp in 4 sectoren | Handel als eigen geldstroom |
-| Binnenland | 7 facties, stabiliteit, legitimiteit, politiek kapitaal, 4 wetten, onrust, verkiezingen (peiling = uitslag, minderheidskabinet bij verlies) | Coups, regeringswissel |
-| Situaties en besluiten | 7 kaarten (staking, schuldcrisis, hyperinflatie, legeronrust, vredesvoorstel, pactaanbod, hulpvraag), 6 besluiten die pas verschijnen als de situatie erom vraagt | Meer kaarten |
-| Wereld | 38 regio's met buren en 13 zee-overtochten (landing met straf), terrein, infra, forten, fabrieken en grondstoffen; 14 landen; NAVO, EU-handel, sancties tegen Rusland en Iran; de oorlog Rusland-Oekraïne loopt | Vloot en zeeoverwicht, regiovormen op de kaart (nu stippen) |
-| Browser | Kaart (Natural Earth, zoom en slepen), topbalk met oorzaken bij hover, panelen per onderwerp, vooruitblik met adviesraad, aanvallen vanaf de kaart, saves (bestand en automatisch) | Mobiel speelbaar maken |
+| Binnenland | 7 facties, stabiliteit, legitimiteit, politiek kapitaal, 4 wetten, onrust, verkiezingen (peiling = uitslag, minderheidskabinet bij verlies); coup en revolutie (voor de speler game over, voor computerlanden een nieuw regime), met waarschuwing vooraf | Bewust van regeringsvorm wisselen |
+| Situaties en besluiten | 10 kaarten (staking, schuldcrisis, hyperinflatie, legeronrust, vluchtelingen, energiecrisis, schandaal, vredesvoorstel, pactaanbod, hulpvraag), 6 besluiten die pas verschijnen als de situatie erom vraagt | Meer kaarten |
+| Wereld | 38 regio's met buren en 13 zee-overtochten (landing met straf), terrein, infra, forten, fabrieken en grondstoffen; 14 landen; NAVO, EU-handel, sancties tegen Rusland en Iran; de oorlog Rusland-Oekraïne loopt | Exacte regiogrenzen (nu Voronoi-vlakken binnen de landsgrens) |
+| Browser | Kaart (Natural Earth, regiovlakken, bezet gebied gearceerd, zoom en slepen), tijdsprong van 3 maanden, game-over-scherm, werkt op telefoonformaat, topbalk met oorzaken bij hover, panelen per onderwerp, vooruitblik met adviesraad, aanvallen vanaf de kaart, saves (bestand en automatisch) | |
 | Industrie | Staal, olie, chips; wereldmarkt waar embargo's en oorlog de aanvoer afknijpen; bouwprojecten (civiel, militair, infra) | Productielijnen per model |
-| Leger en oorlog | Mankracht uit dienstplicht, soldij uit het defensiebudget, productie, organisatie, ervaring; gevechten als krachtverhouding met frontbreedte, terrein, forten en aanvoer; bezetting, verzet, capitulatie | Lucht en zee, divisietemplates |
+| Leger en oorlog | Mankracht uit dienstplicht, soldij uit het defensiebudget, productie, organisatie, ervaring; gevechten als krachtverhouding met frontbreedte, terrein, forten en aanvoer; bezetting, verzet, capitulatie | Luchtmacht, divisietemplates |
+| Vloot | Vlootsterkte per land, verdeeld over 7 zeegebieden; zeeoverwicht bepaalt of en hoe zwaar een landing is; blokkade halveert de import; zeeslagen als krachtverhouding; nieuwe schepen in 24 maanden | Losse vlootorders per zee-overtocht |
 | Diplomatie | Relaties (vertrouwen, angst), reputatie, verdragen, embargo's, oorlogsverklaring met bondgenoten en sancties, vrede met regio's en herstelbetaling; dealwaarde per onderdeel zichtbaar; geheugen per land dat meeweegt in deals | Groepschats, conferenties |
 | AI-leiders | 8 grootmachten met doelen, rode lijnen en stijl; zien de wereld via hun inlichtingen; handelen elke 3 maanden (of direct bij dreiging) via dezelfde bevelen; sturen berichten; gesprekken verschuiven een deal hoogstens 3 punten; vallen terug op regels zonder API | Niet getest tegen het echte model (geen sleutel in deze omgeving) |
 | Inlichtingen | Schattingen als bandbreedte, smaller met investering | Spionage, desinformatie |
 | Kranten | Nationaal (propaganda bij staatsmedia), buitenland, rivaal | Effect van artikels op opinie |
 | Feedback | Vooruitblik 1/3/12 maanden per bevel, oorzaken uit het grootboek, factiereacties, waarschuwingen, adviesraad, gevechts- en dealopsplitsing, `waarom` | Grafieken |
-| AI-vertaler | Vrije tekst → bevelen via gestructureerde JSON, engine blijft rechter; getest met een nepclient | Echte eval met 40 bevelen (vereist een API-sleutel) |
+| AI-vertaler | Vrije tekst → bevelen via gestructureerde JSON, engine blijft rechter; getest met een nepclient | `npm run eval` (40 opdrachten, doel 38) is klaar maar nog niet gedraaid: vereist een API-sleutel |
 
 **Bekende punten:** Rusland zakt na ~40 jaar weg (sancties plus hoge reële rente). Passief 50 jaar niets doen eindigt meestal in een schuld- en inflatiespiraal. Computerlanden beginnen zelf geen nieuwe oorlogen.
 

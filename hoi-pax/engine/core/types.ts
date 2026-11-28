@@ -151,6 +151,7 @@ export const METRICS = [
   "schuldrente", // gemiddelde rente op de staatsschuld, %
   "kredietscore", // 0-100, bepaalt de rating
   "reputatie", // 0-100, betrouwbaarheid in de ogen van de wereld
+  "vloot", // vlootsterkte, abstracte punten
 ] as const;
 export type MetricKey = (typeof METRICS)[number];
 
@@ -222,6 +223,7 @@ export interface Country {
   tekorten: Record<Resource, number>; // tekort deze maand, 0-1 (voor de speler zichtbaar)
   wachttijd: Record<string, number>; // beurt waarop een besluit/kaart weer kan
   verliezen: number; // gesneuveld, duizend, totaal
+  vlootverdeling: Record<string, number>; // gewicht per zeegebied (standaard 1)
   persona: Persona | null; // alleen grootmachten met een AI-leider
   geheugen: Herinnering[];
 }
@@ -284,6 +286,7 @@ export interface WorldState {
   teller: number; // voor unieke id's
   berichten: Bericht[]; // inbox: berichten van leiders (alleen tekst; gevolgen komen uit hun bevelen)
   gesprekken: Record<string, { beurt: number; overtuiging: number }>; // "P>T": indruk uit een gesprek deze beurt
+  einde: { land: CountryId; reden: string; beurt: number } | null; // game over voor de speler
   speler: CountryId | null; // situaties van de speler wachten op een keuze, die van computerlanden niet
 }
 

@@ -75,7 +75,7 @@ describe("zee en saves", () => {
     s.oorlogen.push({ id: "t", aanvallers: ["FR"], verdedigers: ["VK"], start: 0 });
     const g = berekenGevecht(s, { land: "FR", van: "FR-NOORD", naar: "VK-ZUID", divisies: 30 }, [])!;
     expect(g).not.toBeNull();
-    expect(g.delenAanval.some((d) => d.naam === "Landing vanaf zee")).toBe(true);
+    expect(g.delenAanval.some((d) => d.naam.startsWith("Landing vanaf zee"))).toBe(true);
     expect(g.delenAanval[0]!.naam).toContain("frontbreedte 12");
   });
 

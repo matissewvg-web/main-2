@@ -11,7 +11,8 @@ import { nieuweRente, rating, ruweKredietscore } from "../engine/economy/credit.
 import { HORIZON, oorzaakVerschil, quote, snapshot, waarom, type Snapshot } from "../engine/feedback/quote.js";
 import { validate, type Order } from "../engine/orders/orders.js";
 import { FACTION_LABEL, factieDoel } from "../engine/politics/factions.js";
-import { ONRUST_DREMPEL } from "../engine/politics/stability.js";
+import { gevaren, ONRUST_DREMPEL } from "../engine/politics/stability.js";
+import { kustgebieden, overwicht, vlootIn, ZEEGEBIEDEN } from "../engine/military/navy.js";
 import { resolveTurn } from "../engine/turn.js";
 import { parseCommando } from "../engine/orders/commando.js";
 import Anthropic from "@anthropic-ai/sdk";
@@ -235,7 +236,25 @@ function client(): Anthropic {
   return vertaalClient;
 }
 
+async function spring(n: number) {
+  const max = Math.max(1, Math.min(12, n || 3));
+  for (let i = 0; i < max; i++) {
+    const sitVoor = state.situaties.filter((x) => x.land === speler).length;
+    const oorlogVoor = state.oorlogen.length;
+    await volgende();
+    if (state.einde) return;
+    if (state.situaties.filter((x) => x.land === speler).length > sitVoor || state.oorlogen.length !== oorlogVoor) {
+      console.log(vet("  Tijdsprong gestopt: er is iets dat je aandacht vraagt."));
+      return;
+    }
+  }
+}
+
 async function volgende() {
+  if (state.einde) {
+    console.log(rood(`Het spel is voorbij (${state.einde.reden}). Laad een save met 'laad' of start opnieuw.`));
+    return;
+  }
   for (const o of pending) {
     const chk = validate(state, speler, o);
     if (!chk.ok) console.log(rood(`Vervalt: ${chk.omschrijving}: ${chk.redenen.join(" ")}`));
@@ -270,6 +289,8 @@ async function volgende() {
   const k = laatsteKrant[0];
   if (k?.koppen.length) console.log(grijs(`  ${k.naam}: `) + k.koppen.slice(0, 3).join(" · ") + grijs("  (meer: krant)"));
   topbalk();
+  if (state.einde) console.log(rood(vet(`\n  ${state.einde.reden}. Je regering is gevallen in ${datum()}: het spel is voorbij.`)));
+  for (const g of gevaren(land())) console.log(rood(`  ⚠ ${g}`));
   const nieuw = state.berichten.filter((b) => b.aan === speler && b.beurt === state.beurt - 1);
   for (const b of nieuw) console.log(`  ✉ ${vet(state.landen[b.van]!.naam)} (${b.soort}): ${b.tekst}`);
   if (state.situaties.some((x) => x.land === speler)) toonSituaties();
@@ -319,6 +340,8 @@ function toonLeger() {
     const g = berekenGevecht(state, o);
     if (g) console.log(`  Aanval ${state.regios[o.van]!.naam} → ${state.regios[o.naar]!.naam}: ${o.divisies} div, verhouding ${nl(g.verhouding, 2)}, voortgang ${nl(state.regios[o.naar]!.voortgang[speler] ?? 0, 0)}/100`);
   }
+  const zeeen = kustgebieden(speler);
+  if (zeeen.length) console.log(`  vloot ${nl(c.metrics.vloot, 0)}: ${zeeen.map((z) => `${ZEEGEBIEDEN[z]!.naam} ${nl(vlootIn(state, speler, z), 0)}${inOorlog(state, speler) ? ` (overwicht ${nl(overwicht(state, speler, z), 1)})` : ""}`).join(" · ")}`);
   if (inOorlog(state, speler)) console.log(grijs("  Aanvallen: aanval <eigen regio> <vijandelijke regio> <divisies> · zie 'kaart' voor het front"));
 }
 
@@ -492,6 +515,8 @@ Land en wereld
   oorlog <LAND> · aanval <VAN> <NAAR> <divisies> · stopaanval <NAAR>
   embargo <LAND> [uit] · voorstel <LAND> <clausules> · verbreek <LAND> <verdrag>
   besluit <id> · kies <nr> <optie> · inlichtingen <LAND> <mld>
+  spring <3|6> (maanden vooruit met je huidige beleid; stopt bij iets belangrijks)
+  vloot bouw <punten> · vloot <zeegebied> <gewicht 0-10>
   ai aan|uit · praat <LAND> <tekst> · inbox · opslaan [naam] · laad [naam]
 Of typ gewoon wat je wilt ("verhoog de btw met 2 punt en bouw een fabriek in het oosten"):
 de AI-vertaler zet het om in bevelen, de engine rekent ze door.
@@ -533,6 +558,7 @@ async function main() {
           break;
         }
         case "v": case "volgende": await volgende(); break;
+        case "spring": await spring(Number(args[0])); break;
         case "inbox": toonInbox(); break;
         case "praat": await gesprek((args[0] ?? "").toUpperCase(), lijn.split(/\s+/).slice(2).join(" ")); break;
         case "ai":

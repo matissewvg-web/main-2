@@ -69,6 +69,55 @@ export const ONRUST_DREMPEL = 25;
 export const ONRUST_EINDE = 35;
 export const ONRUST_MIN_INVLOED = 12;
 
+export const COUP = { leger: 15, invloed: 15, legitimiteit: 35 };
+export const REVOLUTIE = { stabiliteit: 10, legitimiteit: 20 };
+
+/** Gevaren die de speler moet zien aankomen: hoe ver het land van een coup of revolutie zit. */
+export function gevaren(c: Country): string[] {
+  const g: string[] = [];
+  const l = c.facties.leger;
+  if (l.invloed >= COUP.invloed && l.tevredenheid < COUP.leger + 10 && c.metrics.legitimiteit < COUP.legitimiteit + 10) {
+    g.push(`Coupgevaar: leger ${l.tevredenheid.toFixed(0)} (grens ${COUP.leger}) en legitimiteit ${c.metrics.legitimiteit.toFixed(0)} (grens ${COUP.legitimiteit}).`);
+  }
+  if (c.metrics.stabiliteit < REVOLUTIE.stabiliteit + 10 && c.metrics.legitimiteit < REVOLUTIE.legitimiteit + 10) {
+    g.push(`Revolutiegevaar: stabiliteit ${c.metrics.stabiliteit.toFixed(0)} (grens ${REVOLUTIE.stabiliteit}) en legitimiteit ${c.metrics.legitimiteit.toFixed(0)} (grens ${REVOLUTIE.legitimiteit}).`);
+  }
+  return g;
+}
+
+/** Coup of revolutie. Voor de speler is het spel dan voorbij; een computerland krijgt een nieuw regime. */
+export function regimefase(tx: Tx, id: CountryId): void {
+  const s = tx.state;
+  const c = tx.land(id);
+  const l = c.facties.leger;
+  let reden: string | null = null;
+  if (l.invloed >= COUP.invloed && l.tevredenheid < COUP.leger && c.metrics.legitimiteit < COUP.legitimiteit) reden = "Coup: de legertop grijpt de macht";
+  else if (c.metrics.stabiliteit < REVOLUTIE.stabiliteit && c.metrics.legitimiteit < REVOLUTIE.legitimiteit) reden = "Revolutie: de regering wordt verdreven";
+  if (!reden) return;
+  if (id === s.speler) {
+    s.einde = { land: id, reden, beurt: s.beurt };
+    tx.event(id, `${reden}. Je regering is gevallen: het spel is voorbij.`);
+    return;
+  }
+  const coup = reden.startsWith("Coup");
+  if (coup) c.regering = "autocratie";
+  else if (c.regering === "autocratie") c.regering = "hybride";
+  s.modifiers = s.modifiers.filter((m) => m.land !== id);
+  tx.set(id, "politiekKapitaal", 15, reden, "regime");
+  tx.set(id, "legitimiteit", 35, reden, "regime");
+  tx.set(id, "stabiliteit", 35, reden, "regime");
+  if (coup) {
+    tx.add(id, "invloed.leger", 15, reden, "regime");
+    tx.set(id, "factie.leger", 65, reden, "regime");
+  } else tx.set(id, "factie.werknemers", 55, reden, "regime");
+  // Het nieuwe regime stelt de verwachtingen opnieuw: dit is het nieuwe normaal.
+  c.basis.stabiliteit = 35;
+  c.basis.legitimiteit = 35;
+  for (const f of Object.keys(c.facties) as (keyof typeof c.facties)[]) c.basis.tevredenheid[f] = c.facties[f].tevredenheid;
+  tx.event(id, `${reden} in ${c.naam}. Nieuw regime: ${c.regering}.`);
+  for (const x of Object.keys(s.landen)) if (x !== id) tx.event(x, `${reden} in ${c.naam}.`);
+}
+
 export function onrustfase(tx: Tx, id: CountryId): void {
   const c = tx.land(id);
   const s = tx.state;
