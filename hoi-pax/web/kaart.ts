@@ -125,12 +125,23 @@ function bouw(svg: SVGSVGElement, h: KaartHandlers) {
   const marker = el("marker", { id: "pijlpunt", viewBox: "0 0 10 10", refX: 7, refY: 5, markerWidth: 4, markerHeight: 4, orient: "auto-start-reverse" });
   marker.appendChild(el("path", { d: "M0,0 L10,5 L0,10 z", fill: "#f2c94c" }));
   defs.appendChild(marker);
+  // Oceaan met diepteverloop; land krijgt een papiertextuur via een ruisfilter.
+  const verloop = el("radialGradient", { id: "zeeverloop", cx: "50%", cy: "45%", r: "75%" });
+  verloop.appendChild(el("stop", { offset: "0%", "stop-color": "#24405a" }));
+  verloop.appendChild(el("stop", { offset: "100%", "stop-color": "#101c27" }));
+  defs.appendChild(verloop);
+  const papier = el("filter", { id: "papier", x: "0", y: "0", width: "100%", height: "100%" });
+  papier.appendChild(el("feTurbulence", { type: "fractalNoise", baseFrequency: ".9", numOctaves: 2, seed: 3, result: "ruis" }));
+  papier.appendChild(el("feColorMatrix", { in: "ruis", type: "matrix", values: "0 0 0 0 .5  0 0 0 0 .45  0 0 0 0 .35  0 0 0 .55 0", result: "korrel" }));
+  papier.appendChild(el("feComposite", { in: "korrel", in2: "SourceGraphic", operator: "in", result: "binnen" }));
+  papier.appendChild(el("feBlend", { in: "SourceGraphic", in2: "binnen", mode: "multiply" }));
+  defs.appendChild(papier);
   svg.appendChild(defs);
   svg.appendChild(el("rect", { x: -5000, y: -5000, width: 20000, height: 20000, class: "zee" }));
   const zoom = el("g", { id: "zoomlaag" }) as SVGGElement;
   svg.appendChild(zoom);
   laag = {};
-  for (const naam of ["achter", "prov", "grens", "landgrens", "front", "pijl", "label", "teller"]) {
+  for (const naam of ["kust", "achter", "prov", "grens", "landgrens", "front", "pijl", "label", "teller"]) {
     laag[naam] = el("g", { class: `laag-${naam}` }) as SVGGElement;
     zoom.appendChild(laag[naam]!);
   }
@@ -153,6 +164,11 @@ function bouw(svg: SVGSVGElement, h: KaartHandlers) {
     provPaden.set(id, p);
   }
   laag.grens!.appendChild(el("path", { d: pad(mesh(ptopo, pobj, (a, b2) => a !== b2)) ?? "", class: "provgrens" }));
+  // Ondiep water: een zachte rand langs alle kusten (buitengrenzen van land).
+  laag.kust!.appendChild(el("path", { d: pad(mesh(wtopo, wtopo.objects.countries as GeometryCollection, (a, b2) => a === b2)) ?? "", class: "kust" }));
+  laag.kust!.appendChild(el("path", { d: pad(mesh(ptopo, pobj, (a, b2) => a === b2)) ?? "", class: "kust" }));
+  laag.prov!.setAttribute("filter", "url(#papier)");
+  laag.achter!.setAttribute("filter", "url(#papier)");
   gebouwd = { svg, b, h: hg, pad, proj };
   koppelZoom(svg);
 }

@@ -6,6 +6,7 @@ on:
     # Studyover has its own build (studyover-windows.yml).
     paths-ignore:
       - 'studyover/**'
+      - 'hoi-pax/**'
       - '.github/workflows/studyover-windows.yml'
   workflow_dispatch:
 

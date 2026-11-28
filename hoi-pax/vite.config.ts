@@ -48,6 +48,7 @@ function aiServer(): Plugin {
 
 export default defineConfig({
   root: "web",
+  base: "./", // relatieve paden: de build werkt ook als losse statische site
   plugins: [aiServer()],
   build: { outDir: "../dist", emptyOutDir: true },
 });

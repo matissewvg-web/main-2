@@ -1,4 +1,4 @@
-# hoi-pax (werktitel)
+# Grootmacht 2026 (hoi-pax) · versie 0.1.0
 
 Grand strategy in 2026: de engine rekent, de AI (later) vertelt en onderhandelt. Geen dobbelsteen: elke uitkomst volgt uit de toestand, en elk bevel wordt vooraf doorgerekend.
 
@@ -22,3 +22,5 @@ AI (vertaler, leiders van de 8 grootmachten, gesprekken) loopt via de lokale ser
 Plan en status: [PLAN.md](PLAN.md).
 
 Kaartdata opnieuw bouwen (alleen nodig als je de bron wilt verversen): download `ne_10m_admin_1_states_provinces.geojson` van Natural Earth en draai `npx tsx tools/kaart-bouw.ts <pad>`.
+
+Statische versie zonder AI: `npm run web:build` maakt `dist/`, een losse website die overal draait (AI-functies melden dan dat er geen server is).

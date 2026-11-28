@@ -70,8 +70,18 @@ function modal(html: string | null) {
 }
 
 async function post<T>(url: string, body: unknown): Promise<T> {
-  const r = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
-  const j = await r.json();
+  let r: Response;
+  try {
+    r = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+  } catch {
+    throw new Error("geen AI-server bereikbaar");
+  }
+  let j: { fout?: string };
+  try {
+    j = await r.json();
+  } catch {
+    throw new Error("geen AI-server bereikbaar (dit is de versie zonder server; start 'npm run web' met een API-sleutel voor AI)");
+  }
   if (!r.ok) throw new Error(j.fout ?? `fout ${r.status}`);
   return j as T;
 }
@@ -145,6 +155,7 @@ function menubalk() {
     const badge = id === "besluiten" && sits ? sits : id === "diplomatie" && post ? post : 0;
     return `<button data-menu="${id}" class="${menu === id ? "actief" : ""}">${label}${badge ? `<span class="badge">${badge}</span>` : ""}</button>`;
   }).join("") + `<span class="rechts">
+      <button data-actie="uitleg" title="Hoe speel je?">?</button>
       <button data-actie="ai" title="AI-leiders voor de 8 grootmachten (vereist een API-sleutel op de server)">${aiAan ? "AI-leiders aan" : "AI-leiders uit"}</button>
       <button data-actie="opslaan" title="Opslaan als bestand">Opslaan</button>
       <button data-actie="laden" title="Bestand laden">Laden</button></span>`;
@@ -389,6 +400,7 @@ document.addEventListener("click", (e) => {
   } else if (knop.dataset.actie) {
     const a = knop.dataset.actie;
     if (a === "volgende") void volgende();
+    if (a === "uitleg") uitleg();
     if (a === "sluitprov") { gekozenRegio = null; provinciekaart(); kaart(); }
     if (a === "ai") { aiAan = !aiAan; menubalk(); }
     if (a === "opslaan") {
@@ -440,6 +452,26 @@ addEventListener("keydown", (e) => {
   if (e.key === " " && speler) { e.preventDefault(); zetSnelheid(snelheid ? 0 : 1); }
 });
 
+// ── uitleg ───────────────────────────────────────────────────────────────
+const UITLEG_GEZIEN = "grootmacht-uitleg-gezien";
+function uitleg() {
+  modal(`<h2>Hoe speel je</h2>
+    <ol class="uitleg">
+      <li><b>Bovenaan staat je land.</b> Beweeg over een getal: je ziet waarom het vorige maand veranderde, per oorzaak.</li>
+      <li><b>De menubalk opent vensters</b> over de kaart: Politiek (kabinet, parlement), Economie (projecten, centrale bank), Begroting, Leger, Diplomatie, Besluiten.</li>
+      <li><b>Geef bevelen</b> met de knoppen in de vensters, door een provincie aan te klikken, of typ onderaan: <code>belasting btw 23</code>, <code>project woningbouw</code>, <code>benoem financien 2</code>. Met een API-sleutel kun je ook gewoon schrijven wat je wilt.</li>
+      <li><b>Elk bevel wordt eerst doorgerekend.</b> Je ziet de kost, de stemming in het parlement, en wat het na 1, 3 en 12 maanden doet tegenover niets doen. Pas na Bevestigen gaat het door.</li>
+      <li><b>Geen dobbelsteen.</b> Alles volgt uit de toestand. Wat je niet kent, is wat andere landen van plan zijn en hun echte cijfers (je ziet ze als bandbreedte).</li>
+      <li><b>De tijd:</b> Maand ▸ speelt één maand; ▶ ▶▶ ▶▶▶ spelen door en stoppen vanzelf bij een beslissing of oorlog. Spatie = pauze, Esc sluit vensters.</li>
+      <li><b>Je verliest</b> bij een coup of revolutie. Houd stabiliteit, legitimiteit en het leger in de gaten; meldingen rechtsboven waarschuwen vooraf.</li>
+    </ol>
+    <div class="knoprij"><button class="hoofd" data-sluit>Spelen</button></div>`);
+  try { localStorage.setItem(UITLEG_GEZIEN, "1"); } catch { /* niets */ }
+}
+function eersteKeer(): boolean {
+  try { return localStorage.getItem(UITLEG_GEZIEN) !== "1"; } catch { return false; }
+}
+
 // ── start ────────────────────────────────────────────────────────────────
 function kiesLand() {
   const opgeslagen = haalOp();
@@ -456,7 +488,11 @@ function kiesLand() {
     alles();
     const hs = Object.values(state.regios).find((r) => r.kern === speler && r.hoofdstad);
     if (hs) zoomNaar(hs.lon, hs.lat, 5);
+    if (eersteKeer()) uitleg();
   }));
 }
 
+// De kaart staat al achter het startscherm.
+kaart();
+zoomNaar(30, 45, 1.6);
 kiesLand();
