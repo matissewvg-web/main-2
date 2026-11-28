@@ -68,14 +68,47 @@ let gebouwd: { svg: SVGSVGElement; b: number; h: number; pad: GeoPath; proj: Ret
 const provPaden = new Map<string, SVGPathElement>();
 let laag: Record<string, SVGGElement> = {};
 
-function pasToe(svg: SVGSVGElement) {
+let frame = 0;
+let stilTimer: ReturnType<typeof setTimeout> | null = null;
+let vorigeTellerK = 0;
+/** Het zicht waarmee de vectorkaart het laatst echt is getekend. */
+const gerenderd = { k: 1, x: 0, y: 0 };
+
+/** Tekent de vectorkaart scherp op het huidige zicht (duur: alle provincies opnieuw). */
+function pasToeNu(svg: SVGSVGElement) {
+  if (frame) cancelAnimationFrame(frame);
+  frame = 0;
+  svg.style.transform = "";
+  gerenderd.k = zicht.k;
+  gerenderd.x = zicht.x;
+  gerenderd.y = zicht.y;
   svg.querySelector("#zoomlaag")?.setAttribute("transform", `translate(${zicht.x},${zicht.y}) scale(${zicht.k})`);
   const k = zicht.k || 1;
-  svg.querySelectorAll<SVGElement>(".schaalvast").forEach((g) => {
-    g.setAttribute("transform", `translate(${g.dataset.x},${g.dataset.y}) scale(${1 / k})`);
+  if (k !== vorigeTellerK) {
+    vorigeTellerK = k;
+    svg.querySelectorAll<SVGElement>(".schaalvast").forEach((g) => {
+      g.setAttribute("transform", `translate(${g.dataset.x},${g.dataset.y}) scale(${1 / k})`);
+    });
+  }
+  // Klassen alleen wisselen als de drempel wordt gepasseerd: dat herstijlt alle 1471 paden.
+  const ver = k < 2.2;
+  const dichtbij = k >= 5;
+  if (svg.classList.contains("ver") !== ver) svg.classList.toggle("ver", ver);
+  if (svg.classList.contains("dichtbij") !== dichtbij) svg.classList.toggle("dichtbij", dichtbij);
+}
+
+/** Tijdens slepen en zoomen schuift en schaalt de browser de al getekende kaart als één afbeelding
+ *  (goedkoop, via de GPU). Zodra je even stilstaat, wordt hij scherp opnieuw getekend. */
+function pasToe(svg: SVGSVGElement) {
+  if (!svg.classList.contains("beweegt")) svg.classList.add("beweegt");
+  if (stilTimer) clearTimeout(stilTimer);
+  stilTimer = setTimeout(() => { svg.classList.remove("beweegt"); pasToeNu(svg); }, 140);
+  if (frame) return;
+  frame = requestAnimationFrame(() => {
+    frame = 0;
+    const s = zicht.k / gerenderd.k;
+    svg.style.transform = `translate(${zicht.x - gerenderd.x * s}px, ${zicht.y - gerenderd.y * s}px) scale(${s})`;
   });
-  svg.classList.toggle("ver", k < 2.2);
-  svg.classList.toggle("dichtbij", k >= 5);
 }
 
 let gekoppeld = false;
@@ -94,7 +127,8 @@ function koppelZoom(svg: SVGSVGElement) {
     pasToe(svg);
   }, { passive: false });
   let sleep: { x: number; y: number; bewogen: boolean } | null = null;
-  svg.addEventListener("pointerdown", (e) => { sleep = { x: e.clientX - zicht.x, y: e.clientY - zicht.y, bewogen: false }; });
+  // Alleen slepen als je op de kaart zelf begint; knoppen en vensters erboven blijven los van de kaart.
+  svg.addEventListener("pointerdown", (e) => { if (e.button === 0) sleep = { x: e.clientX - zicht.x, y: e.clientY - zicht.y, bewogen: false }; });
   addEventListener("pointermove", (e) => {
     if (!sleep || !e.buttons) return;
     const nx = e.clientX - sleep.x;
@@ -105,6 +139,8 @@ function koppelZoom(svg: SVGSVGElement) {
     pasToe(svg);
   });
   addEventListener("pointerup", () => { setTimeout(() => { sleep = null; }, 0); });
+  addEventListener("pointercancel", () => { sleep = null; });
+  addEventListener("blur", () => { sleep = null; });
   svg.addEventListener("click", (e) => { if (sleep?.bewogen) e.stopPropagation(); }, true);
 }
 
@@ -115,8 +151,9 @@ export function zoomNaar(lon: number, lat: number, k: number) {
   zicht.k = k;
   zicht.x = gebouwd.b / 2 - x * k;
   zicht.y = gebouwd.h / 2 - y * k;
-  pasToe(gebouwd.svg);
+  pasToeNu(gebouwd.svg);
 }
+
 
 function bouw(svg: SVGSVGElement, h: KaartHandlers) {
   const b = svg.clientWidth || 1200;
@@ -129,17 +166,11 @@ function bouw(svg: SVGSVGElement, h: KaartHandlers) {
   const marker = el("marker", { id: "pijlpunt", viewBox: "0 0 10 10", refX: 7, refY: 5, markerWidth: 4, markerHeight: 4, orient: "auto-start-reverse" });
   marker.appendChild(el("path", { d: "M0,0 L10,5 L0,10 z", fill: "#f2c94c" }));
   defs.appendChild(marker);
-  // Oceaan met diepteverloop; land krijgt een papiertextuur via een ruisfilter.
+  // Oceaan met diepteverloop.
   const verloop = el("radialGradient", { id: "zeeverloop", cx: "50%", cy: "45%", r: "75%" });
   verloop.appendChild(el("stop", { offset: "0%", "stop-color": "#24405a" }));
   verloop.appendChild(el("stop", { offset: "100%", "stop-color": "#101c27" }));
   defs.appendChild(verloop);
-  const papier = el("filter", { id: "papier", x: "0", y: "0", width: "100%", height: "100%" });
-  papier.appendChild(el("feTurbulence", { type: "fractalNoise", baseFrequency: ".9", numOctaves: 2, seed: 3, result: "ruis" }));
-  papier.appendChild(el("feColorMatrix", { in: "ruis", type: "matrix", values: "0 0 0 0 .5  0 0 0 0 .45  0 0 0 0 .35  0 0 0 .55 0", result: "korrel" }));
-  papier.appendChild(el("feComposite", { in: "korrel", in2: "SourceGraphic", operator: "in", result: "binnen" }));
-  papier.appendChild(el("feBlend", { in: "SourceGraphic", in2: "binnen", mode: "multiply" }));
-  defs.appendChild(papier);
   svg.appendChild(defs);
   svg.appendChild(el("rect", { x: -5000, y: -5000, width: 20000, height: 20000, class: "zee" }));
   const zoom = el("g", { id: "zoomlaag" }) as SVGGElement;
@@ -171,16 +202,29 @@ function bouw(svg: SVGSVGElement, h: KaartHandlers) {
   // Ondiep water: een zachte rand langs alle kusten (buitengrenzen van land).
   laag.kust!.appendChild(el("path", { d: pad(mesh(wtopo, wtopo.objects.countries as GeometryCollection, (a, b2) => a === b2)) ?? "", class: "kust" }));
   laag.kust!.appendChild(el("path", { d: pad(mesh(ptopo, pobj, (a, b2) => a === b2)) ?? "", class: "kust" }));
-  laag.prov!.setAttribute("filter", "url(#papier)");
-  laag.achter!.setAttribute("filter", "url(#papier)");
+  // Geen SVG-ruisfilter meer op de lagen: dat werd bij elk beeldje opnieuw berekend over alle
+  // provincies. De papiertextuur komt nu van een vaste laag boven de kaart (#textuur).
   gebouwd = { svg, b, h: hg, pad, proj };
   koppelZoom(svg);
 }
 
+let getekend: { state: WorldState; speler: CountryId; gekozen: RegionId | null } | null = null;
+
 export function tekenKaart(svg: SVGSVGElement, state: WorldState, speler: CountryId, gekozen: RegionId | null, h: KaartHandlers): void {
   const b = svg.clientWidth || 1200;
   const hg = svg.clientHeight || 700;
-  if (!gebouwd || gebouwd.svg !== svg || gebouwd.b !== b || gebouwd.h !== hg) {
+  const opnieuw = !gebouwd || gebouwd.svg !== svg || gebouwd.b !== b || gebouwd.h !== hg;
+  // Dezelfde wereld: niets hertekenen (menu's en knoppen raken de kaart dan niet). Alleen de selectie.
+  if (!opnieuw && getekend && getekend.state === state && getekend.speler === speler) {
+    if (getekend.gekozen !== gekozen) {
+      if (getekend.gekozen) provPaden.get(getekend.gekozen)?.classList.remove("gekozen");
+      if (gekozen) provPaden.get(gekozen)?.classList.add("gekozen");
+      getekend.gekozen = gekozen;
+    }
+    return;
+  }
+  getekend = { state, speler, gekozen };
+  if (opnieuw) {
     bouw(svg, h);
     if (zicht.k === 0) {
       const hs = Object.values(state.regios).find((r) => r.kern === speler && r.hoofdstad);
@@ -207,7 +251,8 @@ export function tekenKaart(svg: SVGSVGElement, state: WorldState, speler: Countr
   }
 
   laag.landgrens!.replaceChildren(el("path", { d: pad(mesh(ptopo, pobj, (a, b2) => a === b2 || eigenaar(String(a.id)) !== eigenaar(String(b2.id)))) ?? "", class: "landgrens" }));
-  laag.front!.replaceChildren(el("path", { d: pad(mesh(ptopo, pobj, (a, b2) => a !== b2 && vijanden(state, eigenaar(String(a.id)), eigenaar(String(b2.id))))) ?? "", class: "frontlijn" }));
+  const frontD = pad(mesh(ptopo, pobj, (a, b2) => a !== b2 && vijanden(state, eigenaar(String(a.id)), eigenaar(String(b2.id))))) ?? "";
+  laag.front!.replaceChildren(el("path", { d: frontD, class: "frontgloed" }), el("path", { d: frontD, class: "frontlijn" }));
 
   laag.pijl!.replaceChildren();
   const xy = (id: string): [number, number] => {
@@ -258,5 +303,6 @@ export function tekenKaart(svg: SVGSVGElement, state: WorldState, speler: Countr
     g.appendChild(t);
     laag.teller!.appendChild(g);
   }
-  pasToe(svg);
+  vorigeTellerK = 0;
+  pasToeNu(svg);
 }

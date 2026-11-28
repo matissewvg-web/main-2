@@ -151,6 +151,19 @@ const TIP_KEYS: Record<string, [(k: StatKey) => boolean, string, string]> = {
   tekort: [(k) => k === "kas", "mld", "Begrotingstekort per jaar als % van het bbp. Hieronder: wat er vorige maand met de kas gebeurde."],
 };
 
+// ── vastgepinde middelen (zoals kolommen vastzetten in Excel) ──────────────
+const PINS_SLEUTEL = "grootmacht-pins";
+const STANDAARD_PINS = ["pk", "stabiliteit", "legitimiteit", "bbp", "kas", "schuld", "inflatie", "werk", "rating"];
+let pins: string[] = (() => {
+  try { const p = JSON.parse(localStorage.getItem(PINS_SLEUTEL) ?? "null"); return Array.isArray(p) ? p.map(String) : STANDAARD_PINS; } catch { return STANDAARD_PINS; }
+})();
+let pinlijstOpen = false;
+function zetPin(key: string) {
+  pins = pins.includes(key) ? pins.filter((x) => x !== key) : [...pins, key];
+  try { localStorage.setItem(PINS_SLEUTEL, JSON.stringify(pins)); } catch { /* geen opslag */ }
+  hud();
+}
+
 function hud() {
   const c = state.landen[speler]!;
   const y = bbpTotaal(c);
@@ -160,26 +173,36 @@ function hud() {
     toen === undefined || Math.abs(nu - toen) < 0.05 ? "" : `<span class="d ${(nu > toen) === goed ? "goed" : "slecht"}">${W.teken(nu - toen, dec)}</span>`;
   const m = (key: string, ico: string, label: string, waarde: string, delta = "") =>
     `<div class="middel" data-tip="${key}" data-label="${label}">${ICOON[ico]}<div><span class="l">${label}</span><span class="w">${waarde}</span> ${delta}</div></div>`;
+  const alle: [string, string, string, string, string][] = [
+    ["pk", "pk", "Politiek", W.nl(c.metrics.politiekKapitaal), d(c.metrics.politiekKapitaal, v?.metrics.politiekKapitaal)],
+    ["stabiliteit", "stabiliteit", "Stabiliteit", `${W.nl(c.metrics.stabiliteit, 0)}%`, d(c.metrics.stabiliteit, v?.metrics.stabiliteit)],
+    ["oorlogssteun", "oorlogssteun", "Oorlogssteun", `${W.nl(c.metrics.oorlogssteun, 0)}%`, d(c.metrics.oorlogssteun, v?.metrics.oorlogssteun)],
+    ["legitimiteit", "legitimiteit", "Legitimiteit", `${W.nl(c.metrics.legitimiteit, 0)}%`, d(c.metrics.legitimiteit, v?.metrics.legitimiteit)],
+    ["bbp", "bbp", "Bbp", W.mld(y), d(y, v ? bbpTotaal(v) : undefined, true, 0)],
+    ["kas", "kas", "Kas", W.mld(c.metrics.kas), ""],
+    ["schuld", "schuld", "Schuld", `${W.nl((c.metrics.schuld / y) * 100, 0)}%`, ""],
+    ["tekort", "schuld", "Tekort", `${W.nl(b.tekortPct)}%`, ""],
+    ["inflatie", "inflatie", "Inflatie", `${W.nl(c.metrics.inflatie)}%`, d(c.metrics.inflatie, v?.metrics.inflatie, false)],
+    ["werk", "werk", "Werkloos", `${W.nl(c.metrics.werkloosheid)}%`, d(c.metrics.werkloosheid, v?.metrics.werkloosheid, false)],
+    ["rating", "rating", "Rating", rating(c), ""],
+    ["leger", "leger", "Divisies", W.nl(c.leger.divisies, 0), ""],
+    ["vloot", "vloot", "Vloot", W.nl(c.metrics.vloot, 0), ""],
+  ];
+  // Vastgepinde middelen in de volgorde waarin je ze pinde; de rest zit achter de punaise.
+  const vast = pins.map((k) => alle.find((x) => x[0] === k)).filter((x): x is (typeof alle)[number] => !!x);
+  const pinIcoon = `<svg viewBox="0 0 24 24" width="16" height="16"><path d="M14 3l7 7-3 1-4 4 1 5-2 1-4-5-5 5-1-1 5-5-5-4 1-2 5 1 4-4z" fill="currentColor"/></svg>`;
   $("#hud").innerHTML = `
     <button class="vlagknop" data-menu="overzicht" title="Overzicht van je land">
       <span class="vlagkader">${vlag(speler, 66)}</span>
       <span class="naamblok"><b>${W.esc(c.naam)}</b><span>${W.esc(c.regering)} · reputatie ${W.nl(c.metrics.reputatie, 0)}</span></span>
     </button>
     <div id="middelen">
-      ${m("pk", "pk", "Politiek", W.nl(c.metrics.politiekKapitaal), d(c.metrics.politiekKapitaal, v?.metrics.politiekKapitaal))}
-      ${m("stabiliteit", "stabiliteit", "Stabiliteit", `${W.nl(c.metrics.stabiliteit, 0)}%`, d(c.metrics.stabiliteit, v?.metrics.stabiliteit))}
-      ${m("oorlogssteun", "oorlogssteun", "Oorlogssteun", `${W.nl(c.metrics.oorlogssteun, 0)}%`, d(c.metrics.oorlogssteun, v?.metrics.oorlogssteun))}
-      ${m("legitimiteit", "legitimiteit", "Legitimiteit", `${W.nl(c.metrics.legitimiteit, 0)}%`, d(c.metrics.legitimiteit, v?.metrics.legitimiteit))}
-      ${m("bbp", "bbp", "Bbp", W.mld(y), d(y, v ? bbpTotaal(v) : undefined, true, 0))}
-      ${m("kas", "kas", "Kas", W.mld(c.metrics.kas))}
-      ${m("schuld", "schuld", "Schuld", `${W.nl((c.metrics.schuld / y) * 100, 0)}%`)}
-      ${m("tekort", "schuld", "Tekort", `${W.nl(b.tekortPct)}%`)}
-      ${m("inflatie", "inflatie", "Inflatie", `${W.nl(c.metrics.inflatie)}%`, d(c.metrics.inflatie, v?.metrics.inflatie, false))}
-      ${m("werk", "werk", "Werkloos", `${W.nl(c.metrics.werkloosheid)}%`, d(c.metrics.werkloosheid, v?.metrics.werkloosheid, false))}
-      ${m("rating", "rating", "Rating", rating(c))}
-      ${m("leger", "leger", "Divisies", W.nl(c.leger.divisies, 0))}
-      ${m("vloot", "vloot", "Vloot", W.nl(c.metrics.vloot, 0))}
+      ${vast.map(([k, ico, label, waarde, delta]) => m(k, ico, label, waarde, delta)).join("")}
     </div>
+    <button class="pinknop ${pinlijstOpen ? "actief" : ""}" data-actie="pins" title="Kies welke cijfers bovenaan vastgepind staan (rechtsklik op een cijfer maakt het los)">${pinIcoon}</button>
+    ${pinlijstOpen ? `<div id="pinlijst"><div class="pinkop">Vastpinnen <span class="zwak">klik om bovenaan te zetten of weg te halen</span></div>
+      ${alle.map(([k, ico, label, waarde]) => `<button class="pinrij ${pins.includes(k) ? "aan" : ""}" data-pin="${k}">${ICOON[ico]}<span>${label}</span><span class="w">${waarde}</span><span class="pinstatus">${pins.includes(k) ? pinIcoon : ""}</span></button>`).join("")}
+      <button class="pinrij reset" data-pin="__standaard">Standaard herstellen</button></div>` : ""}
     <div class="tijd">
       <span class="datum">${MAANDEN[state.maand - 1]} ${state.jaar}</span>
       <span class="snelheid">
@@ -508,8 +531,17 @@ async function kabinetZeg(tekst: string) {
 // ── gebeurtenissen ───────────────────────────────────────────────────────
 document.addEventListener("click", (e) => {
   const t = e.target as HTMLElement;
-  const knop = t.closest<HTMLElement>("[data-cmd],[data-menu],[data-actie],[data-schrap],[data-kies],[data-land],[data-dossier],[data-snel]");
-  if (!knop) return;
+  const knop = t.closest<HTMLElement>("[data-cmd],[data-menu],[data-actie],[data-schrap],[data-kies],[data-land],[data-dossier],[data-snel],[data-pin]");
+  if (!knop) {
+    if (pinlijstOpen && !t.closest("#pinlijst")) { pinlijstOpen = false; hud(); }
+    return;
+  }
+  if (knop.dataset.pin) {
+    e.preventDefault();
+    if (knop.dataset.pin === "__standaard") { pins = [...STANDAARD_PINS]; try { localStorage.setItem(PINS_SLEUTEL, JSON.stringify(pins)); } catch { /* geen opslag */ } hud(); }
+    else zetPin(knop.dataset.pin);
+    return;
+  }
   e.preventDefault();
   if (knop.dataset.cmd) void bevel(knop.dataset.cmd);
   else if (knop.dataset.snel) zetSnelheid(Number(knop.dataset.snel));
@@ -530,6 +562,7 @@ document.addEventListener("click", (e) => {
   } else if (knop.dataset.actie) {
     const a = knop.dataset.actie;
     if (a === "volgende") void volgende();
+    if (a === "pins") { pinlijstOpen = !pinlijstOpen; hud(); }
     if (a === "uitleg") uitleg();
     if (a === "sluitprov") { gekozenRegio = null; provinciekaart(); kaart(); }
     if (a === "ai") { aiAan = !aiAan; menubalk(); }
@@ -597,6 +630,14 @@ $("#hud").addEventListener("mousemove", (e) => {
   tip(`${m.dataset.label}\n${k[2]}\n\n${W.waaromTekst(ledger, speler, k[0], k[1])}`, e.clientX, e.clientY);
 });
 $("#hud").addEventListener("mouseleave", () => tip(null));
+// Rechtsklik op een cijfer bovenaan: losmaken (zoals een kolom loszetten).
+$("#hud").addEventListener("contextmenu", (e) => {
+  const m = (e.target as HTMLElement).closest<HTMLElement>(".middel[data-tip]");
+  if (!m) return;
+  e.preventDefault();
+  tip(null);
+  zetPin(m.dataset.tip!);
+});
 addEventListener("resize", () => kaart());
 addEventListener("keydown", (e) => {
   if ((e.target as HTMLElement).tagName === "INPUT") return;
