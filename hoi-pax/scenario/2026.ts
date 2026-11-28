@@ -1,0 +1,158 @@
+// Startscenario januari 2026. Cijfers zijn afgeronde schattingen op basis van publieke
+// bronnen (IMF, OESO, SIPRI, kredietbeoordelaars) rond eind 2025, geen officiële cijfers.
+// Belastingtarieven zijn kopcijfers; per land ijkt belastingbasis de start op het echte tekort.
+
+import { bbpTotaal } from "../engine/core/ledger.js";
+import {
+  FACTIONS,
+  SECTORS,
+  type Country,
+  type FactionId,
+  type GovType,
+  type Laws,
+  type Rating,
+  type Sector,
+  type SpendKind,
+  type TaxKind,
+  type WorldState,
+} from "../engine/core/types.js";
+import { inningsgraad } from "../engine/economy/budget.js";
+import { RATING_MID, ruweKredietscore, SPREAD } from "../engine/economy/credit.js";
+import { TAX_BASE } from "../engine/policy.js";
+
+interface Rij {
+  id: string;
+  naam: string;
+  niveau: 1 | 2 | 3;
+  regering: GovType;
+  munt: "eigen" | "euro";
+  bbp: number; // mld USD
+  sectoren: [number, number, number, number]; // landbouw, industrie, diensten, grondstoffen
+  groei: number; // trendgroei %/jaar
+  schuld: number; // % bbp
+  tekort: number; // % bbp, na buitenlandse steun
+  uitgaven: number; // totale overheidsuitgaven incl. rente, % bbp
+  defensie: number; // % bbp
+  inflatie: number;
+  basisrente: number; // reële rente
+  schuldrente: number; // gemiddelde rente op de bestaande schuld
+  rating: Rating;
+  belasting: [number, number, number, number]; // inkomen, vennootschap, btw, invoer
+  stabiliteit: number;
+  legitimiteit: number;
+  oorlogssteun: number;
+  wetten: Laws;
+  steun?: number; // mld per maand
+  facties?: Partial<Record<FactionId, [number, number]>>; // [invloed, tevredenheid]
+}
+
+const vrede = (pers: Laws["pers"], dienstplicht: Laws["dienstplicht"], handel: Laws["handel"], economie: Laws["economie"] = "vrede"): Laws => ({ economie, pers, dienstplicht, handel });
+
+const RIJEN: Rij[] = [
+  { id: "VS", naam: "Verenigde Staten", niveau: 1, regering: "democratie", munt: "eigen", bbp: 30300, sectoren: [0.01, 0.17, 0.79, 0.03], groei: 2.0, schuld: 122, tekort: 6.5, uitgaven: 37, defensie: 3.4, inflatie: 2.8, basisrente: 1.5, schuldrente: 3.4, rating: "AA", belasting: [0.3, 0.21, 0.07, 0.17], stabiliteit: 50, legitimiteit: 60, oorlogssteun: 40, wetten: vrede("vrij", "vrijwillig", "beschermd"), facties: { nationalisten: [18, 55], minderheden: [15, 40] } },
+  { id: "CN", naam: "China", niveau: 1, regering: "autocratie", munt: "eigen", bbp: 19500, sectoren: [0.07, 0.36, 0.55, 0.02], groei: 4.5, schuld: 96, tekort: 7, uitgaven: 33, defensie: 1.7, inflatie: 0.2, basisrente: 0.8, schuldrente: 2.8, rating: "A", belasting: [0.18, 0.25, 0.13, 0.07], stabiliteit: 65, legitimiteit: 60, oorlogssteun: 50, wetten: vrede("staatsmedia", "beperkt", "beschermd") },
+  { id: "RU", naam: "Rusland", niveau: 1, regering: "autocratie", munt: "eigen", bbp: 2150, sectoren: [0.04, 0.22, 0.56, 0.18], groei: 1.0, schuld: 20, tekort: 2.5, uitgaven: 38, defensie: 6.5, inflatie: 8.5, basisrente: 4, schuldrente: 8, rating: "B", belasting: [0.22, 0.25, 0.22, 0.07], stabiliteit: 55, legitimiteit: 50, oorlogssteun: 55, wetten: vrede("staatsmedia", "algemeen", "beschermd", "oorlogseconomie"), facties: { minderheden: [8, 40] } },
+  { id: "DE", naam: "Duitsland", niveau: 1, regering: "democratie", munt: "euro", bbp: 4750, sectoren: [0.01, 0.27, 0.71, 0.01], groei: 0.8, schuld: 63, tekort: 2.5, uitgaven: 49, defensie: 2.4, inflatie: 2.2, basisrente: 0.5, schuldrente: 1.6, rating: "AAA", belasting: [0.4, 0.3, 0.19, 0.04], stabiliteit: 60, legitimiteit: 65, oorlogssteun: 30, wetten: vrede("vrij", "vrijwillig", "vrijhandel"), facties: { nationalisten: [15, 35] } },
+  { id: "FR", naam: "Frankrijk", niveau: 1, regering: "democratie", munt: "euro", bbp: 3350, sectoren: [0.02, 0.18, 0.79, 0.01], groei: 0.8, schuld: 116, tekort: 5.4, uitgaven: 57, defensie: 2.1, inflatie: 1.0, basisrente: 1.6, schuldrente: 2.0, rating: "A", belasting: [0.45, 0.25, 0.2, 0.04], stabiliteit: 40, legitimiteit: 45, oorlogssteun: 35, wetten: vrede("vrij", "vrijwillig", "vrijhandel"), facties: { werknemers: [25, 38], nationalisten: [20, 40] } },
+  { id: "VK", naam: "Verenigd Koninkrijk", niveau: 1, regering: "democratie", munt: "eigen", bbp: 3850, sectoren: [0.01, 0.17, 0.8, 0.02], groei: 1.2, schuld: 101, tekort: 4.5, uitgaven: 45, defensie: 2.4, inflatie: 3.4, basisrente: 1.0, schuldrente: 3.6, rating: "AA", belasting: [0.33, 0.25, 0.2, 0.04], stabiliteit: 50, legitimiteit: 55, oorlogssteun: 40, wetten: vrede("vrij", "vrijwillig", "vrijhandel") },
+  { id: "JP", naam: "Japan", niveau: 1, regering: "democratie", munt: "eigen", bbp: 4200, sectoren: [0.01, 0.28, 0.7, 0.01], groei: 0.7, schuld: 235, tekort: 3, uitgaven: 42, defensie: 1.4, inflatie: 3.0, basisrente: -1.5, schuldrente: 0.8, rating: "A", belasting: [0.32, 0.3, 0.1, 0.04], stabiliteit: 65, legitimiteit: 60, oorlogssteun: 25, wetten: vrede("vrij", "vrijwillig", "vrijhandel") },
+  { id: "IN", naam: "India", niveau: 1, regering: "democratie", munt: "eigen", bbp: 4200, sectoren: [0.16, 0.25, 0.56, 0.03], groei: 6.3, schuld: 82, tekort: 7.5, uitgaven: 28, defensie: 2.3, inflatie: 3.0, basisrente: 2.5, schuldrente: 7.2, rating: "BBB", belasting: [0.15, 0.25, 0.18, 0.12], stabiliteit: 55, legitimiteit: 60, oorlogssteun: 50, wetten: vrede("beperkt", "vrijwillig", "beschermd"), facties: { religieuzen: [16, 60], minderheden: [14, 35] } },
+  { id: "TR", naam: "Turkije", niveau: 2, regering: "hybride", munt: "eigen", bbp: 1450, sectoren: [0.06, 0.28, 0.63, 0.03], groei: 3.2, schuld: 25, tekort: 3.5, uitgaven: 33, defensie: 1.5, inflatie: 33, basisrente: -2, schuldrente: 15, rating: "BB", belasting: [0.25, 0.25, 0.2, 0.06], stabiliteit: 45, legitimiteit: 45, oorlogssteun: 45, wetten: vrede("beperkt", "algemeen", "vrijhandel"), facties: { minderheden: [12, 30] } },
+  { id: "PL", naam: "Polen", niveau: 2, regering: "democratie", munt: "eigen", bbp: 980, sectoren: [0.03, 0.29, 0.66, 0.02], groei: 3.2, schuld: 58, tekort: 6.5, uitgaven: 47, defensie: 4.5, inflatie: 3.5, basisrente: 1.0, schuldrente: 4.5, rating: "A", belasting: [0.33, 0.19, 0.23, 0.04], stabiliteit: 55, legitimiteit: 60, oorlogssteun: 55, wetten: vrede("vrij", "vrijwillig", "vrijhandel") },
+  { id: "NL", naam: "Nederland", niveau: 3, regering: "democratie", munt: "euro", bbp: 1250, sectoren: [0.02, 0.17, 0.78, 0.03], groei: 1.2, schuld: 44, tekort: 2.0, uitgaven: 44, defensie: 2.0, inflatie: 3.0, basisrente: -0.2, schuldrente: 1.8, rating: "AAA", belasting: [0.4, 0.258, 0.21, 0.04], stabiliteit: 55, legitimiteit: 60, oorlogssteun: 30, wetten: vrede("vrij", "vrijwillig", "vrijhandel") },
+  { id: "BE", naam: "België", niveau: 3, regering: "democratie", munt: "euro", bbp: 680, sectoren: [0.01, 0.19, 0.79, 0.01], groei: 1.0, schuld: 105, tekort: 4.5, uitgaven: 54, defensie: 1.3, inflatie: 3.0, basisrente: 0, schuldrente: 2.0, rating: "AA", belasting: [0.45, 0.25, 0.21, 0.04], stabiliteit: 50, legitimiteit: 55, oorlogssteun: 25, wetten: vrede("vrij", "vrijwillig", "vrijhandel"), facties: { minderheden: [18, 45] } },
+  { id: "IR", naam: "Iran", niveau: 2, regering: "autocratie", munt: "eigen", bbp: 400, sectoren: [0.1, 0.2, 0.45, 0.25], groei: 0.5, schuld: 35, tekort: 4, uitgaven: 25, defensie: 2.5, inflatie: 40, basisrente: -15, schuldrente: 18, rating: "CCC", belasting: [0.12, 0.25, 0.1, 0.15], stabiliteit: 30, legitimiteit: 30, oorlogssteun: 40, wetten: vrede("staatsmedia", "algemeen", "autarkie"), facties: { religieuzen: [25, 60], werknemers: [15, 30] } },
+  { id: "UA", naam: "Oekraïne", niveau: 2, regering: "democratie", munt: "eigen", bbp: 200, sectoren: [0.08, 0.2, 0.67, 0.05], groei: 2.0, schuld: 95, tekort: 3, uitgaven: 70, defensie: 26, inflatie: 12, basisrente: -6, schuldrente: 6, rating: "CCC", belasting: [0.25, 0.18, 0.2, 0.05], stabiliteit: 45, legitimiteit: 60, oorlogssteun: 70, steun: 3.5, wetten: vrede("beperkt", "algemeen", "vrijhandel", "totale_oorlog"), facties: { leger: [25, 60], nationalisten: [20, 70] } },
+];
+
+const FACTIE_SJABLOON: Record<GovType, Record<FactionId, [number, number]>> = {
+  democratie: { leger: [10, 50], bedrijfsleven: [22, 55], werknemers: [25, 50], boeren: [6, 50], religieuzen: [8, 50], nationalisten: [14, 45], minderheden: [15, 50] },
+  hybride: { leger: [18, 50], bedrijfsleven: [18, 50], werknemers: [18, 45], boeren: [8, 50], religieuzen: [14, 55], nationalisten: [16, 55], minderheden: [8, 40] },
+  autocratie: { leger: [28, 60], bedrijfsleven: [15, 50], werknemers: [15, 45], boeren: [8, 50], religieuzen: [10, 50], nationalisten: [18, 60], minderheden: [6, 40] },
+};
+
+/** Verdeling van de primaire uitgaven (zonder rente en defensie). */
+const UITGAVE_VERDELING: Record<Exclude<SpendKind, "defensie">, number> = {
+  sociaal: 0.45,
+  ambtenaren: 0.22,
+  onderwijs: 0.13,
+  infrastructuur: 0.08,
+  subsidies: 0.12,
+};
+
+function maakLand(r: Rij): Country {
+  const sectorTotaal = r.sectoren.reduce((a, b) => a + b, 0);
+  const bbp = {} as Record<Sector, number>;
+  const trend = {} as Record<Sector, number>;
+  SECTORS.forEach((s, i) => {
+    bbp[s] = (r.bbp * r.sectoren[i]!) / sectorTotaal;
+    trend[s] = r.groei;
+  });
+  const belasting: Record<TaxKind, number> = { inkomen: r.belasting[0], vennootschap: r.belasting[1], btw: r.belasting[2], invoer: r.belasting[3] };
+  const rentePct = (r.schuld * r.schuldrente) / 100;
+  const primair = r.uitgaven - rentePct - r.defensie;
+  const uitgave = { defensie: r.defensie / 100 } as Record<SpendKind, number>;
+  for (const [k, w] of Object.entries(UITGAVE_VERDELING) as [Exclude<SpendKind, "defensie">, number][]) uitgave[k] = (primair * w) / 100;
+
+  const facties = {} as Country["facties"];
+  for (const f of FACTIONS) {
+    const [inv, tev] = r.facties?.[f] ?? FACTIE_SJABLOON[r.regering][f];
+    facties[f] = { invloed: inv, tevredenheid: tev };
+  }
+  const c: Country = {
+    id: r.id,
+    naam: r.naam,
+    regering: r.regering,
+    munt: r.munt,
+    niveau: r.niveau,
+    metrics: {
+      kas: (r.bbp * 0.03),
+      schuld: (r.bbp * r.schuld) / 100,
+      inflatie: r.inflatie,
+      stabiliteit: r.stabiliteit,
+      oorlogssteun: r.oorlogssteun,
+      legitimiteit: r.legitimiteit,
+      politiekKapitaal: 10,
+      schuldrente: r.schuldrente,
+      kredietscore: RATING_MID[r.rating],
+    },
+    bbp,
+    trend,
+    belasting,
+    uitgave,
+    wetten: { ...r.wetten },
+    facties,
+    vast: { basisrente: r.basisrente, kredietbonus: 0, belastingbasis: 1, steunPerMaand: r.steun ?? 0 },
+    basis: {
+      belasting: { ...belasting },
+      uitgave: { ...uitgave },
+      wetten: { ...r.wetten },
+      tevredenheid: Object.fromEntries(FACTIONS.map((f) => [f, facties[f].tevredenheid])) as Record<FactionId, number>,
+      stabiliteit: r.stabiliteit,
+      legitimiteit: r.legitimiteit,
+      inflatie: r.inflatie,
+      tekort: r.tekort,
+      spread: SPREAD[r.rating],
+    },
+    wanbetaling: false,
+  };
+
+  // IJking 1: belastingbasis zodat inkomsten = uitgaven - tekort - steun.
+  const y = bbpTotaal(c);
+  const nodig = ((r.uitgaven - r.tekort) / 100) * y - (r.steun ?? 0) * 12;
+  let bruto = 0;
+  for (const t of Object.keys(TAX_BASE) as TaxKind[]) bruto += y * TAX_BASE[t] * belasting[t] * inningsgraad(c);
+  c.vast.belastingbasis = nodig / bruto;
+
+  // IJking 2: kredietbonus zodat de start-rating klopt.
+  c.vast.kredietbonus = RATING_MID[r.rating] - ruweKredietscore(c, r.tekort, false).score;
+  return c;
+}
+
+export function scenario2026(): WorldState {
+  const landen: WorldState["landen"] = {};
+  for (const r of RIJEN) landen[r.id] = maakLand(r);
+  return { beurt: 0, jaar: 2026, maand: 1, landen, wachtrij: [], modifiers: [] };
+}
+
+export const SCENARIO_RATINGS: Record<string, Rating> = Object.fromEntries(RIJEN.map((r) => [r.id, r.rating]));

@@ -1,0 +1,54 @@
+import type { Tx } from "../core/ledger.js";
+import { SECTORS, type Country, type CountryId, type Modifier, type Sector } from "../core/types.js";
+import { rating, SPREAD } from "./credit.js";
+import { belastingdruk, lawGrowth, LAW_LABEL } from "../policy.js";
+
+export interface Groeideel {
+  naam: string;
+  waarde: number; // %-punt per jaar
+}
+
+/** Alle redenen waarom een sector dit jaar groeit of krimpt, elk met een getal. */
+export function groeidelen(c: Country, s: Sector, tekortPct: number, modifiers: Modifier[]): Groeideel[] {
+  const d: Groeideel[] = [{ naam: "Structurele groei", waarde: c.trend[s] }];
+  const stab = (c.metrics.stabiliteit - c.basis.stabiliteit) * 0.05;
+  if (Math.abs(stab) > 1e-6) d.push({ naam: stab < 0 ? "Instabiliteit remt investeringen" : "Stabiliteit trekt investeringen aan", waarde: stab });
+  const druk = (belastingdruk(c) - belastingdruk(c, true)) * 100;
+  if (Math.abs(druk) > 1e-6) d.push({ naam: druk > 0 ? "Hogere belastingdruk" : "Lagere belastingdruk", waarde: -druk * 0.15 });
+  const i = c.metrics.inflatie;
+  const pijngrens = Math.max(4, c.basis.inflatie);
+  if (i > pijngrens) d.push({ naam: "Inflatie vreet koopkracht", waarde: -Math.min(10, (i - pijngrens) * 0.06) });
+  if (i > 50) d.push({ naam: "Hyperinflatie ontwricht de economie", waarde: -Math.min(15, (i - 50) * 0.05) });
+  // Een slechtere rating maakt lenen duurder voor het hele land, niet alleen voor de staat.
+  const extraOpslag = SPREAD[rating(c)] - c.basis.spread;
+  if (Math.abs(extraOpslag) > 1e-6) d.push({ naam: extraOpslag > 0 ? "Hogere rente door slechtere rating" : "Lagere rente door betere rating", waarde: -extraOpslag * 0.2 });
+  const infra = (c.uitgave.infrastructuur - c.basis.uitgave.infrastructuur) * 100;
+  if (Math.abs(infra) > 1e-6) d.push({ naam: "Infrastructuuruitgaven", waarde: infra * 0.4 });
+  if (s === "industrie" || s === "landbouw") {
+    const sub = (c.uitgave.subsidies - c.basis.uitgave.subsidies) * 100;
+    if (Math.abs(sub) > 1e-6) d.push({ naam: "Subsidies", waarde: sub * 0.5 });
+  }
+  const impuls = Math.max(-1.5, Math.min(1.5, (tekortPct - c.basis.tekort) * 0.1));
+  if (Math.abs(impuls) > 1e-6) d.push({ naam: impuls > 0 ? "Extra overheidsbestedingen (kortetermijnimpuls)" : "Bezuinigingen drukken de vraag", waarde: impuls });
+  for (const l of lawGrowth(c, s)) d.push({ naam: `${LAW_LABEL[l.wet]}: ${c.wetten[l.wet].replace(/_/g, " ")}`, waarde: l.delta });
+  for (const m of modifiers) {
+    const g = m.land === c.id ? m.groei?.[s] : undefined;
+    if (g) d.push({ naam: m.naam, waarde: g });
+  }
+  return d;
+}
+
+export const LANGE_TERMIJN_GROEI = 1.5;
+
+export function groeifase(tx: Tx, id: CountryId, tekortPct: number): void {
+  const c = tx.land(id);
+  for (const s of SECTORS) {
+    // Inhaalgroei en snelle groei vlakken over decennia af richting 1,5% per jaar.
+    const conv = (LANGE_TERMIJN_GROEI - c.trend[s]) / 240;
+    if (Math.abs(conv) > 1e-9) tx.add(id, `trend.${s}`, conv, conv < 0 ? "Inhaalgroei vlakt af" : "Achterstand wordt ingelopen", "groei");
+    const y = c.bbp[s];
+    for (const deel of groeidelen(c, s, tekortPct, tx.state.modifiers)) {
+      tx.add(id, `bbp.${s}`, (y * deel.waarde) / 1200, deel.naam, "groei");
+    }
+  }
+}

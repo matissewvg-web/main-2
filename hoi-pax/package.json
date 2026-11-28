@@ -1,0 +1,17 @@
+{
+  "name": "hoi-pax",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "speel": "tsx tools/speel.ts",
+    "balans": "tsx tools/balanssim.ts"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.7",
+    "tsx": "^4.20.6",
+    "typescript": "^5.9.3",
+    "vitest": "^3.2.4"
+  }
+}

@@ -2,6 +2,24 @@
 
 28 nov 2026. Uitwerking van het gameplan in uitvoerbare stappen: architectuur, volgorde, wat ik schrap en waar het mis kan gaan.
 
+## Besluiten (28 nov, gaan voor op alles hieronder)
+
+1. **Start in januari 2026**, niet 1936. Scenario: 14 landen met echte startcijfers (bbp, schuld, tekort, inflatie, rating, defensie). De kaart komt rechtstreeks uit Natural Earth (modern), dus het knippen van grenzen uit 1938 en de GPL-bron historical-basemaps zijn niet meer nodig.
+2. **Geen dobbelsteen.** De engine heeft geen toeval: dezelfde toestand en dezelfde bevelen geven altijd dezelfde uitkomst. Overal waar hieronder "kans", "worp" of "kansfactor" staat, geldt nu: de uitkomst volgt uit de toestand en drempels. Onzekerheid komt alleen nog uit wat je niet weet (fog of war, fase 5) en uit wat andere landen doen (AI-leiders, fase 4).
+3. **In plaats daarvan: interactieve, diepe feedback.** Omdat de engine deterministisch is, rekent ze elk bevel vooraf écht door: dezelfde wereld met en zonder jouw bevel, 1, 3 en 12 maanden vooruit. Je ziet het verschil per getal, waar het vandaan komt (uit het grootboek), hoe elke factie reageert en waarom, en welke drempels je kruist (rating, onrust, hyperinflatie). Achteraf geeft `waarom <getal>` voor elke wijziging de opsplitsing per oorzaak.
+
+## Status
+
+**Fase 0 en het grootste deel van fase 1 staan** (`engine/`, `scenario/2026.ts`, `tests/`, `tools/`):
+- Kern: grootboek als enige schrijfweg, wachtrij voor vertraagde gevolgen, modifiers. Getest: deterministisch, geen toeval of klok in de engine, en start + som van alle grootboekregels = eindstand voor elk getal.
+- Economie: begroting met belastingen en 6 uitgavenposten, automatische obligaties, aflossen met overschot, kredietscore en rating (AAA-D) met uitleg per factor, rente = reële rente + inflatie + risico-opslag, herfinanciering, inflatie met ingesleten verwachtingen en hyperinflatie boven 50%, bijdrukken met inflatie na 2-3 maanden (niet voor eurolanden), bbp in 4 sectoren met groeifactoren per oorzaak.
+- Binnenland: 7 facties met voorkeuren, stabiliteit, legitimiteit, politiek kapitaal, 4 wetten, onrust als een machtige factie onder 25 zakt (staking, kapitaalvlucht ...) die pas boven 35 stopt.
+- Computerlanden: regels (niveau 2/3-gedrag) voor alle landen zonder speler.
+- Speelbaar in de terminal: `npm run speel -- NL`.
+- Balans (`npm run balans`): geen NaN of oneindig in 14 landen × 6 strategieën × 50 jaar. Met de regels zijn 13 van de 14 landen na 50 jaar gezond. **Bekend punt:** Rusland zakt na ~40 jaar weg (sancties plus hoge reële rente). Passief 50 jaar niets doen eindigt voor de meeste landen in een schuld- en inflatiespiraal. Dat is bewust: niet regeren heeft een rekening.
+
+**Nog niet:** situatiekaarten en drempelbeslissingen (noodtoestand, oorlogsobligaties), regio's en bouwslots, verkiezingen, handel tussen landen. Daarna fase 2 (vertaler).
+
 ---
 
 ## 0. Eerst de harde waarheid
@@ -9,7 +27,8 @@
 1. **Dit is geen game van 7 fasen, het zijn 3 games.** Een economie- en politiek-sim, een oorlogssim met logistiek en een AI-diplomatiespel. Elk ervan is op zich al een volwaardig hobbyproject. Het plan hieronder levert na fase 2 iets speelbaars op en pas na fase 4 "het idee". Reken in maanden, niet in weken.
 2. **Je hebt dit patroon al één keer gebouwd.** Chrome Ledger doet al "de engine gooit, de AI vertelt". Kijk eerlijk naar wat daar gebeurde: `engine-producten.js` is 357 KB, de HTML 567 KB, en meer dan 40 versies (11.0 tot 11.30) zijn grotendeels reparaties en balansfixes. Die groei gaat hier sneller, omdat er meer systemen zijn die op elkaar inwerken. Dit plan is ontworpen om juist dat te voorkomen. Hou je eraan, ook als het traag voelt.
 3. **Je grootste risico is niet de code maar de balans.** Inflatie → stabiliteit → productie → belasting → schuld is een feedbacklus. Zonder een balansharness vanaf dag 1 krijg je doodspiralen of oneindig geld, en vind je die pas na 30 beurten spelen.
-4. **De kaart voor 1936 is handwerk.** "Admin 1 knippen met de grenzen van 1938" klinkt als een script, maar is in de praktijk dagen werk: corrigeren, samenvoegen en namen geven voor ongeveer 200 regio's. Daarom komt die pas wanneer het leger een buurgraaf nodig heeft.
+4. **Ook de moderne kaart is werk.** Met 2026 vervalt het knippen van grenzen uit 1938, maar Admin 1 samenvoegen tot ongeveer 200 speelbare regio's met namen, grondstoffen en bouwslots blijft handwerk. Daarom komt die pas wanneer het leger een buurgraaf nodig heeft.
+5. **Zonder dobbelsteen kan de speler alles vooraf doorrekenen.** Dat is de kracht van de vooruitblik, maar ook een risico: als de wereld volledig voorspelbaar is, wordt het puzzelen in plaats van regeren. De spanning moet dan komen van AI-leiders die anders reageren dan de regels, en van wat je niet weet (inlichtingen). Die twee lagen zijn nu belangrijker dan in het oorspronkelijke plan.
 
 ---
 
@@ -181,11 +200,11 @@ Gesprekken met leiders komen daar nog bovenop, net als **weekbeurten tijdens oor
 
 | Open punt | Voorstel | Waarom |
 |---|---|---|
-| Tijdperk | **1936** | Historische doelen en rode lijnen voor de AI-leiders liggen voor de hand. Modern vraagt chips, internet, kernwapens en sancties als systemen. |
+| Tijdperk | **2026** (besloten) | Zie Besluiten bovenaan. |
 | Tijd per beurt | **1 maand vast** voor v1 | Zie §4. |
 | Singleplayer/multi | **Singleplayer** | Multiplayer met een deterministische engine kan later via orders uitwisselen. Niets in het ontwerp blokkeert dat. |
 | Platform | **Engine in TS, lokaal ontwikkelen, spelen als artifact als `sample` volstaat** | Zie §2. Geen .exe in v1. |
-| Niveau 1 | Duitsland, VK, Frankrijk, Sovjet-Unie, VS, Italië, Japan (7) | De VS is tot 1941 passief en kan op niveau 2 starten. Dat spaart calls. |
+| Niveau 1 | VS, China, Rusland, Duitsland, Frankrijk, VK, Japan, India (8) | Staat zo in `scenario/2026.ts`. Turkije, Polen, Iran en Oekraïne op niveau 2, Nederland en België op niveau 3. |
 | Naam | open | Kost niets om uit te stellen. |
 
 ---
