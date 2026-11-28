@@ -19,8 +19,22 @@ describe("hele wereld met slapende landen", () => {
     const na = s.landen.BR!;
     expect(na.slaapt).toBe(true);
     expect(bbpTotaal(na)).toBeGreaterThan(bbpTotaal(voor));
-    expect(na.metrics.kas).toBe(voor.metrics.kas);
+    // Schuld en kas groeien mee: de verhoudingen blijven gelijk.
+    expect(na.metrics.schuld / bbpTotaal(na)).toBeCloseTo(voor.metrics.schuld / bbpTotaal(voor), 9);
+    expect(na.metrics.kas / bbpTotaal(na)).toBeCloseTo(voor.metrics.kas / bbpTotaal(voor), 9);
     expect(na.metrics.stabiliteit).toBe(voor.metrics.stabiliteit);
+  });
+
+  it("verkiezingen maken een slapend land een half jaar wakker", () => {
+    let s = scenario2026("NL");
+    const id = Object.values(s.landen).find((c) => c.slaapt && c.verkiezing !== null && c.verkiezing < 20)!.id;
+    const beurt = s.landen[id]!.verkiezing!;
+    while (s.beurt < beurt) s = resolveTurn(s, computerOrders(s, "NL")).state;
+    s = resolveTurn(s, computerOrders(s, "NL")).state;
+    expect(s.landen[id]!.slaapt).toBe(false);
+    expect(s.landen[id]!.verkiezing).toBeGreaterThan(beurt);
+    for (let i = 0; i < 7; i++) s = resolveTurn(s, computerOrders(s, "NL")).state;
+    expect(s.landen[id]!.slaapt).toBe(true);
   });
 
   it("contact maakt wakker, en na twee jaar zonder contact slaapt het weer", () => {

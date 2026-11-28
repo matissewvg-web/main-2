@@ -7,6 +7,10 @@ import { SECTORS, type CountryId, type WorldState } from "./types.js";
 import type { Tx } from "./ledger.js";
 
 export const WAKKER_MAANDEN = 24;
+/** Rond een verkiezing komt een land even in beeld: campagne, uitslag, nieuwe regering. */
+export const VERKIEZING_WAKKER = 6;
+/** Zelfde lange-termijngroei als in groeifase: de trend schuift daar langzaam naartoe. */
+const LANGE_TERMIJN = 1.5;
 
 export function slaapt(state: WorldState, id: CountryId): boolean {
   return !!state.landen[id]?.slaapt;
@@ -35,20 +39,23 @@ export function wekBetrokkenen(tx: Tx, orders: Partial<Record<CountryId, unknown
   }
   for (const w of s.oorlogen) for (const id of [...w.aanvallers, ...w.verdedigers]) betrokken.add(id);
   if (s.speler) betrokken.add(s.speler);
+  // Slapende landen met verkiezingen deze maand worden kort wakker.
+  const verkiezing = new Set<CountryId>();
+  for (const c of Object.values(s.landen)) if (c.slaapt && c.verkiezing === s.beurt && !betrokken.has(c.id)) verkiezing.add(c.id);
   const gewekt: CountryId[] = [];
-  for (const id of [...betrokken].sort()) {
+  for (const id of [...betrokken, ...verkiezing].sort()) {
     const c = s.landen[id];
     if (!c?.slaper) continue;
-    c.wakkerTot = Math.max(c.wakkerTot ?? 0, s.beurt + WAKKER_MAANDEN);
+    c.wakkerTot = Math.max(c.wakkerTot ?? 0, s.beurt + (verkiezing.has(id) ? VERKIEZING_WAKKER : WAKKER_MAANDEN));
     if (!c.slaapt) continue;
     c.slaapt = false;
     // Een verkiezing die tijdens de slaap had moeten vallen, schuift naar de eerstvolgende termijn.
-    if (c.verkiezing !== null && c.verkiezing <= s.beurt) {
+    if (c.verkiezing !== null && c.verkiezing < s.beurt) {
       const p = Math.max(1, c.verkiezingsperiode);
       c.verkiezing += Math.ceil((s.beurt + 1 - c.verkiezing) / p) * p;
     }
     gewekt.push(id);
-    if (s.speler && id !== s.speler) tx.event(s.speler, `${c.naam} komt in beeld en reageert vanaf nu volledig op wat er gebeurt.`);
+    if (s.speler && id !== s.speler) tx.event(s.speler, verkiezing.has(id) ? `Verkiezingen in ${c.naam}: het land komt een half jaar in beeld.` : `${c.naam} komt in beeld en reageert vanaf nu volledig op wat er gebeurt.`);
   }
   return gewekt;
 }
@@ -56,9 +63,21 @@ export function wekBetrokkenen(tx: Tx, orders: Partial<Record<CountryId, unknown
 /** Een slapend land groeit alleen met zijn trend (via het grootboek, zodat alles blijft kloppen). */
 export function rustfase(tx: Tx, id: CountryId): void {
   const c = tx.land(id);
+  const voor = SECTORS.reduce((a, s) => a + c.bbp[s], 0);
   for (const s of SECTORS) {
     const d = (c.bbp[s] * c.trend[s]) / 100 / 12;
     if (Math.abs(d) > 1e-9) tx.add(id, `bbp.${s}`, d, "Trendgroei (land buiten beeld)", "economie");
+    // Ook buiten beeld zakt hoge groei langzaam naar het lange-termijngemiddelde.
+    const conv = (LANGE_TERMIJN - c.trend[s]) / 240;
+    if (Math.abs(conv) > 1e-9) tx.add(id, `trend.${s}`, conv, "Inhaalgroei vlakt af (land buiten beeld)", "economie");
+  }
+  // Schuld en kas groeien mee met de economie: de verhoudingen blijven gelijk, het land wordt niet
+  // gezonder of zieker door alleen maar te slapen.
+  const na = SECTORS.reduce((a, s) => a + c.bbp[s], 0);
+  const f = voor > 0 ? na / voor - 1 : 0;
+  if (f !== 0) {
+    tx.add(id, "schuld", c.metrics.schuld * f, "Schuld groeit mee met de economie (land buiten beeld)", "economie");
+    tx.add(id, "kas", c.metrics.kas * f, "Kas groeit mee met de economie (land buiten beeld)", "economie");
   }
 }
 

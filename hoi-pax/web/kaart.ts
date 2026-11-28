@@ -24,8 +24,40 @@ export const KLEUR: Record<CountryId, string> = {
 };
 
 /** Kleur per land: vast voor de bekende landen, anders afgeleid van de id (zonder toeval). */
+const AUTOKLEUR = new Map<string, string>();
+/** Gedempte kaartkleuren in de stijl van de rest; de keuze per land gebeurt op basis van de buren. */
+const PALET = ["#b5654a", "#6f8f4e", "#4f7fa8", "#c49a3e", "#8a5f9e", "#3f8f86", "#a8566e", "#7a8a3a", "#5a6fb0", "#c07a3a", "#6a9a6a", "#9a7a5a", "#4a9ab0", "#b0884a", "#7a5aa0", "#5a8a5a"];
+const rgb = (h: string) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16)) as [number, number, number];
+const afstandKleur = (a: string, b: string) => { const x = rgb(a); const y = rgb(b); return Math.hypot(x[0] - y[0], x[1] - y[1], x[2] - y[2]); };
+
+/** Kent elk land zonder vaste kleur een paletkleur toe die zo ver mogelijk van die van zijn buren ligt. */
+function stelKleurenIn(state: WorldState) {
+  if (AUTOKLEUR.size) return;
+  const buren = new Map<string, Set<string>>();
+  for (const r of Object.values(state.regios)) {
+    for (const b of [...r.buren, ...r.zee]) {
+      const o = state.regios[b]?.kern;
+      if (!o || o === r.kern) continue;
+      (buren.get(r.kern) ?? buren.set(r.kern, new Set()).get(r.kern)!).add(o);
+    }
+  }
+  // Grootste landen eerst kiezen: die vallen het meest op.
+  const ids = Object.keys(state.landen).filter((x) => !KLEUR[x]).sort((a, b) => (buren.get(b)?.size ?? 0) - (buren.get(a)?.size ?? 0) || a.localeCompare(b));
+  for (const id of ids) {
+    const bezet = [...(buren.get(id) ?? [])].map((b) => KLEUR[b] ?? AUTOKLEUR.get(b)).filter((x): x is string => !!x);
+    let beste = PALET[0]!;
+    let score = -1;
+    PALET.forEach((p, i) => {
+      // Kleinste afstand tot een buur telt; bij gelijkspel varieert de keuze per land.
+      const s = (bezet.length ? Math.min(...bezet.map((b) => afstandKleur(p, b))) : 200) + ((i * 7 + id.charCodeAt(0) + id.charCodeAt(1)) % 16) * 0.5;
+      if (s > score) { score = s; beste = p; }
+    });
+    AUTOKLEUR.set(id, beste);
+  }
+}
+
 export function kleurVan(id: string): string {
-  const k = KLEUR[id];
+  const k = KLEUR[id] ?? AUTOKLEUR.get(id);
   if (k) return k;
   let h = 0;
   for (let i = 0; i < id.length; i++) h = (h * 131 + id.charCodeAt(i) * 7) >>> 0;
@@ -262,6 +294,7 @@ export function tekenKaart(svg: SVGSVGElement, state: WorldState, speler: Countr
       zoomNaar(hs?.lon ?? 10, hs?.lat ?? 50, 5);
     }
   }
+  stelKleurenIn(state);
   const { pad, proj } = gebouwd!;
   const eigenaar = (id: string) => state.regios[id]?.land ?? "";
 
