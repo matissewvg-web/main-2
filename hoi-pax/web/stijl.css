@@ -258,3 +258,7 @@ code { background: rgba(255,255,255,.08); border-radius: 6px; padding: 1px 6px; 
 .landkeuze button:hover .favoriet { opacity: .6; }
 .favoriet.aan { opacity: 1; filter: none; }
 .favoriet:hover { opacity: 1 !important; }
+.actie .knoppen { display: flex; gap: 6px; align-items: center; }
+.actie.fout { border-color: rgba(224,98,88,.45); background: rgba(224,98,88,.06); }
+.actie.later { opacity: .75; border-style: dashed; }
+.actie .knoppen .hoofd { white-space: nowrap; }

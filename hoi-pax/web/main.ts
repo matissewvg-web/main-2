@@ -15,6 +15,7 @@ import { BOUW, vijanden } from "../engine/industry/industry.js";
 import { dealwaarde, MAX_OVERTUIGING, type Clausule } from "../engine/diplomacy/diplomacy.js";
 import { BESLUITEN, besluitStatus } from "../engine/events/situations.js";
 import { adviseer, type Advies } from "../engine/gesprek/adviseur.js";
+import { losOp } from "../engine/orders/oplossen.js";
 import { antwoordOffline, besluitUitTekst, bevestigKeuze, kiesUitTekst, situatieAfzender, vraagVerduidelijking } from "../engine/gesprek/chat.js";
 import { dossier } from "../engine/intel/intel.js";
 import { berekenGevecht, breedte, verdedigers } from "../engine/military/war.js";
@@ -54,6 +55,50 @@ const SECRETARIS = "Secretaris van de ministerraad";
 const actieLog: W.Actielog[] = [];
 const DOCK_TITEL: Record<string, string> = { acties: "Acties", chats: "Gesprekken", adviseur: "Adviseur" };
 let adviesInvoer = "";
+/** Bevelen die deze maand niet pasten (politiek kapitaal): volgende maand automatisch opnieuw. */
+let uitgesteld: Order[] = [];
+
+/** Politiek kapitaal dat de wachtrij al gebruikt, in de volgorde van uitvoeren. */
+function pkInWachtrij(tot = pending.length): number {
+  let pk = 0;
+  for (const o of pending.slice(0, tot)) { const v = validate(state, speler, o, pk); if (v.ok) pk += v.kostPK; }
+  return pk;
+}
+
+/** Zet een bevel in de wachtrij; lukt het niet, dan de auto-oplossing; anders uitstellen. Geeft een regel uitleg terug. */
+function voegToe(o: Order): { status: "ok" | "opgelost" | "uitgesteld" | "kan niet"; tekst: string } {
+  const v = validate(state, speler, o, pkInWachtrij());
+  if (v.ok) { pending.push(o); return { status: "ok", tekst: v.omschrijving }; }
+  const op = losOp(state, speler, o, pkInWachtrij());
+  if (op?.uitstellen) { uitgesteld.push(o); return { status: "uitgesteld", tekst: `${v.omschrijving}: ${op.uitleg}` }; }
+  if (op?.orders.length) {
+    for (const x of op.orders) pending.push(x);
+    return { status: "opgelost", tekst: `${v.omschrijving}: ${op.uitleg}` };
+  }
+  return { status: "kan niet", tekst: `${v.omschrijving}: ${v.redenen.join(" ")}` };
+}
+
+function toonVerslag(titel: string, r: ReturnType<typeof voegToe>[]) {
+  const kop: Record<string, string> = { ok: "In de wachtrij", opgelost: "Automatisch opgelost", uitgesteld: "Naar volgende maand", "kan niet": "Kan niet" };
+  modal(`<h2>${W.esc(titel)}</h2>${(["ok", "opgelost", "uitgesteld", "kan niet"] as const).map((s) => {
+    const l = r.filter((x) => x.status === s);
+    return l.length ? `<h3>${kop[s]} (${l.length})</h3><ul>${l.map((x) => `<li class="${s === "kan niet" ? "slecht" : ""}">${W.esc(x.tekst)}</li>`).join("")}</ul>` : "";
+  }).join("")}<p class="zwak">Alles staat in ⚡ Acties; daar kun je nog schrappen voor je de maand speelt.</p><div class="knoprij"><button class="hoofd" data-sluit>Oké</button><button data-menu="acties">Naar acties</button></div>`);
+  alles();
+}
+
+/** Auto-oplossing voor één bevel in de wachtrij (of allemaal). */
+function losWachtrijOp(welk: string) {
+  const r: ReturnType<typeof voegToe>[] = [];
+  const indices = welk === "alles" ? pending.map((_, i) => i) : [Number(welk)];
+  const oud = pending;
+  pending = [];
+  oud.forEach((o, i) => {
+    if (!indices.includes(i)) { pending.push(o); return; }
+    r.push(voegToe(o));
+  });
+  toonVerslag("Auto-oplossing", r.filter((x) => x.status !== "ok"));
+}
 let advies: Advies | null = null;
 let adviesAi = false;
 
@@ -83,6 +128,10 @@ async function adviesActie(a: string) {
     const aan = $<HTMLSelectElement>("#adv-aan")?.value;
     if (!aan) return alert("Kies eerst een land.");
     await praatMet(aan, advies.kern);
+  } else if (a === "uitvoeren" || a === "uitvoeren-alles") {
+    const stappen = advies.plan.filter((x) => a === "uitvoeren-alles" || !x.optioneel);
+    const r = stappen.map((p) => voegToe(p.order));
+    toonVerslag(`Plan uitgevoerd: ${advies.herkend.join(", ") || "verklaring"}`, r);
   } else if (a === "alles") {
     for (const p of advies.plan.filter((x) => !x.optioneel && validate(state, speler, x.order).ok)) await toonQuote(p.order);
     menu = "acties";
@@ -286,7 +335,7 @@ function venster() {
     leger: () => W.htmlLeger(state, speler),
     diplomatie: () => W.htmlDiplomatie(state, speler, chat),
     besluiten: () => W.htmlBesluiten(state, speler, sitChat, kabinetChat),
-    acties: () => W.htmlActies(state, speler, pending, actieLog, ideeen()),
+    acties: () => W.htmlActies(state, speler, pending, actieLog, ideeen(), uitgesteld),
     adviseur: () => W.htmlAdviseur(state, speler, adviesInvoer, advies, adviesAi),
     chats: () => W.htmlChats(state, speler, chat),
     krant: () => W.htmlKrant(krant),
@@ -389,6 +438,24 @@ function toonQuote(o: Order): Promise<void> {
     const m = $("#modal");
     m.querySelector("[data-bevestig]")?.addEventListener("click", () => { pending.push(o); modal(null); alles(); klaar(); });
     m.querySelectorAll("[data-sluit]").forEach((b) => b.addEventListener("click", () => klaar()));
+    m.querySelector("[data-oplosquote]")?.addEventListener("click", async () => {
+      const op = losOp(state, speler, o, pkInWachtrij());
+      if (!op) { modal(`<p class="slecht">Geen automatische oplossing gevonden. Probeer het met andere getallen of een ander doel.</p><div class="knoprij"><button data-sluit>Sluiten</button></div>`); klaar(); return; }
+      if (op.uitstellen) {
+        uitgesteld.push(o);
+        modal(`<h2>Uitgesteld</h2><p>${W.esc(op.uitleg)}</p><div class="knoprij"><button class="hoofd" data-sluit>Oké</button></div>`);
+        alles();
+        klaar();
+        return;
+      }
+      modal(`<h2>Auto-oplossing</h2><p>${W.esc(op.uitleg)}</p><p class="zwak">Hierna zie je de doorrekening van ${op.orders.length === 1 ? "het aangepaste bevel" : "elke stap"}.</p><div class="knoprij"><button class="hoofd" data-verder>Doorrekenen</button><button data-sluit>Annuleren</button></div>`);
+      const verder = await new Promise<boolean>((ok) => {
+        $("#modal [data-verder]")?.addEventListener("click", () => ok(true));
+        $("#modal [data-sluit]")?.addEventListener("click", () => ok(false));
+      });
+      if (verder) for (const x of op.orders) await toonQuote(x);
+      klaar();
+    });
   });
 }
 
@@ -443,6 +510,14 @@ async function volgende(stil = false) {
     state = r.state;
     ledger = r.ledger;
     pending = [];
+    // Uitgestelde bevelen van vorige maand: nu opnieuw proberen.
+    const nogEens = uitgesteld;
+    uitgesteld = [];
+    for (const o of nogEens) {
+      const v = validate(r.state, speler, o, pending.reduce((s, x) => s + validate(r.state, speler, x).kostPK, 0));
+      if (v.ok) pending.push(o);
+      else uitgesteld.push(o);
+    }
     krant = kranten(oud, state, speler, r.events, r.ledger);
     bewaar();
     const eigen = r.events.filter((e) => e.land === speler).map((e) => e.tekst);
@@ -571,12 +646,20 @@ async function kabinetZeg(tekst: string) {
 // ── gebeurtenissen ───────────────────────────────────────────────────────
 document.addEventListener("click", (e) => {
   const t = e.target as HTMLElement;
-  const knop = t.closest<HTMLElement>("[data-cmd],[data-menu],[data-actie],[data-schrap],[data-kies],[data-land],[data-dossier],[data-snel],[data-pin],[data-adv],[data-planstap],[data-voorbeeld],[data-polijst]");
+  const knop = t.closest<HTMLElement>("[data-cmd],[data-menu],[data-actie],[data-schrap],[data-kies],[data-land],[data-dossier],[data-snel],[data-pin],[data-adv],[data-planstap],[data-voorbeeld],[data-polijst],[data-oplos],[data-planoplos],[data-uitgesteld]");
   if (!knop) {
     if (pinlijstOpen && !t.closest("#pinlijst")) { pinlijstOpen = false; hud(); }
     return;
   }
   if (knop.dataset.adv) { e.preventDefault(); void adviesActie(knop.dataset.adv); return; }
+  if (knop.dataset.oplos) { e.preventDefault(); losWachtrijOp(knop.dataset.oplos); return; }
+  if (knop.dataset.uitgesteld !== undefined) { e.preventDefault(); uitgesteld.splice(Number(knop.dataset.uitgesteld), 1); venster(); return; }
+  if (knop.dataset.planoplos !== undefined) {
+    e.preventDefault();
+    const p = advies?.plan[Number(knop.dataset.planoplos)];
+    if (p) toonVerslag("Auto-oplossing", [voegToe(p.order)]);
+    return;
+  }
   if (knop.dataset.planstap !== undefined) { e.preventDefault(); const p = advies?.plan[Number(knop.dataset.planstap)]; if (p) void toonQuote(p.order); return; }
   if (knop.dataset.voorbeeld) { e.preventDefault(); adviseerNu(knop.dataset.voorbeeld); return; }
   if (knop.dataset.polijst !== undefined) {
@@ -597,6 +680,7 @@ document.addEventListener("click", (e) => {
   else if (knop.dataset.snel) zetSnelheid(Number(knop.dataset.snel));
   else if (knop.dataset.menu) {
     const m = knop.dataset.menu;
+    if (knop.closest("#modal")) { modal(null); menu = null; }
     menu = m === "sluit" || menu === m ? null : m;
     menubalk();
     venster();
