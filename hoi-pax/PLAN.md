@@ -10,7 +10,7 @@
 
 ## Status
 
-**De basis van alle systemen staat** (`engine/`, `scenario/`, `tests/`, `tools/`, `web/`). 89 tests slagen; `npm run balans` geeft geen NaN of oneindige waarden. Speelbaar in de browser (`npm run web`) en in de terminal (`npm run speel`).
+**De basis van alle systemen staat** (`engine/`, `scenario/`, `tests/`, `tools/`, `web/`). 92 tests slagen; `npm run balans` geeft geen NaN of oneindige waarden. Speelbaar in de browser (`npm run web`) en in de terminal (`npm run speel`).
 
 | Systeem | Wat er is | Nog niet |
 |---|---|---|
@@ -28,7 +28,7 @@
 | AI-leiders | 8 grootmachten met doelen, rode lijnen en stijl; zien de wereld via hun inlichtingen; handelen elke 3 maanden (of direct bij dreiging) via dezelfde bevelen; sturen berichten; gesprekken verschuiven een deal hoogstens 3 punten; vallen terug op regels zonder API | Niet getest tegen het echte model (geen sleutel in deze omgeving) |
 | Inlichtingen | Schattingen als bandbreedte, smaller met investering | Spionage, desinformatie |
 | Kranten | Nationaal (propaganda bij staatsmedia), buitenland, rivaal | Effect van artikels op opinie |
-| Feedback | Auto-oplossing voor bevelen die niet kunnen (getal zo ver als kan, voorwaarde eerst, alternatief, of uitstellen naar volgende maand); adviseur kan een plan volledig uitvoeren. Vooruitblik 1/3/12 maanden per bevel, oorzaken uit het grootboek, factiereacties, waarschuwingen, adviesraad, gevechts- en dealopsplitsing, `waarom` | Grafieken |
+| Feedback | Stappenplannen om uit te kiezen als een bevel niet kan (nu deels, gespreid over maanden, wet per niveau, ruimte maken in de wachtrij, wachten en sparen), met een planning die vanzelf in de wachtrij komt. Auto-oplossing voor bevelen die niet kunnen (getal zo ver als kan, voorwaarde eerst, alternatief, of uitstellen naar volgende maand); adviseur kan een plan volledig uitvoeren. Vooruitblik 1/3/12 maanden per bevel, oorzaken uit het grootboek, factiereacties, waarschuwingen, adviesraad, gevechts- en dealopsplitsing, `waarom` | Grafieken |
 | AI-vertaler | Vrije tekst → bevelen via gestructureerde JSON, engine blijft rechter; getest met een nepclient | `npm run eval` (40 opdrachten, doel 38) is klaar maar nog niet gedraaid: vereist een API-sleutel |
 
 **Bekende punten:** na 30 jaar met regels staan 42 van de 47 landen er gezond voor; Rusland, Oekraïne, Wit-Rusland, Moldavië en Montenegro niet. Rusland zakt na ~30-40 jaar weg (sancties plus hoge reële rente). Passief 50 jaar niets doen eindigt meestal in een schuld- en inflatiespiraal. Computerlanden beginnen zelf geen nieuwe oorlogen.

@@ -15,7 +15,7 @@ import { BOUW, vijanden } from "../engine/industry/industry.js";
 import { dealwaarde, MAX_OVERTUIGING, type Clausule } from "../engine/diplomacy/diplomacy.js";
 import { BESLUITEN, besluitStatus } from "../engine/events/situations.js";
 import { adviseer, type Advies } from "../engine/gesprek/adviseur.js";
-import { losOp } from "../engine/orders/oplossen.js";
+import { losOp, stappenplannen } from "../engine/orders/oplossen.js";
 import { antwoordOffline, besluitUitTekst, bevestigKeuze, kiesUitTekst, situatieAfzender, vraagVerduidelijking } from "../engine/gesprek/chat.js";
 import { dossier } from "../engine/intel/intel.js";
 import { berekenGevecht, breedte, verdedigers } from "../engine/military/war.js";
@@ -55,8 +55,33 @@ const SECRETARIS = "Secretaris van de ministerraad";
 const actieLog: W.Actielog[] = [];
 const DOCK_TITEL: Record<string, string> = { acties: "Acties", chats: "Gesprekken", adviseur: "Adviseur" };
 let adviesInvoer = "";
-/** Bevelen die deze maand niet pasten (politiek kapitaal): volgende maand automatisch opnieuw. */
-let uitgesteld: Order[] = [];
+/** Geplande bevelen (stappenplannen, uitgesteld): gaan op hun maand vanzelf in de wachtrij. */
+let gepland: { beurt: number; order: Order }[] = [];
+
+/** Keuzevenster met stappenplannen voor een bevel dat niet kan. Index = plek in de wachtrij (of geen). */
+function kiesOplossing(o: Order, index?: number): Promise<void> {
+  const voor = index === undefined ? pending : pending.slice(0, index);
+  const plannen = stappenplannen(state, speler, o, voor);
+  return new Promise((klaar) => {
+    modal(W.htmlOplossingen(state, speler, o, plannen));
+    $("#modal").querySelectorAll<HTMLElement>("[data-kiesplan]").forEach((b) => b.addEventListener("click", () => {
+      const p = plannen[Number(b.dataset.kiesplan)]!;
+      if (index !== undefined) pending.splice(index, 1);
+      if (p.schrap?.length) {
+        const weg = new Set(p.schrap.map((i) => voor[i]));
+        pending = pending.filter((x) => !weg.has(x));
+      }
+      const r: ReturnType<typeof voegToe>[] = [];
+      for (const s of p.stappen) {
+        if (s.over === 0) r.push(voegToe(s.order));
+        else { gepland.push({ beurt: state.beurt + s.over, order: s.order }); r.push({ status: "uitgesteld", tekst: `${validate(state, speler, s.order).omschrijving} (over ${s.over} mnd)` }); }
+      }
+      toonVerslag(`Gekozen: ${p.titel}`, r);
+      klaar();
+    }));
+    $("#modal").querySelectorAll("[data-sluit]").forEach((b) => b.addEventListener("click", () => klaar()));
+  });
+}
 
 /** Politiek kapitaal dat de wachtrij al gebruikt, in de volgorde van uitvoeren. */
 function pkInWachtrij(tot = pending.length): number {
@@ -70,7 +95,7 @@ function voegToe(o: Order): { status: "ok" | "opgelost" | "uitgesteld" | "kan ni
   const v = validate(state, speler, o, pkInWachtrij());
   if (v.ok) { pending.push(o); return { status: "ok", tekst: v.omschrijving }; }
   const op = losOp(state, speler, o, pkInWachtrij());
-  if (op?.uitstellen) { uitgesteld.push(o); return { status: "uitgesteld", tekst: `${v.omschrijving}: ${op.uitleg}` }; }
+  if (op?.uitstellen) { gepland.push({ beurt: state.beurt + 1, order: o }); return { status: "uitgesteld", tekst: `${v.omschrijving}: ${op.uitleg}` }; }
   if (op?.orders.length) {
     for (const x of op.orders) pending.push(x);
     return { status: "opgelost", tekst: `${v.omschrijving}: ${op.uitleg}` };
@@ -79,7 +104,7 @@ function voegToe(o: Order): { status: "ok" | "opgelost" | "uitgesteld" | "kan ni
 }
 
 function toonVerslag(titel: string, r: ReturnType<typeof voegToe>[]) {
-  const kop: Record<string, string> = { ok: "In de wachtrij", opgelost: "Automatisch opgelost", uitgesteld: "Naar volgende maand", "kan niet": "Kan niet" };
+  const kop: Record<string, string> = { ok: "In de wachtrij", opgelost: "Automatisch opgelost", uitgesteld: "Gepland voor later", "kan niet": "Kan niet" };
   modal(`<h2>${W.esc(titel)}</h2>${(["ok", "opgelost", "uitgesteld", "kan niet"] as const).map((s) => {
     const l = r.filter((x) => x.status === s);
     return l.length ? `<h3>${kop[s]} (${l.length})</h3><ul>${l.map((x) => `<li class="${s === "kan niet" ? "slecht" : ""}">${W.esc(x.tekst)}</li>`).join("")}</ul>` : "";
@@ -335,7 +360,7 @@ function venster() {
     leger: () => W.htmlLeger(state, speler),
     diplomatie: () => W.htmlDiplomatie(state, speler, chat),
     besluiten: () => W.htmlBesluiten(state, speler, sitChat, kabinetChat),
-    acties: () => W.htmlActies(state, speler, pending, actieLog, ideeen(), uitgesteld),
+    acties: () => W.htmlActies(state, speler, pending, actieLog, ideeen(), gepland),
     adviseur: () => W.htmlAdviseur(state, speler, adviesInvoer, advies, adviesAi),
     chats: () => W.htmlChats(state, speler, chat),
     krant: () => W.htmlKrant(krant),
@@ -439,10 +464,14 @@ function toonQuote(o: Order): Promise<void> {
     m.querySelector("[data-bevestig]")?.addEventListener("click", () => { pending.push(o); modal(null); alles(); klaar(); });
     m.querySelectorAll("[data-sluit]").forEach((b) => b.addEventListener("click", () => klaar()));
     m.querySelector("[data-oplosquote]")?.addEventListener("click", async () => {
+      await kiesOplossing(o);
+      klaar();
+    });
+    m.querySelector("[data-oudeoplos]")?.addEventListener("click", async () => {
       const op = losOp(state, speler, o, pkInWachtrij());
       if (!op) { modal(`<p class="slecht">Geen automatische oplossing gevonden. Probeer het met andere getallen of een ander doel.</p><div class="knoprij"><button data-sluit>Sluiten</button></div>`); klaar(); return; }
       if (op.uitstellen) {
-        uitgesteld.push(o);
+        gepland.push({ beurt: state.beurt + 1, order: o });
         modal(`<h2>Uitgesteld</h2><p>${W.esc(op.uitleg)}</p><div class="knoprij"><button class="hoofd" data-sluit>Oké</button></div>`);
         alles();
         klaar();
@@ -510,13 +539,12 @@ async function volgende(stil = false) {
     state = r.state;
     ledger = r.ledger;
     pending = [];
-    // Uitgestelde bevelen van vorige maand: nu opnieuw proberen.
-    const nogEens = uitgesteld;
-    uitgesteld = [];
-    for (const o of nogEens) {
-      const v = validate(r.state, speler, o, pending.reduce((s, x) => s + validate(r.state, speler, x).kostPK, 0));
-      if (v.ok) pending.push(o);
-      else uitgesteld.push(o);
+    // Geplande bevelen die nu aan de beurt zijn: in de wachtrij als het kan, anders een maand later.
+    const nu = gepland.filter((g) => g.beurt <= state.beurt).sort((a, b) => a.beurt - b.beurt);
+    gepland = gepland.filter((g) => g.beurt > state.beurt);
+    for (const g of nu) {
+      if (validate(state, speler, g.order, pkInWachtrij()).ok) pending.push(g.order);
+      else gepland.push({ beurt: state.beurt + 1, order: g.order });
     }
     krant = kranten(oud, state, speler, r.events, r.ledger);
     bewaar();
@@ -652,12 +680,17 @@ document.addEventListener("click", (e) => {
     return;
   }
   if (knop.dataset.adv) { e.preventDefault(); void adviesActie(knop.dataset.adv); return; }
-  if (knop.dataset.oplos) { e.preventDefault(); losWachtrijOp(knop.dataset.oplos); return; }
-  if (knop.dataset.uitgesteld !== undefined) { e.preventDefault(); uitgesteld.splice(Number(knop.dataset.uitgesteld), 1); venster(); return; }
+  if (knop.dataset.oplos) {
+    e.preventDefault();
+    if (knop.dataset.oplos === "alles") losWachtrijOp("alles");
+    else { const i = Number(knop.dataset.oplos); const o = pending[i]; if (o) void kiesOplossing(o, i); }
+    return;
+  }
+  if (knop.dataset.uitgesteld !== undefined) { e.preventDefault(); gepland.splice(Number(knop.dataset.uitgesteld), 1); venster(); return; }
   if (knop.dataset.planoplos !== undefined) {
     e.preventDefault();
     const p = advies?.plan[Number(knop.dataset.planoplos)];
-    if (p) toonVerslag("Auto-oplossing", [voegToe(p.order)]);
+    if (p) void kiesOplossing(p.order);
     return;
   }
   if (knop.dataset.planstap !== undefined) { e.preventDefault(); const p = advies?.plan[Number(knop.dataset.planstap)]; if (p) void toonQuote(p.order); return; }

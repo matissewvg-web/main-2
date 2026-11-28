@@ -157,7 +157,7 @@ export function htmlAdviseur(state: WorldState, speler: CountryId, invoer: strin
   ];
   const stap = (p: import("../engine/gesprek/adviseur.js").Planstap, i: number) => {
     const v = validate(state, speler, p.order);
-    return `<div class="actie"><span class="nr">${i + 1}</span><div><b>${esc(v.omschrijving.charAt(0).toUpperCase() + v.omschrijving.slice(1))}</b>${p.optioneel ? ` <span class="label-optie">optioneel</span>` : ""}<br><span class="zwak">${esc(p.waarom)} · ${nl(v.kostPK)} PK${v.ok ? "" : ` · <span class="slecht">${esc(v.redenen.join(" "))}</span>`}</span></div>${v.ok ? `<button data-planstap="${i}">Doorrekenen</button>` : `<button data-planoplos="${i}">✦ Auto-oplossing</button>`}</div>`;
+    return `<div class="actie"><span class="nr">${i + 1}</span><div><b>${esc(v.omschrijving.charAt(0).toUpperCase() + v.omschrijving.slice(1))}</b>${p.optioneel ? ` <span class="label-optie">optioneel</span>` : ""}<br><span class="zwak">${esc(p.waarom)} · ${nl(v.kostPK)} PK${v.ok ? "" : ` · <span class="slecht">${esc(v.redenen.join(" "))}</span>`}</span></div>${v.ok ? `<button data-planstap="${i}">Doorrekenen</button>` : `<button data-planoplos="${i}">✦ Oplossingen</button>`}</div>`;
   };
   const kern = advies?.plan.map((p, i) => [p, i] as const).filter(([p]) => !p.optioneel) ?? [];
   const optie = advies?.plan.map((p, i) => [p, i] as const).filter(([p]) => p.optioneel) ?? [];
@@ -184,26 +184,38 @@ export function htmlAdviseur(state: WorldState, speler: CountryId, invoer: strin
       ${advies.plan.length ? `<div class="knoprij"><button class="hoofd" data-adv="uitvoeren" title="Alles in één keer in de wachtrij; wat niet past, wordt opgelost of naar volgende maand geschoven">▶ Volledig uitvoeren</button><button data-adv="uitvoeren-alles" title="Ook de optionele stappen (hoge prijs)">▶ Uitvoeren incl. optioneel</button><button data-adv="alles">Stap voor stap doorrekenen</button></div>` : ""}` : ""}</div>`;
 }
 
+/** Keuzevenster: meerdere stappenplannen voor een bevel dat nu niet kan. */
+export function htmlOplossingen(state: WorldState, speler: CountryId, o: Order, plannen: import("../engine/orders/oplossen.js").Stappenplan[]): string {
+  const v = validate(state, speler, o);
+  const wanneer = (n: number) => (n === 0 ? "deze maand" : n === 1 ? "volgende maand" : `over ${n} maanden`);
+  const kaarten = plannen.map((p, i) => `<div class="kaartje plan"><span class="titel">${String.fromCharCode(65 + i)}. ${esc(p.titel)}</span><p class="zwak">${esc(p.uitleg)}</p>
+    <table>${p.stappen.map((s) => `<tr><td class="zwak">${wanneer(s.over)}</td><td>${esc(s.label ?? validate(state, speler, s.order).omschrijving)}</td><td class="n zwak">${s.kost !== undefined ? "± " : ""}${nl(s.kost ?? validate(state, speler, s.order, -1e9).kostPK)} PK</td></tr>`).join("")}</table>
+    <div class="knoprij"><button class="hoofd" data-kiesplan="${i}">Kies ${String.fromCharCode(65 + i)}</button></div></div>`).join("");
+  return `<h2>${esc(v.omschrijving.charAt(0).toUpperCase() + v.omschrijving.slice(1))}</h2><p class="slecht">Kan nu niet: ${esc(v.redenen.join(" "))}</p>
+    ${plannen.length ? `<h3>Kies een stappenplan</h3><div class="plannen">${kaarten}</div>` : `<p>Er is geen automatische weg: het bevel kan in deze situatie niet. Kijk of een ander doel of een kleiner getal wel kan.</p>`}
+    <div class="knoprij"><button data-sluit>Annuleren</button></div>`;
+}
+
 export interface Actielog { beurt: number; jaar: number; maand: number; acties: string[]; gevolgen: string[] }
 
 /** Pax Historia-achtig overzicht van al je acties: deze maand en wat er eerder van terechtkwam. */
-export function htmlActies(state: WorldState, speler: CountryId, pending: Order[], log: Actielog[], suggesties: { tekst: string; cmd: string }[], uitgesteld: Order[] = []): string {
+export function htmlActies(state: WorldState, speler: CountryId, pending: Order[], log: Actielog[], suggesties: { tekst: string; cmd: string }[], gepland: { beurt: number; order: Order }[] = []): string {
   const c = state.landen[speler]!;
   let pk = 0;
   // Gecontroleerd in volgorde, zoals de engine ze uitvoert: elk bevel ziet het kapitaal dat overblijft.
   const kaarten = pending.map((o, i) => {
     const v = validate(state, speler, o, pk);
     if (v.ok) pk += v.kostPK;
-    return `<div class="actie ${v.ok ? "" : "fout"}"><span class="nr">${i + 1}</span><div><b>${esc(v.omschrijving.charAt(0).toUpperCase() + v.omschrijving.slice(1))}</b><br><span class="zwak">${nl(v.kostPK)} PK · ${v.vertraging === 0 ? "werkt deze maand" : `werkt na ${v.vertraging} mnd`}${v.ok ? "" : ` · <span class="slecht">kan niet: ${esc(v.redenen.join(" "))}</span>`}</span></div><span class="knoppen">${v.ok ? "" : `<button class="hoofd" data-oplos="${i}" title="Zoek de dichtstbijzijnde variant die wel kan">✦ Auto-oplossing</button>`}<button data-schrap="${i}" title="Schrappen">✕</button></span></div>`;
+    return `<div class="actie ${v.ok ? "" : "fout"}"><span class="nr">${i + 1}</span><div><b>${esc(v.omschrijving.charAt(0).toUpperCase() + v.omschrijving.slice(1))}</b><br><span class="zwak">${nl(v.kostPK)} PK · ${v.vertraging === 0 ? "werkt deze maand" : `werkt na ${v.vertraging} mnd`}${v.ok ? "" : ` · <span class="slecht">kan niet: ${esc(v.redenen.join(" "))}</span>`}</span></div><span class="knoppen">${v.ok ? "" : `<button class="hoofd" data-oplos="${i}" title="Kies uit stappenplannen die wel kunnen">✦ Oplossingen</button>`}<button data-schrap="${i}" title="Schrappen">✕</button></span></div>`;
   }).join("");
-  const later = uitgesteld.map((o, i) => `<div class="actie later"><span class="nr">⏳</span><div><b>${esc(validate(state, speler, o).omschrijving)}</b><br><span class="zwak">gaat volgende maand automatisch in de wachtrij als er genoeg politiek kapitaal is</span></div><button data-uitgesteld="${i}" title="Schrappen">✕</button></div>`).join("");
+  const later = gepland.map((g, i) => [g, i] as const).sort((a, b) => a[0].beurt - b[0].beurt).map(([g, i]) => { const n = g.beurt - state.beurt; return `<div class="actie later"><span class="nr">⏳</span><div><b>${esc(validate(state, speler, g.order).omschrijving)}</b><br><span class="zwak">${n <= 1 ? "volgende maand" : `over ${n} maanden`} automatisch in de wachtrij (als het dan kan; anders een maand later)</span></div><button data-uitgesteld="${i}" title="Schrappen">✕</button></div>`; }).join("");
   const eerder = log.slice(-12).reverse().map((l) => `<details class="kaartje"><summary><b>${l.maand}/${l.jaar}</b> · ${l.acties.length} acties · ${l.gevolgen.length} gebeurtenissen</summary>
     ${l.acties.length ? `<p class="zwak">Je deed:</p><ul>${l.acties.map((a) => `<li>${esc(a)}</li>`).join("")}</ul>` : ""}
     ${l.gevolgen.length ? `<p class="zwak">Wat er gebeurde:</p><ul>${l.gevolgen.map((a) => `<li>${esc(a)}</li>`).join("")}</ul>` : ""}</details>`).join("");
   return `<h2>Deze maand</h2>
     ${kaarten || `<p class="zwak">Nog geen acties. Schrijf hieronder wat je wilt doen, of kies een idee.</p>`}
     <p>${pending.length} acties · <span class="${pk > c.metrics.politiekKapitaal ? "slecht" : ""}">${nl(pk)} van ${nl(c.metrics.politiekKapitaal)} politiek kapitaal</span>${pending.some((o, i) => !validate(state, speler, o, pending.slice(0, i).reduce((s, x) => s + validate(state, speler, x).kostPK, 0)).ok) ? ` · <button data-oplos="alles">✦ Alles automatisch oplossen</button>` : ""}</p>
-    ${later ? `<h3>Uitgesteld naar volgende maand</h3>${later}` : ""}
+    ${later ? `<h3>Gepland</h3>${later}` : ""}
     <form data-nieuweactie class="chatinvoer"><input name="tekst" placeholder="Nieuwe actie, bv. 'verlaag de btw naar 19' of 'project woningbouw'" autocomplete="off"><button>Doorrekenen</button></form>
     ${suggesties.length ? `<div class="breed"><h3>Ideeën</h3><div class="knoprij">${suggesties.map((s) => `<button class="idee" data-cmd="${esc(s.cmd)}" title="${esc(s.cmd)}">✦ ${esc(s.tekst)}</button>`).join("")}</div></div>` : ""}
     <h2>Eerder</h2>${eerder || `<p class="zwak">Nog niets gespeeld.</p>`}`;
@@ -353,7 +365,7 @@ export function htmlKrant(kranten: Krant[]): string {
 
 export function htmlQuote(state: WorldState, speler: CountryId, o: Order, q: Quote): string {
   if (!q.check.ok) {
-    return `<h2>${esc(q.check.omschrijving)}</h2><p class="slecht">Kan niet: ${esc(q.check.redenen.join(" "))}</p>${q.check.alternatief ? `<p>Wel mogelijk: ${esc(q.check.alternatief)}</p>` : ""}<div class="knoprij"><button class="hoofd" data-oplosquote>✦ Auto-oplossing</button><button data-sluit>Sluiten</button></div>`;
+    return `<h2>${esc(q.check.omschrijving)}</h2><p class="slecht">Kan niet: ${esc(q.check.redenen.join(" "))}</p>${q.check.alternatief ? `<p>Wel mogelijk: ${esc(q.check.alternatief)}</p>` : ""}<div class="knoprij"><button class="hoofd" data-oplosquote>✦ Oplossingen kiezen</button><button data-sluit>Sluiten</button></div>`;
   }
   const p = q.projectie!;
   let extra = "";

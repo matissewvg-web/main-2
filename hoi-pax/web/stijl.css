@@ -262,3 +262,10 @@ code { background: rgba(255,255,255,.08); border-radius: 6px; padding: 1px 6px; 
 .actie.fout { border-color: rgba(224,98,88,.45); background: rgba(224,98,88,.06); }
 .actie.later { opacity: .75; border-style: dashed; }
 .actie .knoppen .hoofd { white-space: nowrap; }
+.plannen { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 10px; }
+.kaartje.plan { margin: 0; display: flex; flex-direction: column; }
+.kaartje.plan table { margin: 4px 0 8px; font-size: 13px; }
+.kaartje.plan .knoprij { margin-top: auto; }
+/* Wachtrij boven het bevelveld: hoogstens drie regels, daarna scrollen. */
+#wachtlijst { max-height: calc(3 * 24px + 2 * 6px); overflow-y: auto; align-content: flex-start; padding: 2px 4px; scrollbar-width: thin; }
+#wachtlijst span { line-height: 20px; white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
