@@ -13,6 +13,17 @@ import { validate, type Order } from "../engine/orders/orders.js";
 import { FACTION_LABEL, factieDoel } from "../engine/politics/factions.js";
 import { ONRUST_DREMPEL } from "../engine/politics/stability.js";
 import { resolveTurn } from "../engine/turn.js";
+import Anthropic from "@anthropic-ai/sdk";
+import { vertaal } from "../engine/ai/vertaler.js";
+import { adviesraad } from "../engine/feedback/adviseurs.js";
+import { dealwaarde, heeftVerdrag, type Clausule } from "../engine/diplomacy/diplomacy.js";
+import { BESLUITEN, besluitStatus } from "../engine/events/situations.js";
+import { BOUW } from "../engine/industry/industry.js";
+import { dossier, niveau } from "../engine/intel/intel.js";
+import { fabrieken, inOorlog, legerbudget, mankrachtMax, vulling } from "../engine/military/army.js";
+import { berekenGevecht, frontRegios } from "../engine/military/war.js";
+import { kranten } from "../engine/news/news.js";
+import { peiling, WINGRENS } from "../engine/politics/elections.js";
 import { scenario2026 } from "../scenario/2026.js";
 
 const MAANDEN = ["januari", "februari", "maart", "april", "mei", "juni", "juli", "augustus", "september", "oktober", "november", "december"];
@@ -32,6 +43,7 @@ let pending: Order[] = [];
 let vorigeLedger: LedgerEntry[] = [];
 let vorigeSnap: Snapshot | null = null;
 let vorigeBegroting: Begroting | null = null;
+let laatsteKrant: ReturnType<typeof kranten> = [];
 
 const rl = createInterface({ input: stdin, output: stdout });
 const regels: string[] = [];
@@ -163,6 +175,8 @@ function toonQuote(o: Order) {
     return false;
   }
   console.log(`  Kost: ${nl(q.check.kostPK)} politiek kapitaal (je hebt ${nl(land().metrics.politiekKapitaal)}) · effect ${q.check.vertraging === 0 ? "deze maand" : `na ${q.check.vertraging} maanden`}`);
+  if (o.type === "aanval") toonGevecht(o.van, o.naar, o.divisies);
+  if (o.type === "voorstel") toonDeal(o.aan, o.clausules);
   const p = q.projectie!;
   const rij = (label: string, k: keyof Snapshot, goedIsHoog: boolean, fmt: (x: number) => string) => {
     const cellen = HORIZON.map((_, i) => {
@@ -195,6 +209,11 @@ function toonQuote(o: Order) {
     for (const r of q.factiereacties) console.log(`  ${FACTION_LABEL[r.factie as FactionId].padEnd(14)} ${kleur(r.verschil12, teken(r.verschil12).padStart(6))}  ${grijs(r.reden ?? "")}`);
   }
   for (const w of q.waarschuwingen) console.log(rood("  ⚠ ") + w);
+  const raad = adviesraad(land(), q);
+  if (raad.length) {
+    console.log(grijs("\n  Adviesraad:"));
+    for (const a of raad) console.log(`  ${(a.toon === "voor" ? groen("+") : a.toon === "tegen" ? rood("−") : " ")} ${vet(a.minister)}: ${a.tekst}`);
+  }
   console.log(grijs("  De vooruitblik rekent met jouw land en de regels van de andere landen; wat zij echt doen kan afwijken."));
   return true;
 }
@@ -223,6 +242,40 @@ function parseOrder(cmd: string, args: string[]): Order | string {
       if (!(wet in LAWS)) return `Welke wet? ${Object.keys(LAWS).join(", ")}`;
       return { type: "wet", wet, niveau: args[1] ?? "" };
     }
+    case "bouw": {
+      const regio = (args[0] ?? "").toUpperCase();
+      const soort = args[1] as "civiel" | "militair" | "infra";
+      if (!(soort in BOUW)) return "bv. bouw NL-OOST civiel (civiel, militair of infra)";
+      return { type: "bouw", regio, soort };
+    }
+    case "rekruteer": return { type: "rekruteer", aantal: Math.round(getal(args[0])) };
+    case "demobiliseer": return { type: "demobiliseer", aantal: Math.round(getal(args[0])) };
+    case "oorlog": return { type: "oorlog", doel: (args[0] ?? "").toUpperCase() };
+    case "aanval": return { type: "aanval", van: (args[0] ?? "").toUpperCase(), naar: (args[1] ?? "").toUpperCase(), divisies: Math.round(getal(args[2])) };
+    case "stopaanval": return { type: "stop_aanval", naar: (args[0] ?? "").toUpperCase() };
+    case "embargo": return { type: "embargo", doel: (args[0] ?? "").toUpperCase(), aan: args[1] !== "uit" };
+    case "verbreek": return { type: "verbreek", met: (args[0] ?? "").toUpperCase(), verdrag: (args[1] ?? "") as never };
+    case "besluit": return { type: "besluit", id: args[0] ?? "" };
+    case "inlichtingen": return { type: "inlichtingen", doel: (args[0] ?? "").toUpperCase(), bedrag: getal(args[1]) };
+    case "kies": {
+      const eigen = state.situaties.filter((x) => x.land === speler);
+      const sit = eigen[Number(args[0]) - 1];
+      if (!sit) return "Welke situatie? Zie 'situaties'.";
+      return { type: "kies", situatie: sit.id, optie: args[1] ?? "" };
+    }
+    case "voorstel": {
+      // voorstel DE handelsverdrag geld:5 vrede:PL-WEST,PL-OOST:herstel=10
+      const aan = (args[0] ?? "").toUpperCase();
+      const clausules: Clausule[] = [];
+      for (const a of args.slice(1)) {
+        const [k, v, extra] = a.split(":");
+        if (k === "geld") clausules.push({ soort: "geld", bedrag: getal(v) });
+        else if (k === "vrede") clausules.push({ soort: "vrede", regios: v ? v.toUpperCase().split(",").filter(Boolean) : [], herstel: extra?.startsWith("herstel=") ? getal(extra.slice(8)) : 0 });
+        else if (["handelsverdrag", "nonagressie", "alliantie", "garantie_van_mij", "garantie_voor_mij", "embargo_opheffen"].includes(k ?? "")) clausules.push({ soort: k } as Clausule);
+        else return `Onbekende clausule ${k}. Kies uit: handelsverdrag, nonagressie, alliantie, garantie_van_mij, garantie_voor_mij, geld:<mld>, embargo_opheffen, vrede[:REGIO,...][:herstel=<mld>]`;
+      }
+      return { type: "voorstel", aan, clausules };
+    }
   }
   return "?";
 }
@@ -234,8 +287,10 @@ function volgende() {
   }
   vorigeSnap = snapshot(land());
   vorigeBegroting = berekenBegroting(land());
+  const oud = state;
   const r = resolveTurn(state, { ...computerOrders(state, speler), [speler]: pending });
   state = r.state;
+  laatsteKrant = kranten(oud, state, speler, r.events, r.ledger);
   pending = [];
   vorigeLedger = r.ledger;
   console.log(vet(`\n═══ ${datum()} ═══`));
@@ -248,14 +303,157 @@ function volgende() {
     const tot = o.reduce((s, x) => s + x.verschil, 0);
     if (Math.abs(tot) >= 0.3) console.log(`  ${label} ${teken(tot, 2)}: vooral ${o.slice(0, 2).map((x) => `${x.oorzaak.toLowerCase()} (${teken(x.verschil, 2)})`).join(" en ")}`);
   }
+  const k = laatsteKrant[0];
+  if (k?.koppen.length) console.log(grijs(`  ${k.naam}: `) + k.koppen.slice(0, 3).join(" · ") + grijs("  (meer: krant)"));
   topbalk();
+  if (state.situaties.some((x) => x.land === speler)) toonSituaties();
 }
 
+const band = (x: { laag: number; hoog: number }, d = 0) => (x.hoog - x.laag < 1e-9 ? nl(x.laag, d) : `${nl(x.laag, d)}–${nl(x.hoog, d)}`);
+
 function wereld() {
-  console.log(vet("\nWereld") + grijs("  (voorlopig zie je de echte cijfers; inlichtingen en foutmarges komen in fase 5)"));
+  console.log(vet("\nWereld") + grijs("  (schattingen volgens je inlichtingen; rating is openbaar)"));
   for (const c of Object.values(state.landen).sort((a, b) => bbpTotaal(b) - bbpTotaal(a))) {
-    const y = bbpTotaal(c);
-    console.log(`  ${c.id.padEnd(3)} ${c.naam.padEnd(20)} bbp ${mld(y).padStart(11)}  schuld ${nl((c.metrics.schuld / y) * 100, 0).padStart(4)}%  inflatie ${nl(c.metrics.inflatie).padStart(5)}%  stab ${nl(c.metrics.stabiliteit, 0).padStart(3)}  ${rating(c)}`);
+    const d = dossier(state, speler, c.id);
+    const r = land().relaties[c.id];
+    const rel = c.id === speler ? "" : grijs(`  vertrouwen ${nl(r?.vertrouwen ?? 50, 0)} angst ${nl(r?.angst ?? 0, 0)}`);
+    console.log(`  ${c.id.padEnd(3)} ${c.naam.padEnd(20)} bbp ${band(d.bbp).padStart(15)}  divisies ${band(d.divisies).padStart(8)}  stab ${band(d.stabiliteit).padStart(6)}  ${d.rating.padEnd(4)} ${grijs(`inl. ${nl(d.niveau, 0)}`)}${rel}`);
+  }
+  const oorlogen = state.oorlogen.map((w) => `${w.aanvallers.join("+")} tegen ${w.verdedigers.join("+")}`);
+  if (oorlogen.length) console.log(rood(`  Oorlogen: ${oorlogen.join("; ")}`));
+}
+
+function toonLand(id: string) {
+  const c = state.landen[id];
+  if (!c) return console.log("Welk land? bv. land RU");
+  const d = dossier(state, speler, id);
+  const r = land().relaties[id];
+  console.log(vet(`\n${c.naam} (${c.regering})`) + grijs(`  inlichtingen ${nl(d.niveau, 0)}/100 · foutmarge ±${nl(d.bbp.marge * 100, 0)}%`));
+  console.log(`  bbp ${band(d.bbp)} mld · inflatie ${band(d.inflatie, 1)}% · rating ${d.rating}`);
+  console.log(`  leger ${band(d.divisies)} divisies · uitrusting ${band({ laag: d.uitrusting.laag * 100, hoog: d.uitrusting.hoog * 100 })}% · oorlogssteun ${band(d.oorlogssteun)}`);
+  console.log(`  stabiliteit ${band(d.stabiliteit)} · reputatie ${nl(c.metrics.reputatie, 0)} (openbaar)`);
+  if (r) console.log(`  Jij ziet hen: vertrouwen ${nl(r.vertrouwen, 0)}, angst ${nl(r.angst, 0)} · zij zien jou: vertrouwen ${nl(c.relaties[speler]?.vertrouwen ?? 50, 0)}, angst ${nl(c.relaties[speler]?.angst ?? 0, 0)}`);
+  const verdragen = state.verdragen.filter((t) => (t.a === speler && t.b === id) || (t.a === id && t.b === speler)).map((t) => t.type);
+  const emb = state.embargos.filter((e) => (e.van === speler && e.tegen === id) || (e.van === id && e.tegen === speler)).map((e) => `embargo ${e.van}→${e.tegen}`);
+  console.log(`  ${[...verdragen, ...emb].join(", ") || "Geen verdragen of embargo's met jou."}`);
+}
+
+function toonLeger() {
+  const c = land();
+  const a = c.leger;
+  const b = legerbudget(state, c);
+  const f = fabrieken(state, speler);
+  console.log(vet("\nLeger"));
+  console.log(`  ${nl(a.divisies)} divisies · uitrusting ${nl(a.uitrusting, 0)} (${nl(vulling(c) * 100, 0)}% gevuld) · organisatie ${nl(a.organisatie, 0)} · ervaring ${nl(a.ervaring * 100, 0)}%`);
+  console.log(`  reserve ${nl(a.mankracht, 0)}k mensen (maximum met ${c.wetten.dienstplicht} dienstplicht: ${nl(mankrachtMax(state, speler), 0)}k) · oorlogssteun ${nl(c.metrics.oorlogssteun, 0)}`);
+  console.log(`  landmachtbudget ${mld(b.landmacht)}/maand · soldij ${mld(b.onderhoud)} (${nl(b.dekking * 100, 0)}% gedekt) · productie ${nl(b.productie, 0)} van max ${nl(b.capaciteit, 0)} eenheden/maand`);
+  console.log(`  fabrieken: ${nl(f.civiel, 0)} civiel, ${nl(f.militair, 0)} militair · tekorten: ${Object.entries(c.tekorten).map(([k, v]) => `${k} ${nl(v * 100, 0)}%`).join(", ")}`);
+  const fronten = state.frontorders.filter((o) => o.land === speler);
+  for (const o of fronten) {
+    const g = berekenGevecht(state, o);
+    if (g) console.log(`  Aanval ${state.regios[o.van]!.naam} → ${state.regios[o.naar]!.naam}: ${o.divisies} div, verhouding ${nl(g.verhouding, 2)}, voortgang ${nl(state.regios[o.naar]!.voortgang[speler] ?? 0, 0)}/100`);
+  }
+  if (inOorlog(state, speler)) console.log(grijs("  Aanvallen: aanval <eigen regio> <vijandelijke regio> <divisies> · zie 'kaart' voor het front"));
+}
+
+function toonKaart() {
+  console.log(vet("\nJouw regio's"));
+  for (const r of Object.values(state.regios).filter((x) => x.land === speler)) {
+    const bezet = r.kern !== speler ? rood(` (bezet, verzet ${nl(r.verzet, 0)})`) : "";
+    const projecten = state.projecten.filter((p) => p.regio === r.id).map((p) => `${BOUW[p.soort].label} over ${p.klaar - state.beurt} mnd`);
+    console.log(`  ${r.id.padEnd(12)} ${r.naam.padEnd(34)} infra ${r.infra} · ${r.terrein} · fabrieken ${r.civiel}c/${r.militair}m van ${r.bouwslots} slots${r.fort ? ` · fort ${r.fort}` : ""}${bezet}${projecten.length ? grijs(" · " + projecten.join(", ")) : ""}`);
+    const buren = r.buren.filter((b) => state.regios[b]!.land !== speler).map((b) => {
+      const br = state.regios[b]!;
+      const vijand = inOorlog(state, speler) && state.oorlogen.some((w) => (w.aanvallers.includes(speler) && w.verdedigers.includes(br.land)) || (w.verdedigers.includes(speler) && w.aanvallers.includes(br.land)));
+      return vijand ? rood(`${b} (${br.land})`) : `${b} (${br.land})`;
+    });
+    if (buren.length) console.log(grijs(`               grenst aan `) + buren.join(", "));
+  }
+  if (frontRegios(state, speler).length) console.log(rood(`  Frontregio's: ${frontRegios(state, speler).map((r) => r.id).join(", ")}`));
+}
+
+function toonGevecht(van: string, naar: string, divisies: number) {
+  const o = { land: speler, van, naar, divisies };
+  const g = berekenGevecht(state, o, [...state.frontorders.filter((f) => !(f.land === speler && f.naar === naar)), o]);
+  if (!g) return;
+  console.log(grijs("\n  Gevecht (zonder toeval: kracht = product van alle factoren):"));
+  console.log(`  Aanval     ${g.delenAanval.map((d) => `${d.naam} ${nl(d.waarde, 2)}`).join(" × ")} = ${vet(nl(g.aanvalKracht, 1))}`);
+  console.log(`  Verdediging ${g.delenVerdediging.map((d) => `${d.naam} ${nl(d.waarde, 2)}`).join(" × ")} = ${vet(nl(g.verdedigKracht, 1))}`);
+  const maanden = g.voortgangPerMaand > 0 ? Math.ceil((100 - (state.regios[naar]!.voortgang[speler] ?? 0)) / g.voortgangPerMaand) : null;
+  console.log(`  Verhouding ${kleur(g.verhouding - 1, nl(g.verhouding, 2))}: ${maanden ? `regio valt over ongeveer ${maanden} maanden als niets verandert` : "het front komt niet vooruit; je verliest meer dan zij"}`);
+}
+
+function toonDeal(aan: string, clausules: Clausule[]) {
+  if (!state.landen[aan]) return;
+  const d = dealwaarde(state, speler, aan, clausules);
+  console.log(grijs(`\n  Wat ${state.landen[aan]!.naam} van dit voorstel vindt:`));
+  for (const x of d.delen) console.log(`  ${kleur(x.waarde, teken(x.waarde).padStart(7))}  ${x.naam}`);
+  console.log(`  Totaal ${vet(teken(d.waarde))} tegen drempel ${d.drempel}: ${d.akkoord ? groen("ze gaan akkoord") : rood("ze weigeren")}`);
+}
+
+function toonSituaties() {
+  const eigen = state.situaties.filter((x) => x.land === speler);
+  if (!eigen.length) return console.log("Geen open situaties.");
+  eigen.forEach((x, i) => {
+    console.log(vet(`\n  ${i + 1}. ${x.titel}`) + grijs(`  (beslis binnen ${x.deadline - state.beurt} maanden, anders: ${x.standaard})`));
+    console.log(`     ${x.tekst}`);
+    for (const o of x.opties) console.log(`     ${o.id.padEnd(16)} ${o.label}  ${grijs(o.uitleg)}`);
+  });
+  console.log(grijs("  Kiezen: kies <nr> <optie>"));
+}
+
+function toonBesluiten() {
+  console.log(vet("\nBesluiten"));
+  for (const b of BESLUITEN) {
+    const reden = besluitStatus(state, speler, b);
+    console.log(`  ${(reden ? grijs : (x: string) => x)(`${b.id.padEnd(18)} ${b.naam}`)}  ${grijs(`${b.uitleg} · ${b.kostPK} PK`)}${reden ? rood(`  ${reden}`) : groen("  beschikbaar")}`);
+  }
+}
+
+function toonPeiling() {
+  const c = land();
+  if (c.verkiezing === null) return console.log("Geen verkiezingen in dit land.");
+  const p = peiling(c);
+  console.log(vet(`\nPeiling: ${nl(p.stand)} (winnen vanaf ${WINGRENS}) · verkiezingen over ${c.verkiezing - state.beurt} maanden`));
+  for (const d of p.delen) console.log(`  ${teken(d.waarde).padStart(6)}  ${d.naam}`);
+}
+
+function toonKrant() {
+  if (!laatsteKrant.length) return console.log("Speel eerst een maand.");
+  for (const k of laatsteKrant) {
+    console.log(vet(`\n${k.naam}`) + grijs(` (${k.kleur})`));
+    for (const kop of k.koppen) console.log(`  • ${kop}`);
+    if (!k.koppen.length) console.log(grijs("  Niets over jouw land deze maand."));
+  }
+}
+
+function toonRelaties() {
+  console.log(vet("\nVerdragen en embargo's"));
+  const mijn = state.verdragen.filter((t) => t.a === speler || t.b === speler);
+  for (const t of mijn) console.log(`  ${t.type.padEnd(15)} ${state.landen[t.a === speler ? t.b : t.a]!.naam}${t.type === "garantie" ? (t.a === speler ? " (jij beschermt hen)" : " (zij beschermen jou)") : ""}`);
+  for (const e of state.embargos.filter((x) => x.van === speler || x.tegen === speler)) console.log(`  embargo         ${state.landen[e.van]!.naam} → ${state.landen[e.tegen]!.naam}`);
+  if (!mijn.length) console.log("  Geen verdragen.");
+  console.log(grijs(`  Reputatie ${nl(land().metrics.reputatie, 0)}/100. Voorstel doen: voorstel <LAND> <clausules> (bv. voorstel TR nonagressie geld:5)`));
+}
+
+let vertaalClient: Anthropic | null = null;
+async function vrijeTekst(tekst: string) {
+  try {
+    vertaalClient ??= new Anthropic();
+    console.log(grijs("  Vertaler denkt na..."));
+    const v = await vertaal(vertaalClient, state, speler, tekst);
+    for (const f of v.fouten) console.log(rood(`  ${f}`));
+    for (const x of v.onbegrepen) console.log(rood("  Niet in de catalogus: ") + x);
+    if (v.vraag) console.log(`  Vraag van de vertaler: ${v.vraag}`);
+    for (const o of v.bevelen) {
+      if (toonQuote(o)) {
+        const ja = (await vraag("\nBevestigen? (j/n) ")).trim().toLowerCase();
+        if (ja === "j" || ja === "ja") { pending.push(o); console.log("Toegevoegd."); }
+      }
+    }
+  } catch (e) {
+    console.log(rood(`  De vertaler werkt niet: ${(e as Error).message}`));
+    console.log(grijs("  Zet ANTHROPIC_API_KEY of log in met 'ant auth login'. Zonder vertaler werken alle commando's uit 'hulp'."));
   }
 }
 
@@ -277,16 +475,25 @@ Commando's
   uitgave <defensie|sociaal|ambtenaren|onderwijs|infrastructuur|subsidies> <procent bbp>
   lenen <mld> · bijdrukken <mld> · wet <economie|pers|dienstplicht|handel> <niveau>
   bevelen · schrap <nr> · volgende (v) · stop
+Land en wereld
+  wereld · land <LAND> · kaart · leger · relaties · peiling · krant · situaties · besluiten
+  bouw <REGIO> <civiel|militair|infra> · rekruteer <n> · demobiliseer <n>
+  oorlog <LAND> · aanval <VAN> <NAAR> <divisies> · stopaanval <NAAR>
+  embargo <LAND> [uit] · voorstel <LAND> <clausules> · verbreek <LAND> <verdrag>
+  besluit <id> · kies <nr> <optie> · inlichtingen <LAND> <mld>
+Of typ gewoon wat je wilt ("verhoog de btw met 2 punt en bouw een fabriek in het oosten"):
+de AI-vertaler zet het om in bevelen, de engine rekent ze door.
 Elk bevel wordt eerst doorgerekend: je ziet de kost, of het kan, en wat het na 1, 3 en 12
 maanden doet tegenover niets doen. Pas na 'j' gaat het in de lijst voor deze maand.`;
 
 async function main() {
   if (!state.landen[speler]) {
-    console.log(vet("HoI4 x Pax · fase 1 · januari 2026\n"));
+    console.log(vet("HoI4 x Pax · januari 2026\n"));
     for (const c of Object.values(state.landen)) console.log(`  ${c.id.padEnd(3)} ${c.naam}`);
     speler = (await vraag("\nMet welk land speel je? ")).trim().toUpperCase();
     if (!state.landen[speler]) speler = "NL";
   }
+  state.speler = speler;
   console.log(HULP);
   topbalk();
   for (;;) {
@@ -315,7 +522,17 @@ async function main() {
         }
         case "v": case "volgende": volgende(); break;
         case "stop": case "exit": rl.close(); return;
-        case "belasting": case "uitgave": case "lenen": case "bijdrukken": case "wet": {
+        case "land": toonLand((args[0] ?? "").toUpperCase()); break;
+        case "kaart": toonKaart(); break;
+        case "leger": toonLeger(); break;
+        case "relaties": toonRelaties(); break;
+        case "peiling": toonPeiling(); break;
+        case "krant": toonKrant(); break;
+        case "situaties": toonSituaties(); break;
+        case "besluiten": toonBesluiten(); break;
+        case "belasting": case "uitgave": case "lenen": case "bijdrukken": case "wet":
+        case "bouw": case "rekruteer": case "demobiliseer": case "oorlog": case "aanval": case "stopaanval":
+        case "embargo": case "verbreek": case "besluit": case "inlichtingen": case "kies": case "voorstel": {
           const o = parseOrder(cmd, args);
           if (typeof o === "string") { console.log(o); break; }
           if (toonQuote(o)) {
@@ -324,7 +541,9 @@ async function main() {
           }
           break;
         }
-        default: console.log("Onbekend commando. Typ 'hulp'.");
+        default:
+          if (lijn.split(/\s+/).length >= 3) await vrijeTekst(lijn);
+          else console.log("Onbekend commando. Typ 'hulp', of beschrijf in een zin wat je wilt doen.");
       }
     } catch (e) {
       console.log(rood(`Fout: ${(e as Error).message}`));

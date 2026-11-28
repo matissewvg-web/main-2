@@ -10,15 +10,24 @@
 
 ## Status
 
-**Fase 0 en het grootste deel van fase 1 staan** (`engine/`, `scenario/2026.ts`, `tests/`, `tools/`):
-- Kern: grootboek als enige schrijfweg, wachtrij voor vertraagde gevolgen, modifiers. Getest: deterministisch, geen toeval of klok in de engine, en start + som van alle grootboekregels = eindstand voor elk getal.
-- Economie: begroting met belastingen en 6 uitgavenposten, automatische obligaties, aflossen met overschot, kredietscore en rating (AAA-D) met uitleg per factor, rente = reële rente + inflatie + risico-opslag, herfinanciering, inflatie met ingesleten verwachtingen en hyperinflatie boven 50%, bijdrukken met inflatie na 2-3 maanden (niet voor eurolanden), bbp in 4 sectoren met groeifactoren per oorzaak.
-- Binnenland: 7 facties met voorkeuren, stabiliteit, legitimiteit, politiek kapitaal, 4 wetten, onrust als een machtige factie onder 25 zakt (staking, kapitaalvlucht ...) die pas boven 35 stopt.
-- Computerlanden: regels (niveau 2/3-gedrag) voor alle landen zonder speler.
-- Speelbaar in de terminal: `npm run speel -- NL`.
-- Balans (`npm run balans`): geen NaN of oneindig in 14 landen × 6 strategieën × 50 jaar. Met de regels zijn 13 van de 14 landen na 50 jaar gezond. **Bekend punt:** Rusland zakt na ~40 jaar weg (sancties plus hoge reële rente). Passief 50 jaar niets doen eindigt voor de meeste landen in een schuld- en inflatiespiraal. Dat is bewust: niet regeren heeft een rekening.
+**De basis van alle systemen staat** (`engine/`, `scenario/`, `tests/`, `tools/`). 38 tests slagen; `npm run balans` geeft geen NaN of oneindige waarden.
 
-**Nog niet:** situatiekaarten en drempelbeslissingen (noodtoestand, oorlogsobligaties), regio's en bouwslots, verkiezingen, handel tussen landen. Daarna fase 2 (vertaler).
+| Systeem | Wat er is | Nog niet |
+|---|---|---|
+| Kern | Grootboek als enige schrijfweg, wachtrij, modifiers, deterministisch | Savegames naar bestand |
+| Economie | Begroting, schuld, rating, rente, inflatie, bbp in 4 sectoren | Handel als eigen geldstroom |
+| Binnenland | 7 facties, stabiliteit, legitimiteit, politiek kapitaal, 4 wetten, onrust, verkiezingen (peiling = uitslag, minderheidskabinet bij verlies) | Coups, regeringswissel |
+| Situaties en besluiten | 7 kaarten (staking, schuldcrisis, hyperinflatie, legeronrust, vredesvoorstel, pactaanbod, hulpvraag), 6 besluiten die pas verschijnen als de situatie erom vraagt | Meer kaarten |
+| Wereld | 38 regio's met buren, terrein, infra, forten, fabrieken en grondstoffen; 14 landen; NAVO, EU-handel, sancties tegen Rusland en Iran; de oorlog Rusland-Oekraïne loopt | Zeegrenzen (VS, VK en Japan zijn niet over land aan te vallen), kaart in de browser |
+| Industrie | Staal, olie, chips; wereldmarkt waar embargo's en oorlog de aanvoer afknijpen; bouwprojecten (civiel, militair, infra) | Productielijnen per model |
+| Leger en oorlog | Mankracht uit dienstplicht, soldij uit het defensiebudget, productie, organisatie, ervaring; gevechten als krachtverhouding met frontbreedte, terrein, forten en aanvoer; bezetting, verzet, capitulatie | Lucht en zee, divisietemplates |
+| Diplomatie | Relaties (vertrouwen, angst), reputatie, verdragen, embargo's, oorlogsverklaring met bondgenoten en sancties, vrede met regio's en herstelbetaling; dealwaarde per onderdeel zichtbaar | AI-leiders (fase 4): nu beslissen regels |
+| Inlichtingen | Schattingen als bandbreedte, smaller met investering | Spionage, desinformatie |
+| Kranten | Nationaal (propaganda bij staatsmedia), buitenland, rivaal | Effect van artikels op opinie |
+| Feedback | Vooruitblik 1/3/12 maanden per bevel, oorzaken uit het grootboek, factiereacties, waarschuwingen, adviesraad, gevechts- en dealopsplitsing, `waarom` | Grafieken |
+| AI-vertaler | Vrije tekst → bevelen via gestructureerde JSON, engine blijft rechter; getest met een nepclient | Echte eval met 40 bevelen (vereist een API-sleutel) |
+
+**Bekende punten:** Rusland zakt na ~40 jaar weg (sancties plus hoge reële rente). Passief 50 jaar niets doen eindigt meestal in een schuld- en inflatiespiraal. Computerlanden beginnen zelf geen nieuwe oorlogen.
 
 ---
 

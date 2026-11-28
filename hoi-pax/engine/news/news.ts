@@ -57,7 +57,7 @@ export function kranten(vorige: WorldState, nu: WorldState, id: CountryId, event
   ];
   if (r) {
     const R = nu.landen[r]!;
-    kr.push({ naam: `${R.naam}se Staatskrant`, kleur: "rivaal", koppen: feiten.filter((f) => !f.goed).map((f) => `${c.naam} wankelt: ${f.tekst.charAt(0).toLowerCase()}${f.tekst.slice(1)}`).slice(0, 3) });
+    kr.push({ naam: `De Stem van ${R.naam}`, kleur: "rivaal", koppen: feiten.filter((f) => !f.goed).map((f) => `${c.naam} wankelt: ${f.tekst.charAt(0).toLowerCase()}${f.tekst.slice(1)}`).slice(0, 3) });
   }
   return kr;
 }
