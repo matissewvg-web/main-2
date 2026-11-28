@@ -20,6 +20,12 @@ import type { Order } from "../engine/orders/orders.js";
 import { FACTION_LABEL, factieDoel } from "../engine/politics/factions.js";
 import { peiling, WINGRENS } from "../engine/politics/elections.js";
 import { ONRUST_DREMPEL } from "../engine/politics/stability.js";
+import { POSTEN } from "../engine/core/types.js";
+import { kandidaten, POST_EFFECT, POST_LABEL } from "../engine/politics/kabinet.js";
+import { coalitieZetels, MEERDERHEID, zetelverdeling } from "../engine/politics/parlement.js";
+import { taylor } from "../engine/economy/monetair.js";
+import { projectKost, PROJECTEN } from "../engine/economy/projecten.js";
+const W_mld = (x: number) => `${nl(x, Math.abs(x) >= 100 ? 0 : 1)} mld`;
 
 export const esc = (s: unknown) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 export const nl = (x: number, d = 1) => x.toLocaleString("nl-NL", { minimumFractionDigits: d, maximumFractionDigits: d });
@@ -123,6 +129,52 @@ export function htmlRegio(state: WorldState, speler: CountryId, rid: string): st
   ${eigen ? `<div class="knoprij"><button data-cmd="bouw ${rid} civiel">Civiele fabriek (40 mld)</button><button data-cmd="bouw ${rid} militair">Militaire fabriek (25 mld)</button><button data-cmd="bouw ${rid} infra">Infrastructuur (20 mld)</button></div>` : ""}`;
 }
 
+export function htmlBestuur(state: WorldState, id: CountryId): string {
+  const c = state.landen[id]!;
+  const kab = POSTEN.map((p) => {
+    const m = c.kabinet[p];
+    const kand = kandidaten(state, id, p).map((k, i) => `<button data-cmd="benoem ${p} ${i + 1}" title="${esc(k.factie)}, competentie ${k.competentie}">${esc(k.naam)} · ${esc(k.factie)} · ${"★".repeat(k.competentie)}</button>`).join("");
+    return `<div class="kaartje"><span class="titel">${POST_LABEL[p]}</span> <span class="zwak">${esc(POST_EFFECT[p])}</span><br>
+      ${m ? `${esc(m.naam)} · ${esc(m.factie)} · competentie ${"★".repeat(m.competentie)}${"☆".repeat(5 - m.competentie)} · loyaliteit ${nl(m.loyaliteit, 0)}${m.loyaliteit < 30 ? ` <span class="slecht">lekt naar de pers</span>` : ""} <button data-cmd="ontsla ${p}">Ontslaan</button>` : `<span class="slecht">Vacant (telt als competentie 1)</span>`}
+      <details><summary class="zwak">Kandidaten</summary><div class="knoprij">${kand}</div></details></div>`;
+  }).join("");
+  let parl = `<p class="zwak">${esc(c.naam)} heeft geen parlement dat er echt toe doet (${esc(c.regering)}).</p>`;
+  if (c.parlement.length) {
+    const z = zetelverdeling(c);
+    const coal = coalitieZetels(c);
+    const balk = [...c.parlement].sort((a, b) => Number(b.inRegering) - Number(a.inRegering) || b.zetels - a.zetels).map((p) => `<i title="${esc(p.naam)} ${p.zetels}" style="width:${(p.zetels / 1.5).toFixed(1)}%;background:${p.inRegering ? "var(--accent)" : "var(--zwak)"};opacity:${p.inRegering ? 1 : 0.45}"></i>`).join("");
+    parl = `<p>Coalitie <b>${coal}</b> van 150 zetels (meerderheid ${MEERDERHEID})${coal < MEERDERHEID ? ` <span class="slecht">minderheid</span>` : ""}</p>
+    <div class="zetelbalk">${balk}<span class="meerderheidlijn"></span></div>
+    <table><tr><th>Partij</th><th class="n">Zetels</th><th class="n">Peiling</th><th>Achterban</th><th></th></tr>
+    ${[...c.parlement].sort((a, b) => b.zetels - a.zetels).map((p) => `<tr><td>${p.inRegering ? "● " : "○ "}${esc(p.naam)}</td><td class="n">${p.zetels}</td><td class="n">${z[p.factie]}</td><td class="zwak">${esc(p.factie)} ${nl(c.facties[p.factie].tevredenheid, 0)}</td><td>${p.inRegering ? `<button data-cmd="coalitie ${p.factie} uit">Eruit</button>` : `<button data-cmd="coalitie ${p.factie}">Erbij</button>`}</td></tr>`).join("")}</table>
+    <p class="zwak">Belastingen, uitgaven en wetten hebben een meerderheid nodig. Coalitiepartners slikken kleine pijn (tot -4); ontbrekende zetels koop je met politiek kapitaal. "Peiling" = zetels als er nu verkiezingen waren.</p>`;
+  }
+  return `<h2>Kabinet</h2>${kab}<h2>Parlement</h2>${parl}`;
+}
+
+export function htmlEconomie(state: WorldState, id: CountryId): string {
+  const c = state.landen[id]!;
+  const b = berekenBegroting(c);
+  const t = taylor(state, c);
+  const lopend = state.nationaleProjecten.filter((p) => p.land === id);
+  const projecten = Object.entries(PROJECTEN).map(([k, d]) => {
+    const kost = projectKost(state, id, k);
+    const loopt = lopend.find((p) => p.project === k);
+    return `<div class="kaartje"><span class="titel">${esc(d.naam)}</span> <span class="zwak">${W_mld(kost.totaal)} over ${d.maanden} maanden</span><br>${esc(d.uitleg)}<div class="knoprij">${loopt ? `<span>Klaar over ${loopt.klaar - state.beurt} maanden${loopt.versneld ? " (versneld)" : ""}</span><div class="balk" style="flex:1;align-self:center"><i style="width:${(((state.beurt - loopt.start) / (loopt.klaar - loopt.start)) * 100).toFixed(0)}%"></i></div>${loopt.versneld ? "" : `<button data-cmd="project versnel ${k}">Versnellen</button>`}<button data-cmd="project stop ${k}">Stoppen</button>` : `<button data-cmd="project ${k}">Starten</button>`}</div></div>`;
+  }).join("");
+  return `<h2>Economie</h2><table>
+  <tr><td>Groei</td><td class="n">${nl(c.metrics.groei)}% per jaar (start ${nl(c.basis.groei)}%)</td></tr>
+  <tr><td>Werkloosheid</td><td class="n">${nl(c.metrics.werkloosheid)}% (start ${nl(c.basis.werkloosheid)}%)</td></tr>
+  ${b.uitgaven.uitkeringen ? `<tr><td>Uitkeringen t.o.v. start</td><td class="n">${W_mld(b.uitgaven.uitkeringen)} per maand</td></tr>` : ""}
+  <tr><td>Vergrijzing</td><td class="n">${nl(c.metrics.vergrijzing, 2)}% bbp extra (+${nl(c.vast.vergrijzingTempo)}% per 10 jaar)</td></tr>
+  <tr><td>Centrale bank</td><td class="n">${c.munt === "euro" ? "ECB (euro)" : esc(c.wetten.centralebank)}${c.renteGestuurd ? ` <span class="slecht">politiek gestuurd</span>` : ""}</td></tr>
+  <tr><td>Beleidsrente / regel</td><td class="n">${nl(c.metrics.beleidsrente)}% / ${nl(t)}%</td></tr>
+  ${c.munt !== "euro" ? `<tr><td>Wisselkoers (100 = start)</td><td class="n">${nl(c.metrics.wisselkoers)}</td></tr>` : ""}
+  </table>
+  ${c.munt !== "euro" ? (c.wetten.centralebank === "politiek" ? `<div class="knoprij"><button data-cmd="rente ${nl(Math.max(0, t - 2), 1).replace(",", ".")}">Rente 2 punt onder de regel</button><button data-cmd="rente ${nl(t + 2, 1).replace(",", ".")}">Rente 2 punt boven de regel</button>${c.renteGestuurd ? `<button data-cmd="rente regel">Terug naar de regel</button>` : ""}</div>` : `<p class="zwak">De centrale bank is onafhankelijk. Zelf de rente zetten vraagt de wet <i>centralebank politiek</i> (kost kredietscore).</p><div class="knoprij"><button data-cmd="wet centralebank politiek">Centrale bank politiek maken</button></div>`) : ""}
+  <h2>Nationale projecten <span class="zwak">(max 3 tegelijk)</span></h2>${projecten}`;
+}
+
 export function htmlDiplomatie(state: WorldState, speler: CountryId, chat: Record<string, { rol: string; tekst: string }[]>): string {
   const ik = state.landen[speler]!;
   const rijen = Object.values(state.landen).filter((c) => c.id !== speler).map((c) => {
@@ -199,9 +251,11 @@ export function htmlQuote(state: WorldState, speler: CountryId, o: Order, q: Quo
     .map(([n, m]) => [n, oorzaakVerschil(p, m, 3)] as const).filter(([, t]) => t.length)
     .map(([n, t]) => `<tr><td>${n}</td><td>${t.map((x) => `${esc(x.oorzaak)} ${teken(x.verschil)}`).join(" · ")}</td></tr>`).join("");
   const raad = adviesraad(state.landen[speler]!, q);
+  const st = q.check.stemming;
+  const stem = st ? `<h3>Parlement</h3><p>${st.voor} van 150 zetels voor${st.tekort > 0 ? ` · <span class="slecht">${st.tekort} zetels tekort: steun kopen kost ${nl(st.extraPK)} extra PK (zit in de kost)</span>` : ` · <span class="goed">meerderheid</span>`}</p><p class="zwak">${st.partijen.map((p) => `${esc(p.naam)}${p.inRegering ? "*" : ""} ${p.zetels} <span class="${p.voor ? "goed" : "slecht"}">${p.voor ? "voor" : "tegen"}</span>`).join(" · ")}</p>` : "";
   return `<h2>${esc(q.check.omschrijving)}</h2>
   <p>Kost ${nl(q.check.kostPK)} politiek kapitaal (je hebt ${nl(state.landen[speler]!.metrics.politiekKapitaal)}) · effect ${q.check.vertraging === 0 ? "deze maand" : `na ${q.check.vertraging} maanden`}</p>
-  ${extra}
+  ${stem}${extra}
   <h3>Verschil met niets doen</h3>
   <table><tr><th></th><th class="n">1 mnd</th><th class="n">3 mnd</th><th class="n">12 mnd</th><th class="n">over een jaar</th></tr>
   ${rij("Schuld", "schuld", false, mld)}${rij("Kas", "kas", true, mld)}${rij("Bbp", "bbp", true, mld)}${rij("Inflatie", "inflatie", false, (x) => teken(x, 2), (x) => `${nl(x)}%`)}${rij("Stabiliteit", "stabiliteit", true, (x) => teken(x, 2), (x) => nl(x, 0))}${rij("Legitimiteit", "legitimiteit", true, (x) => teken(x, 2), (x) => nl(x, 0))}</table>

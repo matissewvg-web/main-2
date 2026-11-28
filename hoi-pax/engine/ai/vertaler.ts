@@ -7,6 +7,9 @@ import { bbpTotaal } from "../core/ledger.js";
 import { LAWS, SPENDING, TAXES, type CountryId, type WorldState } from "../core/types.js";
 import type { Clausule } from "../diplomacy/diplomacy.js";
 import { BESLUITEN } from "../events/situations.js";
+import { PROJECTEN } from "../economy/projecten.js";
+import { kandidaten } from "../politics/kabinet.js";
+import { POSTEN } from "../core/types.js";
 import { vijanden } from "../industry/industry.js";
 import type { Order } from "../orders/orders.js";
 
@@ -14,7 +17,7 @@ export const MODEL = "claude-opus-5-5";
 
 const ORDER_TYPES = [
   "belasting", "uitgave", "obligaties", "bijdrukken", "wet", "bouw", "rekruteer", "demobiliseer", "oorlog",
-  "aanval", "stop_aanval", "embargo", "voorstel", "verbreek", "besluit", "kies", "inlichtingen", "vloot_bouw", "vloot_verdeel",
+  "aanval", "stop_aanval", "embargo", "voorstel", "verbreek", "besluit", "kies", "inlichtingen", "vloot_bouw", "vloot_verdeel", "benoem", "ontsla", "rente", "rente_regel", "project", "project_versnel", "project_stop", "coalitie",
 ] as const;
 const CLAUSULES = ["handelsverdrag", "nonagressie", "alliantie", "garantie_van_mij", "garantie_voor_mij", "geld", "embargo_opheffen", "vrede"] as const;
 
@@ -32,7 +35,7 @@ export const SCHEMA = {
         required: ["type", "soort", "post", "wet", "niveau", "regio", "van", "naar", "land", "id", "verdrag", "getal", "aan", "clausules"],
         properties: {
           type: { type: "string", enum: [...ORDER_TYPES] },
-          soort: { type: "string", description: "belasting: inkomen|vennootschap|btw|invoer; bouw: civiel|militair|infra" },
+          soort: { type: "string", description: "belasting: inkomen|vennootschap|btw|invoer; bouw: civiel|militair|infra; coalitie: factie van de partij" },
           post: { type: "string", description: `uitgave: ${SPENDING.join("|")}` },
           wet: { type: "string", description: `wet: ${Object.keys(LAWS).join("|")}` },
           niveau: { type: "string", description: "wet: het nieuwe niveau" },
@@ -40,9 +43,9 @@ export const SCHEMA = {
           van: { type: "string", description: "aanval: eigen regio-id" },
           naar: { type: "string", description: "aanval/stop_aanval: vijandelijke regio-id" },
           land: { type: "string", description: "landcode voor oorlog, embargo, voorstel, verbreek, inlichtingen" },
-          id: { type: "string", description: "besluit: besluit-id; kies: situatie-id; vloot_verdeel: zeegebied (noordzee, atlantisch, stille, oostchinees, japans, zwarte, arabisch)" },
+          id: { type: "string", description: "besluit: besluit-id; kies: situatie-id; benoem/ontsla: post (financien|economie|binnenland|defensie|buitenland); project*: project-id; vloot_verdeel: zeegebied (noordzee, atlantisch, stille, oostchinees, japans, zwarte, arabisch)" },
           verdrag: { type: "string", description: "verbreek: handelsverdrag|nonagressie|alliantie|garantie; kies: optie-id" },
-          getal: { type: "number", description: "belasting/uitgave: procent; obligaties/bijdrukken/inlichtingen: mld; rekruteer/demobiliseer/aanval: aantal divisies" },
+          getal: { type: "number", description: "benoem: kandidaatnummer 0-2; rente: beleidsrente in %; belasting/uitgave: procent; obligaties/bijdrukken/inlichtingen: mld; rekruteer/demobiliseer/aanval: aantal divisies" },
           aan: { type: "boolean", description: "embargo: true = instellen, false = opheffen" },
           clausules: {
             type: "array",
@@ -95,6 +98,14 @@ export function naarOrder(v: Vlak): Order | string {
     case "kies": return { type: "kies", situatie: v.id, optie: v.verdrag };
     case "inlichtingen": return { type: "inlichtingen", doel: v.land, bedrag: n };
     case "vloot_bouw": return { type: "vloot_bouw", punten: Math.round(n) };
+    case "benoem": return { type: "benoem", post: v.id as never, kandidaat: Math.round(n) };
+    case "ontsla": return { type: "ontsla", post: v.id as never };
+    case "rente": return { type: "rente", niveau: n };
+    case "rente_regel": return { type: "rente_regel" };
+    case "project": return { type: "project", project: v.id };
+    case "project_versnel": return { type: "project_versnel", project: v.id };
+    case "project_stop": return { type: "project_stop", project: v.id };
+    case "coalitie": return { type: "coalitie", factie: v.soort as never, aan: v.aan };
     case "vloot_verdeel": return { type: "vloot_verdeel", zone: v.id, gewicht: n };
     case "voorstel": {
       const clausules: Clausule[] = [];
@@ -123,6 +134,11 @@ export function context(state: WorldState, id: CountryId): string {
     lijn(`Huidige tarieven (%): ${TAXES.map((t) => `${t} ${(c.belasting[t] * 100).toFixed(1)}`).join(", ")}.`),
     lijn(`Huidige uitgaven (% bbp): ${SPENDING.map((p) => `${p} ${(c.uitgave[p] * 100).toFixed(1)}`).join(", ")}.`),
     lijn(`Wetten: ${Object.entries(c.wetten).map(([k, v]) => `${k}=${v} (opties ${(LAWS as Record<string, readonly string[]>)[k]!.join("/")})`).join("; ")}.`),
+    lijn(`Ministers: ${Object.entries(c.kabinet).map(([p, m]) => `${p}=${m ? `${m.naam} (${m.factie}, competentie ${m.competentie})` : "vacant"}`).join("; ")}.`),
+    lijn(`Kandidaten per post (nummer 0-2): ${POSTEN.map((p) => `${p}: ${kandidaten(state, id, p).map((k, i) => `${i}=${k.naam} (${k.factie}, ${k.competentie})`).join(", ")}`).join("; ")}.`),
+    lijn(`Partijen: ${c.parlement.map((p) => `${p.naam} (factie ${p.factie}, ${p.zetels} zetels${p.inRegering ? ", coalitie" : ""})`).join("; ") || "geen parlement"}.`),
+    lijn(`Nationale projecten: ${Object.entries(PROJECTEN).map(([k, d]) => `${k} (${d.naam})`).join(", ")}; lopend: ${state.nationaleProjecten.filter((p) => p.land === id).map((p) => p.project).join(", ") || "geen"}.`),
+    lijn(`Centrale bank: ${c.munt === "euro" ? "ECB (euro)" : c.wetten.centralebank}, beleidsrente ${c.metrics.beleidsrente.toFixed(1)}%.`),
     lijn(`Besluiten: ${BESLUITEN.map((b) => `${b.id} (${b.naam})`).join(", ")}.`),
     lijn(`Open situaties: ${state.situaties.filter((x) => x.land === id).map((x) => `${x.id} "${x.titel}" opties ${x.opties.map((o) => o.id).join("/")}`).join("; ") || "geen"}.`),
     lijn(`Bbp ${bbpTotaal(c).toFixed(0)} mld per jaar.`),

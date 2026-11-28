@@ -10,16 +10,17 @@
 
 ## Status
 
-**De basis van alle systemen staat** (`engine/`, `scenario/`, `tests/`, `tools/`, `web/`). 51 tests slagen; `npm run balans` geeft geen NaN of oneindige waarden. Speelbaar in de browser (`npm run web`) en in de terminal (`npm run speel`).
+**De basis van alle systemen staat** (`engine/`, `scenario/`, `tests/`, `tools/`, `web/`). 63 tests slagen; `npm run balans` geeft geen NaN of oneindige waarden. Speelbaar in de browser (`npm run web`) en in de terminal (`npm run speel`).
 
 | Systeem | Wat er is | Nog niet |
 |---|---|---|
 | Kern | Grootboek als enige schrijfweg, wachtrij, modifiers, deterministisch, savegames | |
-| Economie | Begroting, schuld, rating, rente, inflatie, bbp in 4 sectoren | Handel als eigen geldstroom |
+| Economie | Begroting, schuld, rating, rente, inflatie, bbp in 4 sectoren; werkloosheid (volgt de groei, uitkeringen lopen automatisch mee); vergrijzing (pensioen en zorg worden elk jaar duurder, pensioenhervorming als besluit); centrale bank volgt een vaste regel, of de regering stuurt haar politiek (kost kredietscore); wisselkoers die alleen door beleid beweegt; 7 nationale projecten (hogesnelheidsnet, kerncentrales, energietransitie, chipfabriek, woningbouw, digitale overheid, onderwijshervorming) met versnellen en stoppen | Handel als eigen geldstroom, belastingen per sector |
+| Bestuur | Kabinet van 5 ministers (competentie werkt door in inning, groei, stabiliteit, productie en diplomatie; loyaliteit volgt hun factie; lekken en opstappen); parlement met 6 partijen, coalitie en meerderheidsstemming over belastingen, uitgaven en wetten; steun kopen met politiek kapitaal; verkiezingen op zetels; coalitiecrisis | Wetgeving in stappen, regionale autonomie |
 | Binnenland | 7 facties, stabiliteit, legitimiteit, politiek kapitaal, 4 wetten, onrust, verkiezingen (peiling = uitslag, minderheidskabinet bij verlies); coup en revolutie (voor de speler game over, voor computerlanden een nieuw regime), met waarschuwing vooraf | Bewust van regeringsvorm wisselen |
 | Situaties en besluiten | 10 kaarten (staking, schuldcrisis, hyperinflatie, legeronrust, vluchtelingen, energiecrisis, schandaal, vredesvoorstel, pactaanbod, hulpvraag), 6 besluiten die pas verschijnen als de situatie erom vraagt | Meer kaarten |
 | Wereld | 38 regio's met buren en 13 zee-overtochten (landing met straf), terrein, infra, forten, fabrieken en grondstoffen; 14 landen; NAVO, EU-handel, sancties tegen Rusland en Iran; de oorlog Rusland-Oekraïne loopt | Exacte regiogrenzen (nu Voronoi-vlakken binnen de landsgrens) |
-| Browser | Kaart (Natural Earth, regiovlakken, bezet gebied gearceerd, zoom en slepen), tijdsprong van 3 maanden, game-over-scherm, werkt op telefoonformaat, topbalk met oorzaken bij hover, panelen per onderwerp, vooruitblik met adviesraad, aanvallen vanaf de kaart, saves (bestand en automatisch) | |
+| Browser | Tabbladen Bestuur, Economie en Grafieken (8 maatstaven door de tijd); kaart (Natural Earth, regiovlakken, bezet gebied gearceerd, zoom en slepen), tijdsprong van 3 maanden, game-over-scherm, werkt op telefoonformaat, topbalk met oorzaken bij hover, panelen per onderwerp, vooruitblik met adviesraad, aanvallen vanaf de kaart, saves (bestand en automatisch) | |
 | Industrie | Staal, olie, chips; wereldmarkt waar embargo's en oorlog de aanvoer afknijpen; bouwprojecten (civiel, militair, infra) | Productielijnen per model |
 | Leger en oorlog | Mankracht uit dienstplicht, soldij uit het defensiebudget, productie, organisatie, ervaring; gevechten als krachtverhouding met frontbreedte, terrein, forten en aanvoer; bezetting, verzet, capitulatie | Luchtmacht, divisietemplates |
 | Vloot | Vlootsterkte per land, verdeeld over 7 zeegebieden; zeeoverwicht bepaalt of en hoe zwaar een landing is; blokkade halveert de import; zeeslagen als krachtverhouding; nieuwe schepen in 24 maanden | Losse vlootorders per zee-overtocht |

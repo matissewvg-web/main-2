@@ -13,6 +13,11 @@ import { validate, type Order } from "../engine/orders/orders.js";
 import { FACTION_LABEL, factieDoel } from "../engine/politics/factions.js";
 import { gevaren, ONRUST_DREMPEL } from "../engine/politics/stability.js";
 import { kustgebieden, overwicht, vlootIn, ZEEGEBIEDEN } from "../engine/military/navy.js";
+import { POSTEN } from "../engine/core/types.js";
+import { kandidaten, POST_EFFECT, POST_LABEL } from "../engine/politics/kabinet.js";
+import { coalitieZetels, MEERDERHEID, zetelverdeling } from "../engine/politics/parlement.js";
+import { taylor } from "../engine/economy/monetair.js";
+import { MAX_NATIONALE_PROJECTEN, projectKost, PROJECTEN } from "../engine/economy/projecten.js";
 import { resolveTurn } from "../engine/turn.js";
 import { parseCommando } from "../engine/orders/commando.js";
 import Anthropic from "@anthropic-ai/sdk";
@@ -181,6 +186,11 @@ function toonQuote(o: Order) {
     return false;
   }
   console.log(`  Kost: ${nl(q.check.kostPK)} politiek kapitaal (je hebt ${nl(land().metrics.politiekKapitaal)}) · effect ${q.check.vertraging === 0 ? "deze maand" : `na ${q.check.vertraging} maanden`}`);
+  if (q.check.stemming) {
+    const st = q.check.stemming;
+    console.log(`  Parlement: ${st.voor} van 150 zetels voor${st.tekort > 0 ? rood(` · ${st.tekort} zetels tekort: steun kopen kost ${nl(st.extraPK)} extra PK (zit in de kost)`) : groen(" · meerderheid")}`);
+    console.log(grijs(`  ${st.partijen.map((p) => `${p.naam}${p.inRegering ? "*" : ""} ${p.zetels} ${p.voor ? "voor" : "tegen"}`).join(" · ")}`));
+  }
   if (o.type === "aanval") toonGevecht(o.van, o.naar, o.divisies);
   if (o.type === "voorstel") toonDeal(o.aan, o.clausules);
   const p = q.projectie!;
@@ -425,6 +435,73 @@ function toonRelaties() {
   console.log(grijs(`  Reputatie ${nl(land().metrics.reputatie, 0)}/100. Voorstel doen: voorstel <LAND> <clausules> (bv. voorstel TR nonagressie geld:5)`));
 }
 
+function toonKabinet() {
+  const c = land();
+  console.log(vet("\nKabinet") + grijs("  (competentie 1-5: 3 is gemiddeld; loyaliteit volgt de tevredenheid van hun factie)"));
+  for (const p of POSTEN) {
+    const m = c.kabinet[p];
+    console.log(`  ${POST_LABEL[p].padEnd(20)} ${m ? `${m.naam.padEnd(22)} ${m.factie.padEnd(14)} competentie ${m.competentie} · loyaliteit ${nl(m.loyaliteit, 0)}${m.loyaliteit < 30 ? rood(" ⚠ lekt") : ""}` : rood("vacant")}  ${grijs(POST_EFFECT[p])}`);
+    console.log(grijs(`      kandidaten: ${kandidaten(state, speler, p).map((k, i) => `${i + 1}. ${k.naam} (${k.factie}, ${k.competentie})`).join(" · ")}`));
+  }
+  console.log(grijs("  benoem <post> <1-3> (2 PK, +3 als je iemand vervangt) · ontsla <post> (3 PK)"));
+}
+
+function toonParlement() {
+  const c = land();
+  if (!c.parlement.length) return console.log(`${c.naam} heeft geen parlement dat er echt toe doet (${c.regering}).`);
+  console.log(vet(`\nParlement: coalitie ${coalitieZetels(c)} van 150 zetels (meerderheid ${MEERDERHEID})`));
+  for (const p of [...c.parlement].sort((a, b) => b.zetels - a.zetels)) {
+    console.log(`  ${(p.inRegering ? "●" : "○")} ${p.naam.padEnd(20)} ${String(p.zetels).padStart(3)} ${"█".repeat(Math.round(p.zetels / 3))}  ${grijs(`${p.factie}, tevredenheid ${nl(c.facties[p.factie].tevredenheid, 0)}`)}`);
+  }
+  const z = zetelverdeling(c);
+  console.log(grijs(`  Als er nu verkiezingen waren (zonder coalitie-effect): ${c.parlement.map((p) => `${p.naam} ${z[p.factie]}`).join(", ")}`));
+  console.log(grijs("  coalitie <factie> [uit] · Belastingen, uitgaven en wetten hebben een meerderheid nodig."));
+}
+
+function toonEconomie() {
+  const c = land();
+  const t = taylor(state, c);
+  console.log(vet("\nEconomie"));
+  console.log(`  groei ${nl(c.metrics.groei)}% per jaar · werkloosheid ${nl(c.metrics.werkloosheid)}% (start ${nl(c.basis.werkloosheid)}%)`);
+  console.log(`  centrale bank: ${c.munt === "euro" ? "ECB" : c.wetten.centralebank} · beleidsrente ${nl(c.metrics.beleidsrente)}% (regel: ${nl(t)}%)${c.renteGestuurd ? rood(" · politiek gestuurd") : ""}`);
+  if (c.munt !== "euro") console.log(`  wisselkoers ${nl(c.metrics.wisselkoers, 1)} (100 = start; lager = zwakkere munt)`);
+  console.log(`  vergrijzing: ${nl(c.metrics.vergrijzing, 2)}% bbp extra (loopt op met ${nl(c.vast.vergrijzingTempo, 1)}% per tien jaar)`);
+  const b = berekenBegroting(c);
+  if (b.uitgaven.uitkeringen) console.log(`  werkloosheidsuitkeringen t.o.v. start: ${mld(b.uitgaven.uitkeringen)} per maand`);
+  console.log(grijs(`  rente <procent> (alleen met wet centralebank politiek) · rente regel · project <naam> · besluit pensioenhervorming`));
+}
+
+function toonProjecten() {
+  console.log(vet("\nNationale projecten"));
+  const lopend = state.nationaleProjecten.filter((p) => p.land === speler);
+  for (const p of lopend) console.log(`  ${PROJECTEN[p.project]!.naam}: klaar over ${p.klaar - state.beurt} maanden, ${mld(p.kostPerMaand)} per maand${p.versneld ? " (versneld)" : ""}`);
+  if (!lopend.length) console.log(grijs("  Geen lopende projecten."));
+  for (const [k, d] of Object.entries(PROJECTEN)) {
+    const kost = projectKost(state, speler, k);
+    console.log(`  ${k.padEnd(20)} ${d.naam.padEnd(26)} ${mld(kost.totaal)} over ${d.maanden} mnd  ${grijs(d.uitleg)}`);
+  }
+  console.log(grijs(`  project <naam> · project versnel <naam> · project stop <naam> (max ${MAX_NATIONALE_PROJECTEN} tegelijk)`));
+}
+
+function toonGrafiek() {
+  const g = state.geschiedenis;
+  if (g.length < 2) return console.log("Speel eerst een paar maanden.");
+  const blokken = "▁▂▃▄▅▆▇█";
+  // Minimale schaal: kleine schommelingen blijven klein (geen volle balk voor 0,01 verschil).
+  const lijn = (vals: number[], minSpan: number) => {
+    const mid = (Math.min(...vals) + Math.max(...vals)) / 2;
+    const span = Math.max(Math.max(...vals) - Math.min(...vals), minSpan);
+    const lo = mid - span / 2;
+    return vals.map((v) => blokken[Math.max(0, Math.min(7, Math.round(((v - lo) / span) * 7)))]).join("");
+  };
+  const laatst = g.slice(-48);
+  console.log(vet(`\nDe laatste ${laatst.length} maanden`));
+  for (const [k, label, fmt, minSpan] of [["bbp", "Bbp", (x: number) => mld(x), laatst[0]!.bbp * 0.05], ["groei", "Groei", (x: number) => `${nl(x)}%`, 2], ["schuldPct", "Schuld", (x: number) => `${nl(x, 0)}%`, 10], ["tekort", "Tekort", (x: number) => `${nl(x)}%`, 2], ["inflatie", "Inflatie", (x: number) => `${nl(x)}%`, 2], ["werkloosheid", "Werkloosheid", (x: number) => `${nl(x)}%`, 2], ["stabiliteit", "Stabiliteit", (x: number) => nl(x, 0), 10], ["peiling", "Peiling", (x: number) => nl(x, 0), 10]] as const) {
+    const vals = laatst.map((m) => m[k]);
+    console.log(`  ${label.padEnd(13)} ${lijn(vals, minSpan)}  ${fmt(vals[0]!)} → ${fmt(vals[vals.length - 1]!)}`);
+  }
+}
+
 function toonInbox() {
   const mijn = state.berichten.filter((b) => b.aan === speler).slice(-15);
   if (!mijn.length) return console.log("Geen berichten. Met 'ai aan' gaan de leiders van de grootmachten zelf handelen en schrijven.");
@@ -515,6 +592,8 @@ Land en wereld
   oorlog <LAND> · aanval <VAN> <NAAR> <divisies> · stopaanval <NAAR>
   embargo <LAND> [uit] · voorstel <LAND> <clausules> · verbreek <LAND> <verdrag>
   besluit <id> · kies <nr> <optie> · inlichtingen <LAND> <mld>
+  kabinet · parlement · economie · projecten · grafiek
+  benoem <post> <1-3> · ontsla <post> · coalitie <factie> [uit] · rente <procent>|regel · project [versnel|stop] <naam>
   spring <3|6> (maanden vooruit met je huidige beleid; stopt bij iets belangrijks)
   vloot bouw <punten> · vloot <zeegebied> <gewicht 0-10>
   ai aan|uit · praat <LAND> <tekst> · inbox · opslaan [naam] · laad [naam]
@@ -560,6 +639,11 @@ async function main() {
         case "v": case "volgende": await volgende(); break;
         case "spring": await spring(Number(args[0])); break;
         case "inbox": toonInbox(); break;
+        case "kabinet": toonKabinet(); break;
+        case "parlement": toonParlement(); break;
+        case "economie": toonEconomie(); break;
+        case "projecten": toonProjecten(); break;
+        case "grafiek": case "grafieken": toonGrafiek(); break;
         case "praat": await gesprek((args[0] ?? "").toUpperCase(), lijn.split(/\s+/).slice(2).join(" ")); break;
         case "ai":
           aiAan = args[0] !== "uit";
@@ -578,7 +662,8 @@ async function main() {
         case "besluiten": toonBesluiten(); break;
         case "belasting": case "uitgave": case "lenen": case "bijdrukken": case "wet":
         case "bouw": case "rekruteer": case "demobiliseer": case "oorlog": case "aanval": case "stopaanval":
-        case "embargo": case "verbreek": case "besluit": case "inlichtingen": case "kies": case "voorstel": {
+        case "embargo": case "verbreek": case "besluit": case "inlichtingen": case "kies": case "voorstel":
+        case "vloot": case "benoem": case "ontsla": case "rente": case "project": case "coalitie": {
           const o = parseOrder(cmd, args);
           if (typeof o === "string") { console.log(o); break; }
           if (toonQuote(o)) {

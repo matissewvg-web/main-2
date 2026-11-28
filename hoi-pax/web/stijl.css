@@ -98,3 +98,17 @@ td.n, th.n { text-align: right; white-space: nowrap; }
   main { grid-template-columns: 1fr; grid-template-rows: 45vh auto; }
   #paneel { border-left: none; border-top: 1px solid var(--rand); }
 }
+
+.grafiek { margin: 0 0 12px; }
+.grafiek figcaption { font-size: 12px; color: var(--zwak); margin-bottom: 2px; }
+.g-lijn { fill: none; stroke: var(--accent); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.g-punt, .g-kruispunt { fill: var(--accent); stroke: var(--paneel); stroke-width: 2; }
+.g-basis { stroke: var(--rand); stroke-width: 1; }
+.g-drempel { stroke: var(--zwak); stroke-width: 1; stroke-dasharray: 3 3; }
+.g-kruis { stroke: var(--zwak); stroke-width: 1; }
+.g-as { fill: var(--zwak); font-size: 10px; font-variant-numeric: tabular-nums; }
+.g-waarde { fill: var(--tekst); font-size: 11px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.zetelbalk { position: relative; display: flex; gap: 2px; height: 14px; margin: 6px 0 10px; border-radius: 4px; overflow: hidden; }
+.zetelbalk i { display: block; height: 100%; }
+.meerderheidlijn { position: absolute; left: 50.6%; top: -2px; bottom: -2px; width: 2px; background: var(--tekst); }
+details summary { cursor: pointer; margin-top: 4px; }

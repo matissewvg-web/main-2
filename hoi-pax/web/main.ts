@@ -19,6 +19,7 @@ import { resolveTurn } from "../engine/turn.js";
 import { scenario2026 } from "../scenario/2026.js";
 import { KLEUR, tekenKaart } from "./kaart.js";
 import * as W from "./weergave.js";
+import { grafiekSvg, koppelGrafieken, REEKSEN } from "./grafiek.js";
 
 const $ = <T extends HTMLElement = HTMLElement>(sel: string) => document.querySelector(sel) as T;
 const MAANDEN = ["januari", "februari", "maart", "april", "mei", "juni", "juli", "augustus", "september", "oktober", "november", "december"];
@@ -115,7 +116,7 @@ const TIP_KEYS: Record<string, [(k: StatKey) => boolean, string]> = {
 };
 
 // ── paneel ─────────────────────────────────────────────────────────────────
-const TABS: [string, string][] = [["land", "Land"], ["begroting", "Begroting"], ["facties", "Facties"], ["leger", "Leger"], ["diplomatie", "Diplomatie"], ["besluiten", "Besluiten"], ["krant", "Krant"], ["selectie", "Selectie"]];
+const TABS: [string, string][] = [["land", "Land"], ["bestuur", "Bestuur"], ["economie", "Economie"], ["begroting", "Begroting"], ["grafieken", "Grafieken"], ["facties", "Facties"], ["leger", "Leger"], ["diplomatie", "Diplomatie"], ["besluiten", "Besluiten"], ["krant", "Krant"], ["selectie", "Selectie"]];
 
 function paneel() {
   const sits = state.situaties.filter((x) => x.land === speler).length;
@@ -130,9 +131,13 @@ function paneel() {
     diplomatie: () => W.htmlDiplomatie(state, speler, chat),
     besluiten: () => W.htmlBesluiten(state, speler),
     krant: () => W.htmlKrant(krant),
+    bestuur: () => W.htmlBestuur(state, speler),
+    economie: () => W.htmlEconomie(state, speler),
+    grafieken: () => (state.geschiedenis.length >= 2 ? REEKSEN.map((r) => grafiekSvg(state.geschiedenis.slice(-120), r)).join("") : `<p class="zwak">Speel eerst een paar maanden; dan verschijnen hier je cijfers door de tijd.</p>`),
     selectie: () => (gekozenRegio ? W.htmlRegio(state, speler, gekozenRegio) + aanvalKnoppen(gekozenRegio) : gekozenLand ? (gekozenLand === speler ? W.htmlLand(state, speler) : W.htmlDossier(state, speler, gekozenLand)) : ""),
   };
   $("#paneelinhoud").innerHTML = (inhoud[tab] ?? inhoud.land!)();
+  if (tab === "grafieken" && state.geschiedenis.length >= 2) koppelGrafieken($("#paneelinhoud"), state.geschiedenis.slice(-120), tip);
 }
 
 /** Vanuit een eigen regio aan het front: één knop per vijandelijke buur. */

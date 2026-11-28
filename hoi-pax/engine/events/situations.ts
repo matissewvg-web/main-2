@@ -130,7 +130,7 @@ export const KAARTEN: Kaart[] = [
     id: "vluchtelingen",
     wachttijd: 18,
     wanneer: (s, c) => {
-      const buur = Object.keys(s.landen).find((x) => x !== c.id && !vijanden(s, c.id, x) && oorlogOpEigenGrond(s, x) &&
+      const buur = Object.keys(s.landen).find((x) => x !== c.id && !vijanden(s, c.id, x) && oorlogOpEigenGrond(s, x) && s.oorlogen.some((w) => w.verdedigers.includes(x)) &&
         Object.values(s.regios).some((r) => r.land === c.id && r.buren.some((b) => s.regios[b]?.land === x)));
       return buur ? { titel: `Vluchtelingen uit ${s.landen[buur]!.naam}`, tekst: `De oorlog in ${s.landen[buur]!.naam} drijft mensen over de grens.`, data: { van: buur } } : null;
     },

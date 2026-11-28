@@ -81,7 +81,7 @@ export function kandidaten(state: WorldState, id: CountryId, post: Post): Minist
     uit.push({
       naam: naam(id, `${post}:${jaar}:${i}`),
       factie,
-      competentie: 1 + ((h >> 4) % 5),
+      competentie: 1 + ((h >>> 4) % 5),
       loyaliteit: Math.round(Math.max(10, Math.min(90, 40 + (c.facties[factie].tevredenheid - 50)))),
     });
   }

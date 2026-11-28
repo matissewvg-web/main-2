@@ -6,7 +6,7 @@ import type { Clausule } from "../diplomacy/diplomacy.js";
 import { BOUW } from "../industry/industry.js";
 import type { Order } from "./orders.js";
 
-export const COMMANDO_ORDERS = ["belasting", "uitgave", "lenen", "bijdrukken", "wet", "bouw", "rekruteer", "demobiliseer", "oorlog", "aanval", "stopaanval", "embargo", "verbreek", "besluit", "inlichtingen", "kies", "voorstel", "vloot"];
+export const COMMANDO_ORDERS = ["belasting", "uitgave", "lenen", "bijdrukken", "wet", "bouw", "rekruteer", "demobiliseer", "oorlog", "aanval", "stopaanval", "embargo", "verbreek", "besluit", "inlichtingen", "kies", "voorstel", "vloot", "benoem", "ontsla", "rente", "project", "coalitie"];
 
 export function parseCommando(state: WorldState, speler: CountryId, cmd: string, args: string[]): Order | string {
   const getal = (s: string | undefined) => Number((s ?? "").replace("%", "").replace(",", "."));
@@ -53,6 +53,15 @@ export function parseCommando(state: WorldState, speler: CountryId, cmd: string,
       if (!sit) return "Welke situatie? Zie 'situaties'.";
       return { type: "kies", situatie: sit.id, optie: args[1] ?? "" };
     }
+    case "benoem": return { type: "benoem", post: (args[0] ?? "") as never, kandidaat: Math.round(getal(args[1])) - 1 };
+    case "ontsla": return { type: "ontsla", post: (args[0] ?? "") as never };
+    case "rente": return args[0] === "regel" ? { type: "rente_regel" } : { type: "rente", niveau: getal(args[0]) };
+    case "project": {
+      if (args[0] === "versnel") return { type: "project_versnel", project: args[1] ?? "" };
+      if (args[0] === "stop") return { type: "project_stop", project: args[1] ?? "" };
+      return { type: "project", project: args[0] ?? "" };
+    }
+    case "coalitie": return { type: "coalitie", factie: (args[0] ?? "") as never, aan: args[1] !== "uit" };
     case "vloot": {
       if (args[0] === "bouw") return { type: "vloot_bouw", punten: Math.round(getal(args[1])) };
       return { type: "vloot_verdeel", zone: args[0] ?? "", gewicht: getal(args[1]) };
