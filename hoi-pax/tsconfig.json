@@ -9,7 +9,9 @@
     "exactOptionalPropertyTypes": false,
     "skipLibCheck": true,
     "types": ["node"],
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "resolveJsonModule": true,
     "noEmit": true
   },
-  "include": ["engine", "scenario", "tools", "tests"]
+  "include": ["engine", "scenario", "tools", "tests", "web", "vite.config.ts"]
 }

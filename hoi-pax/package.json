@@ -6,15 +6,24 @@
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "speel": "tsx tools/speel.ts",
-    "balans": "tsx tools/balanssim.ts"
+    "balans": "tsx tools/balanssim.ts",
+    "web": "vite",
+    "web:build": "vite build"
   },
   "devDependencies": {
+    "@types/d3-geo": "^3.1.0",
+    "@types/geojson": "^7946.0.16",
     "@types/node": "^22.20.7",
+    "@types/topojson-client": "^3.1.5",
     "tsx": "^4.20.6",
     "typescript": "^5.9.3",
-    "vitest": "^3.2.4"
+    "vite": "7.3.8",
+    "vitest": "4.1.12"
   },
   "dependencies": {
-    "@anthropic-ai/sdk": "^1.14.0"
+    "@anthropic-ai/sdk": "^1.14.0",
+    "d3-geo": "^3.1.1",
+    "topojson-client": "^3.1.0",
+    "world-atlas": "^2.0.2"
   }
 }

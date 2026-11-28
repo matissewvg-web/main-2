@@ -13,6 +13,7 @@ import { validate, type Order } from "../engine/orders/orders.js";
 import { FACTION_LABEL, factieDoel } from "../engine/politics/factions.js";
 import { ONRUST_DREMPEL } from "../engine/politics/stability.js";
 import { resolveTurn } from "../engine/turn.js";
+import { parseCommando } from "../engine/orders/commando.js";
 import Anthropic from "@anthropic-ai/sdk";
 import { vertaal } from "../engine/ai/vertaler.js";
 import { praat, type Gesprekbeurt } from "../engine/ai/leider.js";
@@ -223,65 +224,7 @@ function toonQuote(o: Order) {
 }
 
 function parseOrder(cmd: string, args: string[]): Order | string {
-  const getal = (s: string | undefined) => Number((s ?? "").replace("%", "").replace(",", "."));
-  switch (cmd) {
-    case "belasting": {
-      const soort = args[0] as TaxKind;
-      if (!TAXES.includes(soort)) return `Welke belasting? ${TAXES.join(", ")}`;
-      const v = getal(args[1]);
-      return Number.isFinite(v) ? { type: "belasting", soort, tarief: v / 100 } : "Tarief in procent, bv. belasting btw 23";
-    }
-    case "uitgave": {
-      const post = args[0] as SpendKind;
-      if (!SPENDING.includes(post)) return `Welke post? ${SPENDING.join(", ")}`;
-      const v = getal(args[1]);
-      return Number.isFinite(v) ? { type: "uitgave", post, pctBbp: v / 100 } : "Uitgave in procent van het bbp, bv. uitgave defensie 3,5";
-    }
-    case "lenen":
-      return { type: "obligaties", bedrag: getal(args[0]) };
-    case "bijdrukken":
-      return { type: "bijdrukken", bedrag: getal(args[0]) };
-    case "wet": {
-      const wet = args[0] as LawKind;
-      if (!(wet in LAWS)) return `Welke wet? ${Object.keys(LAWS).join(", ")}`;
-      return { type: "wet", wet, niveau: args[1] ?? "" };
-    }
-    case "bouw": {
-      const regio = (args[0] ?? "").toUpperCase();
-      const soort = args[1] as "civiel" | "militair" | "infra";
-      if (!(soort in BOUW)) return "bv. bouw NL-OOST civiel (civiel, militair of infra)";
-      return { type: "bouw", regio, soort };
-    }
-    case "rekruteer": return { type: "rekruteer", aantal: Math.round(getal(args[0])) };
-    case "demobiliseer": return { type: "demobiliseer", aantal: Math.round(getal(args[0])) };
-    case "oorlog": return { type: "oorlog", doel: (args[0] ?? "").toUpperCase() };
-    case "aanval": return { type: "aanval", van: (args[0] ?? "").toUpperCase(), naar: (args[1] ?? "").toUpperCase(), divisies: Math.round(getal(args[2])) };
-    case "stopaanval": return { type: "stop_aanval", naar: (args[0] ?? "").toUpperCase() };
-    case "embargo": return { type: "embargo", doel: (args[0] ?? "").toUpperCase(), aan: args[1] !== "uit" };
-    case "verbreek": return { type: "verbreek", met: (args[0] ?? "").toUpperCase(), verdrag: (args[1] ?? "") as never };
-    case "besluit": return { type: "besluit", id: args[0] ?? "" };
-    case "inlichtingen": return { type: "inlichtingen", doel: (args[0] ?? "").toUpperCase(), bedrag: getal(args[1]) };
-    case "kies": {
-      const eigen = state.situaties.filter((x) => x.land === speler);
-      const sit = eigen[Number(args[0]) - 1];
-      if (!sit) return "Welke situatie? Zie 'situaties'.";
-      return { type: "kies", situatie: sit.id, optie: args[1] ?? "" };
-    }
-    case "voorstel": {
-      // voorstel DE handelsverdrag geld:5 vrede:PL-WEST,PL-OOST:herstel=10
-      const aan = (args[0] ?? "").toUpperCase();
-      const clausules: Clausule[] = [];
-      for (const a of args.slice(1)) {
-        const [k, v, extra] = a.split(":");
-        if (k === "geld") clausules.push({ soort: "geld", bedrag: getal(v) });
-        else if (k === "vrede") clausules.push({ soort: "vrede", regios: v ? v.toUpperCase().split(",").filter(Boolean) : [], herstel: extra?.startsWith("herstel=") ? getal(extra.slice(8)) : 0 });
-        else if (["handelsverdrag", "nonagressie", "alliantie", "garantie_van_mij", "garantie_voor_mij", "embargo_opheffen"].includes(k ?? "")) clausules.push({ soort: k } as Clausule);
-        else return `Onbekende clausule ${k}. Kies uit: handelsverdrag, nonagressie, alliantie, garantie_van_mij, garantie_voor_mij, geld:<mld>, embargo_opheffen, vrede[:REGIO,...][:herstel=<mld>]`;
-      }
-      return { type: "voorstel", aan, clausules };
-    }
-  }
-  return "?";
+  return parseCommando(state, speler, cmd, args);
 }
 
 let aiAan = false;

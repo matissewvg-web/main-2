@@ -1,0 +1,210 @@
+// HTML voor panelen en de vooruitblik. Alle tekst wordt ge-escaped: berichten van AI-leiders
+// en namen komen nooit als HTML in de pagina.
+
+import { bbpTotaal } from "../engine/core/ledger.js";
+import { FACTIONS, LAWS, SPENDING, TAXES, type CountryId, type LedgerEntry, type StatKey, type WorldState } from "../engine/core/types.js";
+import { dealwaarde, type Clausule } from "../engine/diplomacy/diplomacy.js";
+import { berekenBegroting, SPEND_LABEL, TAX_LABEL } from "../engine/economy/budget.js";
+import { nieuweRente, rating, ruweKredietscore } from "../engine/economy/credit.js";
+import { BESLUITEN, besluitStatus } from "../engine/events/situations.js";
+import { adviesraad } from "../engine/feedback/adviseurs.js";
+import { HORIZON, oorzaakVerschil, waarom, type Quote, type Snapshot } from "../engine/feedback/quote.js";
+import { BOUW } from "../engine/industry/industry.js";
+import { dossier } from "../engine/intel/intel.js";
+import { fabrieken, legerbudget, mankrachtMax, vulling } from "../engine/military/army.js";
+import { berekenGevecht } from "../engine/military/war.js";
+import type { Krant } from "../engine/news/news.js";
+import type { Order } from "../engine/orders/orders.js";
+import { FACTION_LABEL, factieDoel } from "../engine/politics/factions.js";
+import { peiling, WINGRENS } from "../engine/politics/elections.js";
+import { ONRUST_DREMPEL } from "../engine/politics/stability.js";
+
+export const esc = (s: unknown) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
+export const nl = (x: number, d = 1) => x.toLocaleString("nl-NL", { minimumFractionDigits: d, maximumFractionDigits: d });
+export const mld = (x: number) => `${nl(x, Math.abs(x) >= 100 ? 0 : 1)} mld`;
+export const teken = (x: number, d = 1) => (x > 0 ? "+" : "") + nl(x, d);
+const pct = (x: number) => `${nl(x * 100)}%`;
+const kl = (x: number, s: string, goedIsHoog = true) => (Math.abs(x) < 1e-9 ? esc(s) : `<span class="${(x > 0) === goedIsHoog ? "goed" : "slecht"}">${esc(s)}</span>`);
+
+/** Tooltip-tekst: waarom een getal vorige maand veranderde. */
+export function waaromTekst(ledger: LedgerEntry[], id: CountryId, match: (k: StatKey) => boolean, eenheid: string): string {
+  const o = waarom(ledger, id, match).filter((x) => Math.abs(x.verschil) >= 0.005);
+  if (!o.length) return "Nog geen beurt gespeeld, of geen verandering.";
+  const tot = o.reduce((s, x) => s + x.verschil, 0);
+  return [`Vorige maand ${teken(tot, 2)} ${eenheid}:`, ...o.slice(0, 10).map((x) => `${teken(x.verschil, 2).padStart(8)}  ${x.oorzaak}`)].join("\n");
+}
+
+export function htmlLand(state: WorldState, id: CountryId): string {
+  const c = state.landen[id]!;
+  const y = bbpTotaal(c);
+  const b = berekenBegroting(c);
+  const p = c.verkiezing !== null ? peiling(c) : null;
+  return `<h2>${esc(c.naam)}</h2>
+  <p class="zwak">${esc(c.regering)} · ${c.munt === "euro" ? "euro" : "eigen munt"} · reputatie ${nl(c.metrics.reputatie, 0)}</p>
+  <table>
+    <tr><td>Bbp</td><td class="n">${mld(y)}</td></tr>
+    <tr><td>Schuld</td><td class="n">${nl((c.metrics.schuld / y) * 100, 0)}% bbp</td></tr>
+    <tr><td>Tekort</td><td class="n">${nl(b.tekortPct)}% bbp</td></tr>
+    <tr><td>Rating / nieuwe rente</td><td class="n">${rating(c)} / ${nl(nieuweRente(c))}%</td></tr>
+    <tr><td>Stabiliteit · legitimiteit · oorlogssteun</td><td class="n">${nl(c.metrics.stabiliteit, 0)} · ${nl(c.metrics.legitimiteit, 0)} · ${nl(c.metrics.oorlogssteun, 0)}</td></tr>
+  </table>
+  ${p ? `<h3>Verkiezingen</h3><p>Peiling <b>${nl(p.stand)}</b> (winnen vanaf ${WINGRENS}) · over ${(c.verkiezing ?? 0) - state.beurt} maanden</p><table>${p.delen.map((d) => `<tr><td>${esc(d.naam)}</td><td class="n">${teken(d.waarde)}</td></tr>`).join("")}</table>` : ""}
+  <h3>Beleid</h3>
+  <table>${TAXES.map((t) => `<tr><td>${TAX_LABEL[t]}</td><td class="n">${pct(c.belasting[t])}</td><td class="n zwak">start ${pct(c.basis.belasting[t])}</td></tr>`).join("")}
+  ${(Object.keys(LAWS) as (keyof typeof LAWS)[]).map((w) => `<tr><td>Wet: ${w}</td><td class="n">${esc(c.wetten[w].replace(/_/g, " "))}</td><td class="zwak" style="font-size:12px">${LAWS[w].join(" / ").replace(/_/g, " ")}</td></tr>`).join("")}</table>`;
+}
+
+export function htmlBegroting(state: WorldState, id: CountryId): string {
+  const c = state.landen[id]!;
+  const b = berekenBegroting(c);
+  const { score, factoren } = ruweKredietscore(c, b.tekortPct);
+  return `<h2>Begroting per maand</h2><table>
+  ${TAXES.map((t) => `<tr><td>+ ${TAX_LABEL[t]}</td><td class="n">${mld(b.inkomsten[t] ?? 0)}</td><td class="n zwak">${pct(c.belasting[t])}</td></tr>`).join("")}
+  ${b.inkomsten.steun ? `<tr><td>+ Buitenlandse steun</td><td class="n">${mld(b.inkomsten.steun)}</td><td></td></tr>` : ""}
+  ${SPENDING.map((s) => `<tr><td>− ${SPEND_LABEL[s]}</td><td class="n">${mld(b.uitgaven[s] ?? 0)}</td><td class="n zwak">${pct(c.uitgave[s])} bbp</td></tr>`).join("")}
+  <tr><td>− Rente op de schuld</td><td class="n">${mld(b.uitgaven.rente ?? 0)}</td><td class="n zwak">${nl(c.metrics.schuldrente)}%</td></tr>
+  <tr><th>Saldo</th><th class="n">${kl(b.saldo, mld(b.saldo))}</th><th class="n zwak">${nl(-b.tekortPct)}% bbp</th></tr></table>
+  <p class="zwak">Inning ${nl(b.inningsgraad * 100, 0)}% (hangt af van stabiliteit en inflatie).</p>
+  <h3>Krediet: ${rating(c)} (score ${nl(c.metrics.kredietscore, 0)}, beleggers nu ${nl(score, 0)})</h3>
+  <table>${factoren.map((f) => `<tr><td>${esc(f.naam)}</td><td class="n">${teken(f.waarde)}</td></tr>`).join("")}</table>`;
+}
+
+export function htmlFacties(state: WorldState, id: CountryId): string {
+  const c = state.landen[id]!;
+  return `<h2>Facties</h2><table><tr><th>Factie</th><th class="n">Invloed</th><th class="n">Tevreden</th><th>Waarom</th></tr>
+  ${FACTIONS.map((f) => {
+    const fx = c.facties[f];
+    const doel = factieDoel(c, f).sort((a, b) => Math.abs(b.waarde) - Math.abs(a.waarde)).slice(0, 2);
+    const gevaar = fx.tevredenheid < ONRUST_DREMPEL + 7 && fx.invloed >= 12;
+    return `<tr><td>${FACTION_LABEL[f]}</td><td class="n">${nl(fx.invloed, 0)}</td><td class="n ${gevaar ? "slecht" : ""}">${nl(fx.tevredenheid, 0)}${gevaar ? " ⚠" : ""}</td><td class="zwak">${doel.map((d) => `${esc(d.naam)} ${teken(d.waarde)}`).join(", ")}</td></tr>`;
+  }).join("")}</table>
+  <p class="zwak">Een factie met invloed 12+ die onder ${ONRUST_DREMPEL} zakt, komt in actie (staking, kapitaalvlucht, onrust). Dat stopt pas boven 35.</p>
+  ${state.modifiers.filter((m) => m.land === id).map((m) => `<div class="kaartje"><span class="titel">${esc(m.naam)}</span><br><span class="zwak">${esc(m.oorzaak)}</span></div>`).join("")}`;
+}
+
+export function htmlLeger(state: WorldState, id: CountryId): string {
+  const c = state.landen[id]!;
+  const a = c.leger;
+  const b = legerbudget(state, c);
+  const f = fabrieken(state, id);
+  const aanvallen = state.frontorders.filter((o) => o.land === id).map((o) => {
+    const g = berekenGevecht(state, o);
+    return g ? `<tr><td>${esc(state.regios[o.van]!.naam)} → ${esc(state.regios[o.naar]!.naam)}</td><td class="n">${o.divisies}</td><td class="n">${kl(g.verhouding - 1, nl(g.verhouding, 2))}</td><td class="n">${nl(state.regios[o.naar]!.voortgang[id] ?? 0, 0)}/100</td><td><button data-cmd="stopaanval ${o.naar}">Stop</button></td></tr>` : "";
+  }).join("");
+  return `<h2>Leger</h2><table>
+  <tr><td>Divisies</td><td class="n">${nl(a.divisies)}</td></tr>
+  <tr><td>Uitrusting</td><td class="n">${nl(a.uitrusting, 0)} (${nl(vulling(c) * 100, 0)}%)</td></tr>
+  <tr><td>Organisatie · ervaring</td><td class="n">${nl(a.organisatie, 0)} · ${nl(a.ervaring * 100, 0)}%</td></tr>
+  <tr><td>Reserve (max bij ${esc(c.wetten.dienstplicht)})</td><td class="n">${nl(a.mankracht, 0)}k (${nl(mankrachtMax(state, id), 0)}k)</td></tr>
+  <tr><td>Landmachtbudget / soldij</td><td class="n">${mld(b.landmacht)} / ${mld(b.onderhoud)} (${nl(b.dekking * 100, 0)}%)</td></tr>
+  <tr><td>Productie</td><td class="n">${nl(b.productie, 0)} van max ${nl(b.capaciteit, 0)} per maand</td></tr>
+  <tr><td>Fabrieken</td><td class="n">${nl(f.civiel, 0)} civiel · ${nl(f.militair, 0)} militair</td></tr>
+  <tr><td>Tekorten</td><td class="n">${Object.entries(c.tekorten).map(([k, v]) => `${k} ${nl(v * 100, 0)}%`).join(" · ")}</td></tr></table>
+  ${aanvallen ? `<h3>Aanvallen</h3><table><tr><th>Front</th><th class="n">Div</th><th class="n">Verh.</th><th class="n">Voortgang</th><th></th></tr>${aanvallen}</table>` : ""}
+  <div class="knoprij"><button data-cmd="rekruteer 5">5 divisies opleiden</button><button data-cmd="demobiliseer 5">5 demobiliseren</button></div>
+  <p class="zwak">Aanvallen: klik een eigen regio aan het front op de kaart, dan een vijandelijke buur.</p>`;
+}
+
+export function htmlRegio(state: WorldState, speler: CountryId, rid: string): string {
+  const r = state.regios[rid]!;
+  const eigen = r.land === speler;
+  const projecten = state.projecten.filter((p) => p.regio === rid).map((p) => `${BOUW[p.soort].label} (klaar over ${p.klaar - state.beurt} mnd)`);
+  return `<h2>${esc(r.naam)}</h2><p class="zwak">${esc(state.landen[r.land]!.naam)}${r.land !== r.kern ? ` · bezet (kern ${esc(state.landen[r.kern]!.naam)}, verzet ${nl(r.verzet, 0)})` : ""}</p>
+  <table><tr><td>Bevolking</td><td class="n">${nl(r.bevolking)} mln</td></tr><tr><td>Terrein · infra · fort</td><td class="n">${r.terrein} · ${r.infra} · ${r.fort}</td></tr>
+  <tr><td>Fabrieken (slots)</td><td class="n">${r.civiel} civiel · ${r.militair} militair (${r.bouwslots})</td></tr>
+  <tr><td>Grondstoffen / maand</td><td class="n">staal ${r.grondstoffen.staal} · olie ${r.grondstoffen.olie} · chips ${r.grondstoffen.chips}</td></tr>
+  <tr><td>Grenst aan</td><td class="n">${r.buren.join(", ")}${r.zee.length ? ` · zee: ${r.zee.join(", ")}` : ""}</td></tr></table>
+  ${projecten.length ? `<p>Bouw: ${projecten.map(esc).join(", ")}</p>` : ""}
+  ${eigen ? `<div class="knoprij"><button data-cmd="bouw ${rid} civiel">Civiele fabriek (40 mld)</button><button data-cmd="bouw ${rid} militair">Militaire fabriek (25 mld)</button><button data-cmd="bouw ${rid} infra">Infrastructuur (20 mld)</button></div>` : ""}`;
+}
+
+export function htmlDiplomatie(state: WorldState, speler: CountryId, chat: Record<string, { rol: string; tekst: string }[]>): string {
+  const ik = state.landen[speler]!;
+  const rijen = Object.values(state.landen).filter((c) => c.id !== speler).map((c) => {
+    const r = ik.relaties[c.id]!;
+    const zij = c.relaties[speler]!;
+    const verdragen = state.verdragen.filter((t) => (t.a === speler && t.b === c.id) || (t.a === c.id && t.b === speler)).map((t) => t.type);
+    const emb = state.embargos.some((e) => (e.van === speler && e.tegen === c.id) || (e.van === c.id && e.tegen === speler));
+    return `<tr><td><a href="#" data-land="${c.id}">${esc(c.naam)}</a></td><td class="n">${nl(zij.vertrouwen, 0)}</td><td class="n">${nl(zij.angst, 0)}</td><td class="n">${nl(r.vertrouwen, 0)}</td><td class="zwak">${esc([...verdragen, ...(emb ? ["embargo"] : [])].join(", "))}</td></tr>`;
+  }).join("");
+  const inbox = state.berichten.filter((b) => b.aan === speler).slice(-10).reverse().map((b) => `<div class="bericht"><b>${esc(state.landen[b.van]!.naam)}</b> <span class="zwak">(${esc(b.soort)}, maand ${b.beurt + 1})</span><br>${esc(b.tekst)}</div>`).join("");
+  const gesprekken = Object.entries(chat).map(([land, h]) => `<div class="kaartje chat"><span class="titel">Gesprek met ${esc(state.landen[land]!.naam)}</span>${h.map((g) => `<div class="${g.rol === "speler" ? "ik" : ""}">${g.rol === "speler" ? "Jij" : esc(state.landen[land]!.persona?.leider ?? land)}: ${esc(g.tekst)}</div>`).join("")}</div>`).join("");
+  return `<h2>Diplomatie</h2>
+  <table><tr><th>Land</th><th class="n" title="Hoe zij jou vertrouwen">Zij: vertr.</th><th class="n">angst</th><th class="n">Jij: vertr.</th><th>Verdragen</th></tr>${rijen}</table>
+  <p class="zwak">Reputatie ${nl(ik.metrics.reputatie, 0)}. Klik een land voor het dossier, een voorstel of een gesprek.</p>
+  <h3>Inbox</h3>${inbox || `<p class="zwak">Geen berichten. Zet de AI-leiders aan om de grootmachten zelf te laten handelen en schrijven.</p>`}
+  ${gesprekken ? `<h3>Gesprekken</h3>${gesprekken}` : ""}`;
+}
+
+export function htmlDossier(state: WorldState, speler: CountryId, id: CountryId): string {
+  const c = state.landen[id]!;
+  const d = dossier(state, speler, id);
+  const band = (x: { laag: number; hoog: number }, k = 0) => (x.hoog - x.laag < 1e-9 ? nl(x.laag, k) : `${nl(x.laag, k)}–${nl(x.hoog, k)}`);
+  const oorlog = state.oorlogen.some((w) => (w.aanvallers.includes(speler) && w.verdedigers.includes(id)) || (w.verdedigers.includes(speler) && w.aanvallers.includes(id)));
+  return `<h2>${esc(c.naam)}</h2><p class="zwak">${esc(c.regering)} · inlichtingen ${nl(d.niveau, 0)}/100 (±${nl(d.bbp.marge * 100, 0)}%)${c.persona ? ` · AI-leider: ${esc(c.persona.leider)}` : ""}</p>
+  <table><tr><td>Bbp</td><td class="n">${band(d.bbp)} mld</td></tr><tr><td>Inflatie</td><td class="n">${band(d.inflatie, 1)}%</td></tr><tr><td>Rating (openbaar)</td><td class="n">${d.rating}</td></tr>
+  <tr><td>Divisies</td><td class="n">${band(d.divisies)}</td></tr><tr><td>Uitrusting</td><td class="n">${band({ laag: d.uitrusting.laag * 100, hoog: d.uitrusting.hoog * 100 })}%</td></tr>
+  <tr><td>Stabiliteit · oorlogssteun</td><td class="n">${band(d.stabiliteit)} · ${band(d.oorlogssteun)}</td></tr></table>
+  ${c.persona ? `<h3>Doelen en rode lijnen (publiek bekend)</h3><p>${esc(c.persona.doelen.join(" · "))}</p><p class="slecht">${esc(c.persona.rodeLijnen.join(" · "))}</p>` : ""}
+  <h3>Acties</h3>
+  <div class="knoprij">
+    <button data-cmd="voorstel ${id} handelsverdrag">Handelsverdrag</button><button data-cmd="voorstel ${id} nonagressie">Niet-aanvalsverdrag</button>
+    <button data-cmd="voorstel ${id} alliantie">Alliantie</button><button data-cmd="voorstel ${id} garantie_van_mij">Garantie geven</button>
+    ${oorlog ? `<button data-cmd="voorstel ${id} vrede">Witte vrede</button>` : `<button data-cmd="oorlog ${id}">Oorlog verklaren</button>`}
+    <button data-cmd="embargo ${id}">Embargo</button><button data-cmd="embargo ${id} uit">Embargo opheffen</button>
+    <button data-cmd="inlichtingen ${id} 2">Inlichtingen (2 mld)</button>
+  </div>
+  ${c.persona ? `<h3>Gesprek met de leider</h3><form data-praat="${id}" class="knoprij"><input name="tekst" placeholder="Wat wil je zeggen?" style="flex:1"><button>Zeg</button></form><p class="zwak">Een gesprek is nooit bindend en verschuift een voorstel deze maand hoogstens 3 punten.</p>` : ""}`;
+}
+
+export function htmlBesluiten(state: WorldState, speler: CountryId): string {
+  const sits = state.situaties.filter((x) => x.land === speler).map((x) => `<div class="kaartje"><span class="titel">${esc(x.titel)}</span> <span class="zwak">(beslis binnen ${x.deadline - state.beurt} mnd, anders ${esc(x.standaard)})</span><p>${esc(x.tekst)}</p>
+    ${x.opties.map((o) => `<div class="knoprij"><button data-kies="${x.id}|${o.id}">${esc(o.label)}</button><span class="zwak">${esc(o.uitleg)}</span></div>`).join("")}</div>`).join("");
+  const bes = BESLUITEN.map((b) => {
+    const reden = besluitStatus(state, speler, b);
+    return `<div class="kaartje"><span class="titel">${esc(b.naam)}</span> <span class="zwak">${b.kostPK} PK</span><br>${esc(b.uitleg)}<br>${reden ? `<span class="slecht">${esc(reden)}</span>` : `<button data-cmd="besluit ${b.id}">Nemen</button>`}</div>`;
+  }).join("");
+  return `<h2>Situaties</h2>${sits || `<p class="zwak">Geen open situaties.</p>`}<h2>Besluiten</h2>${bes}`;
+}
+
+export function htmlKrant(kranten: Krant[]): string {
+  if (!kranten.length) return `<p class="zwak">Speel eerst een maand.</p>`;
+  return kranten.map((k) => `<h3>${esc(k.naam)} <span class="zwak">(${k.kleur})</span></h3>${k.koppen.length ? `<ul>${k.koppen.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>` : `<p class="zwak">Niets over jouw land.</p>`}`).join("");
+}
+
+export function htmlQuote(state: WorldState, speler: CountryId, o: Order, q: Quote): string {
+  if (!q.check.ok) {
+    return `<h2>${esc(q.check.omschrijving)}</h2><p class="slecht">Kan niet: ${esc(q.check.redenen.join(" "))}</p>${q.check.alternatief ? `<p>Wel mogelijk: ${esc(q.check.alternatief)}</p>` : ""}<div class="knoprij"><button data-sluit>Sluiten</button></div>`;
+  }
+  const p = q.projectie!;
+  let extra = "";
+  if (o.type === "aanval") {
+    const g = berekenGevecht(state, { land: speler, van: o.van, naar: o.naar, divisies: o.divisies }, [...state.frontorders.filter((f) => !(f.land === speler && f.naar === o.naar)), { land: speler, van: o.van, naar: o.naar, divisies: o.divisies }]);
+    if (g) extra = `<h3>Gevecht (zonder toeval)</h3><table><tr><th>Aanval</th><th class="n"></th><th>Verdediging</th><th class="n"></th></tr>${Array.from({ length: Math.max(g.delenAanval.length, g.delenVerdediging.length) }, (_, i) => `<tr><td>${esc(g.delenAanval[i]?.naam ?? "")}</td><td class="n">${g.delenAanval[i] ? nl(g.delenAanval[i]!.waarde, 2) : ""}</td><td>${esc(g.delenVerdediging[i]?.naam ?? "")}</td><td class="n">${g.delenVerdediging[i] ? nl(g.delenVerdediging[i]!.waarde, 2) : ""}</td></tr>`).join("")}<tr><th>Kracht</th><th class="n">${nl(g.aanvalKracht)}</th><th>Kracht</th><th class="n">${nl(g.verdedigKracht)}</th></tr></table><p>Verhouding ${kl(g.verhouding - 1, nl(g.verhouding, 2))}: ${g.voortgangPerMaand > 0 ? `+${nl(g.voortgangPerMaand, 0)} voortgang per maand (100 = ingenomen)` : "het front komt niet vooruit"}.</p>`;
+  }
+  if (o.type === "voorstel") {
+    const d = dealwaarde(state, speler, o.aan, o.clausules as Clausule[]);
+    extra = `<h3>Wat ${esc(state.landen[o.aan]!.naam)} ervan vindt</h3><table>${d.delen.map((x) => `<tr><td>${esc(x.naam)}</td><td class="n">${kl(x.waarde, teken(x.waarde))}</td></tr>`).join("")}<tr><th>Totaal (drempel ${d.drempel})</th><th class="n">${kl(d.waarde - d.drempel, teken(d.waarde))}</th></tr></table><p>${d.akkoord ? `<span class="goed">Ze gaan akkoord.</span>` : `<span class="slecht">Ze weigeren.</span>`}</p>`;
+  }
+  const rij = (label: string, k: keyof Snapshot, goed: boolean, fmt: (x: number) => string, abs: (x: number) => string = fmt) => `<tr><td>${label}</td>${HORIZON.map((_, i) => {
+    const x = (p.met[i]![k] as number) - (p.zonder[i]![k] as number);
+    return `<td class="n">${kl(x, fmt(x), goed)}</td>`;
+  }).join("")}<td class="n zwak">${esc(abs(p.met[2]![k] as number))}</td></tr>`;
+  const oorzaken = ([["Kas", (k: StatKey) => k === "kas"], ["Bbp", (k: StatKey) => k.startsWith("bbp.")], ["Stabiliteit", (k: StatKey) => k === "stabiliteit"]] as const)
+    .map(([n, m]) => [n, oorzaakVerschil(p, m, 3)] as const).filter(([, t]) => t.length)
+    .map(([n, t]) => `<tr><td>${n}</td><td>${t.map((x) => `${esc(x.oorzaak)} ${teken(x.verschil)}`).join(" · ")}</td></tr>`).join("");
+  const raad = adviesraad(state.landen[speler]!, q);
+  return `<h2>${esc(q.check.omschrijving)}</h2>
+  <p>Kost ${nl(q.check.kostPK)} politiek kapitaal (je hebt ${nl(state.landen[speler]!.metrics.politiekKapitaal)}) · effect ${q.check.vertraging === 0 ? "deze maand" : `na ${q.check.vertraging} maanden`}</p>
+  ${extra}
+  <h3>Verschil met niets doen</h3>
+  <table><tr><th></th><th class="n">1 mnd</th><th class="n">3 mnd</th><th class="n">12 mnd</th><th class="n">over een jaar</th></tr>
+  ${rij("Schuld", "schuld", false, mld)}${rij("Kas", "kas", true, mld)}${rij("Bbp", "bbp", true, mld)}${rij("Inflatie", "inflatie", false, (x) => teken(x, 2), (x) => `${nl(x)}%`)}${rij("Stabiliteit", "stabiliteit", true, (x) => teken(x, 2), (x) => nl(x, 0))}${rij("Legitimiteit", "legitimiteit", true, (x) => teken(x, 2), (x) => nl(x, 0))}</table>
+  ${p.met[2]!.rating !== p.zonder[2]!.rating ? `<p>Rating over een jaar ${p.met[2]!.rating} in plaats van ${p.zonder[2]!.rating}.</p>` : ""}
+  ${oorzaken ? `<h3>Waar het verschil vandaan komt</h3><table>${oorzaken}</table>` : ""}
+  ${q.factiereacties.length ? `<h3>Facties na een jaar</h3><table>${q.factiereacties.map((r) => `<tr><td>${FACTION_LABEL[r.factie]}</td><td class="n">${kl(r.verschil12, teken(r.verschil12))}</td><td class="zwak">${esc(r.reden ?? "")}</td></tr>`).join("")}</table>` : ""}
+  ${q.waarschuwingen.map((w) => `<p class="slecht">⚠ ${esc(w)}</p>`).join("")}
+  ${raad.length ? `<h3>Adviesraad</h3>${raad.map((a) => `<p><span class="${a.toon === "voor" ? "goed" : a.toon === "tegen" ? "slecht" : ""}">${a.toon === "voor" ? "+" : a.toon === "tegen" ? "−" : "·"}</span> <b>${esc(a.minister)}</b>: ${esc(a.tekst)}</p>`).join("")}` : ""}
+  <p class="zwak">De vooruitblik rekent met jouw land en de regels van de andere landen; wat AI-leiders echt doen kan afwijken.</p>
+  <div class="knoprij"><button class="hoofd" data-bevestig>Bevestigen</button><button data-sluit>Annuleren</button></div>`;
+}

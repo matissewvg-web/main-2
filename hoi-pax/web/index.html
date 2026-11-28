@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="nl">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>HoI4 x Pax · 2026</title>
+    <link rel="stylesheet" href="./stijl.css" />
+  </head>
+  <body>
+    <header id="topbalk"></header>
+    <main>
+      <section id="kaartvak">
+        <svg id="kaart" role="img" aria-label="Wereldkaart"></svg>
+        <div id="legenda"></div>
+      </section>
+      <aside id="paneel">
+        <nav id="tabs"></nav>
+        <div id="paneelinhoud"></div>
+      </aside>
+    </main>
+    <footer id="bevelvak">
+      <div id="wachtlijst"></div>
+      <form id="bevelform" autocomplete="off">
+        <input id="bevel" placeholder="Typ een bevel of beschrijf wat je wilt doen, bv. 'verhoog de btw met 2 punt' of 'belasting btw 23'" />
+        <button type="submit">Doorrekenen</button>
+      </form>
+    </footer>
+    <div id="modal" hidden></div>
+    <div id="tip" hidden></div>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>

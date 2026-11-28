@@ -4,8 +4,9 @@ Grand strategy in 2026: de engine rekent, de AI (later) vertelt en onderhandelt.
 
 ```
 npm install
+npm run web             # speel in de browser: http://localhost:5173 (kaart, panelen, vooruitblik)
 npm run speel -- NL     # speel in de terminal (land: VS CN RU DE FR VK JP IN TR PL NL BE IR UA)
-npm test                # 38 tests: kern, economie, oorlog, diplomatie, binnenland, inlichtingen, vertaler
+npm test                # 45 tests: kern, economie, oorlog, diplomatie, binnenland, inlichtingen, vertaler, AI-leiders, saves
 npm run balans -- 50    # 14 landen × 6 strategieën × 50 jaar
 npm run typecheck
 ```
@@ -15,6 +16,6 @@ npm run typecheck
 - `engine/feedback/quote.ts` de vooruitblik: met en zonder bevel, 1/3/12 maanden, verschil per oorzaak.
 - `scenario/2026.ts` startcijfers (afgeronde schattingen rond eind 2025, geen officiële cijfers).
 
-Vrije tekst ("bouw een fabriek in het oosten en verhoog de btw") gaat via de AI-vertaler; zet daarvoor `ANTHROPIC_API_KEY` of log in met `ant auth login`. Zonder sleutel werken alle commando's uit `hulp`.
+AI (vertaler, leiders van de 8 grootmachten, gesprekken) loopt via de lokale server of de terminal, nooit vanuit de browser. Vrije tekst ("bouw een fabriek in het oosten en verhoog de btw") gaat via de AI-vertaler; zet daarvoor `ANTHROPIC_API_KEY` of log in met `ant auth login`. Zonder sleutel werken alle commando's uit `hulp`.
 
 Plan en status: [PLAN.md](PLAN.md).
