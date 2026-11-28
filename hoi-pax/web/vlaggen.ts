@@ -1,3 +1,4 @@
+import { kleurVan } from "./kaart.js";
 // Vlaggen van alle spellanden als inline SVG (verhouding 3:2, vereenvoudigd waar het embleem klein is).
 
 let teller = 0;
@@ -122,6 +123,7 @@ const TEKEN: Record<string, () => string> = {
 
 /** SVG-markup van een vlag. Breedte in px; hoogte volgt 3:2. */
 export function vlag(land: string, breedte = 48, klasse = "vlag"): string {
-  const inhoud = TEKEN[land]?.() ?? `<rect width="90" height="60" fill="#777"/>`;
+  // Landen zonder eigen tekening: een eenvoudige banier in de kaartkleur met de landcode.
+  const inhoud = TEKEN[land]?.() ?? `<rect width="90" height="60" fill="${kleurVan(land)}"/><rect y="40" width="90" height="20" fill="#000" fill-opacity=".25"/><text x="45" y="36" text-anchor="middle" font-family="system-ui,sans-serif" font-weight="700" font-size="24" fill="#fff" fill-opacity=".9">${land}</text>`;
   return `<svg class="${klasse}" viewBox="0 0 90 60" width="${breedte}" height="${(breedte * 2) / 3}" preserveAspectRatio="none" aria-label="vlag ${land}">${inhoud}</svg>`;
 }

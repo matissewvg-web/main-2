@@ -5,7 +5,7 @@
 import { wisIndex } from "../core/index.js";
 import { bbpTotaal, type Tx } from "../core/ledger.js";
 import { SECTORS, type CountryId, type FrontOrder, type Frontplan, type Region, type RegionId, type Terrain, type WorldState } from "../core/types.js";
-import { regiosVan } from "../core/index.js";
+import { regiosVan, verbinding } from "../core/index.js";
 import { MAN_PER_DIVISIE, UITRUSTING_PER_DIVISIE, vulling } from "./army.js";
 import { vijanden } from "../industry/industry.js";
 import { landingsfactor } from "./navy.js";
@@ -25,22 +25,10 @@ export const LANDINGSBREEDTE = 12; // zoveel divisies kunnen tegelijk aan land
 export function aanvoer(state: WorldState, regio: RegionId, id: CountryId): number {
   const r = state.regios[regio];
   if (!r) return 0;
-  const hoofdstad = Object.values(state.regios).find((x) => x.land === id && x.hoofdstad && x.kern === id);
-  let verbonden = false;
-  if (hoofdstad) {
-    const gezien = new Set<string>([hoofdstad.id]);
-    const rij = [hoofdstad.id];
-    while (rij.length && !verbonden) {
-      const cur = rij.shift()!;
-      if (cur === regio) { verbonden = true; break; }
-      for (const b of state.regios[cur]!.buren) {
-        const br = state.regios[b];
-        if (!br || gezien.has(b) || (br.land !== id && b !== regio)) continue;
-        gezien.add(b);
-        rij.push(b);
-      }
-    }
-  }
+  const v = verbinding(state, id);
+  const hoofdstad = v.hoofdstad;
+  // Verbonden: de provincie zelf hoort bij het verbonden gebied, of grenst eraan (aanval vanuit eigen grond).
+  const verbonden = !!hoofdstad && (v.regios.has(regio) || r.buren.some((b) => v.regios.has(b)));
   const km = hoofdstad ? Math.sqrt(((r.lon - hoofdstad.lon) * Math.cos(((r.lat + hoofdstad.lat) / 2) * (Math.PI / 180))) ** 2 + (r.lat - hoofdstad.lat) ** 2) * 111 : 3000;
   const olie = state.landen[id]?.tekorten.olie ?? 0;
   const afstand = Math.min(0.5, (km / 500) * 0.06);
@@ -53,7 +41,7 @@ export function effectief(n: number, breedte: number): number {
 }
 
 export function frontRegios(state: WorldState, id: CountryId): Region[] {
-  return Object.values(state.regios).filter((r) => r.land === id && [...r.buren, ...r.zee].some((b) => {
+  return regiosVan(state, id).filter((r) => [...r.buren, ...r.zee].some((b) => {
     const br = state.regios[b];
     return br && vijanden(state, id, br.land);
   }));

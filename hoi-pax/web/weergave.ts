@@ -247,11 +247,11 @@ export function htmlEconomie(state: WorldState, id: CountryId): string {
 export function htmlDiplomatie(state: WorldState, speler: CountryId, chat: Record<string, { rol: string; tekst: string }[]>): string {
   const ik = state.landen[speler]!;
   const rijen = Object.values(state.landen).filter((c) => c.id !== speler).map((c) => {
-    const r = ik.relaties[c.id]!;
-    const zij = c.relaties[speler]!;
+    const r = ik.relaties[c.id] ?? { vertrouwen: 50, angst: 10 };
+    const zij = c.relaties[speler] ?? { vertrouwen: 50, angst: 10 };
     const verdragen = state.verdragen.filter((t) => (t.a === speler && t.b === c.id) || (t.a === c.id && t.b === speler)).map((t) => t.type);
     const emb = state.embargos.some((e) => (e.van === speler && e.tegen === c.id) || (e.van === c.id && e.tegen === speler));
-    return `<tr><td><a href="#" data-land="${c.id}">${esc(c.naam)}</a></td><td class="n">${nl(zij.vertrouwen, 0)}</td><td class="n">${nl(zij.angst, 0)}</td><td class="n">${nl(r.vertrouwen, 0)}</td><td class="zwak">${esc([...verdragen, ...(emb ? ["embargo"] : [])].join(", "))}</td></tr>`;
+    return `<tr><td><a href="#" data-land="${c.id}">${esc(c.naam)}</a>${c.slaapt ? ` <span class="zwak" title="Buiten beeld: rekent pas volledig mee als je contact maakt">💤</span>` : ""}</td><td class="n">${nl(zij.vertrouwen, 0)}</td><td class="n">${nl(zij.angst, 0)}</td><td class="n">${nl(r.vertrouwen, 0)}</td><td class="zwak">${esc([...verdragen, ...(emb ? ["embargo"] : [])].join(", "))}</td></tr>`;
   }).join("");
   const inbox = state.berichten.filter((b) => b.aan === speler).slice(-10).reverse().map((b) => `<div class="bericht"><b>${esc(state.landen[b.van]!.naam)}</b> <span class="zwak">(${esc(b.soort)}, maand ${b.beurt + 1})</span><br>${esc(b.tekst)}</div>`).join("");
   const gesprekken = Object.entries(chat).map(([land, h]) => `<div class="kaartje chat"><span class="titel"><a href="#" data-land="${land}">Gesprek met ${esc(state.landen[land]!.naam)}</a></span><div class="draad">${h.slice(-2).map((g) => `<div class="ballon ${g.rol === "speler" ? "ik" : "zij"}">${esc(g.tekst)}</div>`).join("")}</div></div>`).join("");
@@ -272,6 +272,7 @@ export function htmlDossier(state: WorldState, speler: CountryId, id: CountryId,
   <tr><td>Divisies</td><td class="n">${band(d.divisies)}</td></tr><tr><td>Uitrusting</td><td class="n">${band({ laag: d.uitrusting.laag * 100, hoog: d.uitrusting.hoog * 100 })}%</td></tr>
   <tr><td>Stabiliteit · oorlogssteun</td><td class="n">${band(d.stabiliteit)} · ${band(d.oorlogssteun)}</td></tr></table>
   ${c.persona ? `<h3>Doelen en rode lijnen (publiek bekend)</h3><p>${esc(c.persona.doelen.join(" · "))}</p><p class="slecht">${esc(c.persona.rodeLijnen.join(" · "))}</p>` : ""}
+  ${c.slaapt ? `<p class="zwak">💤 ${esc(c.naam)} is nu buiten beeld: het land groeit alleen mee met zijn trend. Zodra je iets doet (een voorstel, embargo, inlichtingen, oorlog) of het in een conflict belandt, rekent het weer volledig mee.</p>` : ""}
   <h3>Gesprek met ${esc(c.persona?.leider ?? `de regering van ${c.naam}`)}</h3>
   ${htmlDraad([{ rol: "leider", tekst: oorlog ? `We zijn in oorlog. Als u over vrede wilt praten, zeg het.` : `U spreekt met ${c.persona?.leider ?? `de regering van ${c.naam}`}. Waar wilt u het over hebben? Handel, veiligheid, geld, sancties: zeg het gewoon.` }, ...gesprek], `data-praat="${id}"`, "Bv. 'zullen we een handelsverdrag sluiten?' of 'wij betalen 5 miljard voor een alliantie'", c.persona?.leider ?? c.naam)}
   <p class="zwak">Wat ze toezeggen, volgt uit hun eigen berekening (vertrouwen, belang, angst). Een akkoord wordt meteen doorgerekend; toon helpt een beetje, dreigen kost.</p>

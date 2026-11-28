@@ -11,6 +11,7 @@ import { topology } from "topojson-server";
 import { feature, merge, neighbors } from "topojson-client";
 import { presimplify, quantile, simplify } from "topojson-simplify";
 import type { GeometryCollection, Topology } from "topojson-specification";
+import { GEBIEDSDELEN, REST } from "../scenario/wereldrest-data.js";
 
 const A3: Record<string, string> = {
   USA: "VS", CHN: "CN", RUS: "RU", DEU: "DE", FRA: "FR", GBR: "VK", JPN: "JP", IND: "IN", TUR: "TR", POL: "PL", NLD: "NL", BEL: "BE", IRN: "IR", UKR: "UA",
@@ -18,8 +19,12 @@ const A3: Record<string, string> = {
   MDA: "MD", ROU: "RO", BGR: "BG", GRC: "GR", SRB: "RS", HRV: "HR", BIH: "BA", SVN: "SI", MKD: "MK", ALB: "AL", MNE: "ME", KOS: "XK",
   AUT: "AT", CHE: "CH", CZE: "CZ", SVK: "SK", HUN: "HU", LUX: "LU", MLT: "MT", CYP: "CY",
 };
+for (const r of REST) A3[r[0]] = r[1];
 /** Landen met zeer veel kleine eenheden: samenvoegen tot hun (statistische) regio. */
 const SAMENVOEGEN = new Set(["SI", "LV", "MK", "MT", "XK"]);
+/** Slapende landen zonder detail: het hele land is één provincie. */
+const HEEL = new Set(REST.filter((r) => r[4] && !r[10]).map((r) => r[1]));
+const LANDNAAM = Object.fromEntries(REST.map((r) => [r[1], r[2]]));
 
 const bron = process.argv[2];
 if (!bron) throw new Error("Geef het pad naar ne_10m_admin_1_states_provinces.geojson");
@@ -29,7 +34,9 @@ const gekozen: Feature<Geometry, Record<string, unknown>>[] = [];
 const gezien = new Set<string>();
 for (const f of fc.features) {
   const p = f.properties;
-  const land = A3[String(p.adm0_a3)];
+  const a3 = String(p.adm0_a3);
+  const deel = GEBIEDSDELEN[a3];
+  const land = A3[a3] ?? deel;
   if (!land) continue;
   const lat = Number(p.latitude);
   // Overzeese gebieden van Frankrijk, Nederland, Spanje (Canarische Eilanden blijven) en Portugal vallen buiten het spel.
@@ -41,7 +48,8 @@ for (const f of fc.features) {
   // De Krim en Sevastopol staan bij Natural Earth onder Rusland (feitelijk), maar zijn Oekraïens kerngebied.
   const kern = id === "UA-43" || id === "UA-40" ? "UA" : land;
   const naam = String(p.name_nl || p.name || id);
-  const groep = SAMENVOEGEN.has(land) ? String(p.region || p.name) : null;
+  // Gebiedsdelen (Groenland, Hongkong ...) worden één provincie van het moederland.
+  const groep = deel ? String(p.admin) : HEEL.has(land) ? "_" : SAMENVOEGEN.has(land) ? String(p.region || p.name) : null;
   gekozen.push({ type: "Feature", id, geometry: f.geometry, properties: { id, naam, land, kern, groep, opp: geoArea(f as Feature) * 6371 * 6371 } });
 }
 
@@ -59,8 +67,9 @@ for (const f of fc.features) {
   for (const [k, idx] of groepen) {
     const [land, groep] = k.split("|") as [string, string];
     const geometry = merge(t as never, idx.map((i) => geos[i]) as never) as unknown as Geometry;
-    const id = `${land}-${groep.normalize("NFD").replace(/[^A-Za-z0-9]/g, "").slice(0, 14)}`;
-    rest.push({ type: "Feature", id, geometry, properties: { id, naam: groep, land, kern: land, opp: geoArea({ type: "Feature", geometry, properties: {} } as Feature) * 6371 * 6371 } });
+    const id = groep === "_" ? `${land}-0` : `${land}-${groep.normalize("NFD").replace(/[^A-Za-z0-9]/g, "").slice(0, 14)}`;
+    const naam = groep === "_" ? LANDNAAM[land] ?? land : ({ Greenland: "Groenland", "Faroe Islands": "Faeröer", Aland: "Åland", "Hong Kong S.A.R.": "Hongkong", "Macau S.A.R": "Macau", "Puerto Rico": "Puerto Rico", "Northern Cyprus": "Noord-Cyprus", Somaliland: "Somaliland", "Siachen Glacier": "Siachengletsjer", "Baykonur Cosmodrome": "Bajkonoer" } as Record<string, string>)[groep] ?? groep;
+    rest.push({ type: "Feature", id, geometry, properties: { id, naam, land, kern: land, opp: geoArea({ type: "Feature", geometry, properties: {} } as Feature) * 6371 * 6371 } });
   }
   gekozen.length = 0;
   gekozen.push(...rest);

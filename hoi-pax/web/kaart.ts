@@ -2,6 +2,7 @@
 // (achtergrond), beide publiek domein. De vormen worden één keer geprojecteerd; daarna worden
 // alleen kleuren, grenzen, frontlijnen, labels en tellers bijgewerkt.
 
+import { verbinding } from "../engine/core/index.js";
 import { geoArea, geoNaturalEarth1, geoPath, type GeoPath } from "d3-geo";
 import { feature, mesh } from "topojson-client";
 import type { Feature, FeatureCollection, Geometry } from "geojson";
@@ -21,6 +22,25 @@ export const KLEUR: Record<CountryId, string> = {
   GR: "#6a9fd4", RS: "#8a5aa0", HR: "#c0606a", BA: "#d0b060", SI: "#7a9a5a", MK: "#e07040", AL: "#8a3a3a", ME: "#b07a40",
   XK: "#5a70b0", AT: "#d88080", CH: "#c04040", CZ: "#5a7ab0", SK: "#e0a060", HU: "#7a9a6a", LU: "#80b0d0", MT: "#d0d0d0", CY: "#c08a50",
 };
+
+/** Kleur per land: vast voor de bekende landen, anders afgeleid van de id (zonder toeval). */
+export function kleurVan(id: string): string {
+  const k = KLEUR[id];
+  if (k) return k;
+  let h = 0;
+  for (let i = 0; i < id.length; i++) h = (h * 131 + id.charCodeAt(i) * 7) >>> 0;
+  const tint = h % 360;
+  const verz = 32 + ((h >> 9) % 22);
+  const licht = 42 + ((h >> 15) % 16);
+  // HSL naar hex, zodat tint() ermee kan rekenen.
+  const a = (verz / 100) * Math.min(licht / 100, 1 - licht / 100);
+  const f = (n: number) => {
+    const k2 = (n + tint / 30) % 12;
+    const c = licht / 100 - a * Math.max(-1, Math.min(k2 - 3, 9 - k2, 1));
+    return Math.round(c * 255).toString(16).padStart(2, "0");
+  };
+  return `#${f(0)}${f(8)}${f(4)}`;
+}
 
 const NS = "http://www.w3.org/2000/svg";
 const el = (tag: string, attrs: Record<string, string | number> = {}) => {
@@ -76,6 +96,7 @@ const gerenderd = { k: 1, x: 0, y: 0 };
 
 /** Tekent de vectorkaart scherp op het huidige zicht (duur: alle provincies opnieuw). */
 function pasToeNu(svg: SVGSVGElement) {
+  begrens();
   if (frame) cancelAnimationFrame(frame);
   frame = 0;
   svg.style.transform = "";
@@ -97,9 +118,18 @@ function pasToeNu(svg: SVGSVGElement) {
   if (svg.classList.contains("dichtbij") !== dichtbij) svg.classList.toggle("dichtbij", dichtbij);
 }
 
+/** De wereld vult altijd het scherm: niet verder uitzoomen dan de kaart, niet de oceaan in slepen. */
+function begrens() {
+  if (!gebouwd) return;
+  zicht.k = Math.max(1, Math.min(40, zicht.k));
+  zicht.x = Math.min(0, Math.max(gebouwd.b * (1 - zicht.k), zicht.x));
+  zicht.y = Math.min(0, Math.max(gebouwd.h * (1 - zicht.k), zicht.y));
+}
+
 /** Tijdens slepen en zoomen schuift en schaalt de browser de al getekende kaart als één afbeelding
  *  (goedkoop, via de GPU). Zodra je even stilstaat, wordt hij scherp opnieuw getekend. */
 function pasToe(svg: SVGSVGElement) {
+  begrens();
   if (!svg.classList.contains("beweegt")) svg.classList.add("beweegt");
   if (stilTimer) clearTimeout(stilTimer);
   stilTimer = setTimeout(() => { svg.classList.remove("beweegt"); pasToeNu(svg); }, 140);
@@ -120,7 +150,7 @@ function koppelZoom(svg: SVGSVGElement) {
     const r = svg.getBoundingClientRect();
     const px = e.clientX - r.left;
     const py = e.clientY - r.top;
-    const k = Math.max(1.2, Math.min(40, zicht.k * Math.exp(-e.deltaY * 0.0015)));
+    const k = Math.max(1, Math.min(40, zicht.k * Math.exp(-e.deltaY * 0.0015)));
     zicht.x = px - ((px - zicht.x) * k) / zicht.k;
     zicht.y = py - ((py - zicht.y) * k) / zicht.k;
     zicht.k = k;
@@ -158,7 +188,8 @@ export function zoomNaar(lon: number, lat: number, k: number) {
 function bouw(svg: SVGSVGElement, h: KaartHandlers) {
   const b = svg.clientWidth || 1200;
   const hg = svg.clientHeight || 700;
-  const proj = geoNaturalEarth1().fitExtent([[0, 0], [b, hg]], { type: "Sphere" });
+  // Passend op het land (zonder Antarctica), niet op de hele bol: minder lege oceaan.
+  const proj = geoNaturalEarth1().fitExtent([[0, 0], [b, hg]], { type: "MultiPoint", coordinates: [[-168, 72], [190, 72], [-168, -50], [190, -50], [0, 80], [0, -55]] });
   const pad = geoPath(proj);
   svg.replaceChildren();
   svg.setAttribute("viewBox", `0 0 ${b} ${hg}`);
@@ -237,7 +268,7 @@ export function tekenKaart(svg: SVGSVGElement, state: WorldState, speler: Countr
   for (const [id, p] of provPaden) {
     const r = state.regios[id];
     if (!r) continue;
-    p.style.fill = r.land !== r.kern ? `url(#bezet-${r.land})` : tint(KLEUR[r.land] ?? "#777777", id);
+    p.style.fill = r.land !== r.kern ? `url(#bezet-${r.land})` : tint(kleurVan(r.land), id);
     p.classList.toggle("eigen", r.land === speler);
     p.classList.toggle("gekozen", id === gekozen);
   }
@@ -245,7 +276,7 @@ export function tekenKaart(svg: SVGSVGElement, state: WorldState, speler: Countr
   defs.querySelectorAll("pattern").forEach((x) => x.remove());
   for (const bez of new Set(Object.values(state.regios).filter((r) => r.land !== r.kern).map((r) => r.land))) {
     const pat = el("pattern", { id: `bezet-${bez}`, width: 4, height: 4, patternUnits: "userSpaceOnUse", patternTransform: "rotate(45)" });
-    pat.appendChild(el("rect", { width: 4, height: 4, fill: KLEUR[bez] ?? "#777" }));
+    pat.appendChild(el("rect", { width: 4, height: 4, fill: kleurVan(bez) }));
     pat.appendChild(el("line", { x1: 0, y1: 0, x2: 0, y2: 4, stroke: "#000", "stroke-opacity": 0.35, "stroke-width": 1.6 }));
     defs.appendChild(pat);
   }
@@ -267,8 +298,15 @@ export function tekenKaart(svg: SVGSVGElement, state: WorldState, speler: Countr
 
   laag.label!.replaceChildren();
   const groepen = new Map<string, { x: number; y: number; w: number; opp: number }>();
+  // Label op het vasteland rond de hoofdstad: Groenland, Alaska of overzeese eilanden trekken de
+  // naam anders de oceaan in. Landen die hun hoofdstad kwijt zijn: alle provincies.
+  const kernland = new Set<string>();
+  for (const land of Object.keys(state.landen)) {
+    const v = verbinding(state, land);
+    if (v.regios.size) v.regios.forEach((x) => kernland.add(x));
+  }
   for (const r of Object.values(state.regios)) {
-    if (r.lon < -125 && r.kern === "VS") continue; // Alaska en Hawaï trekken het label niet weg
+    if (!kernland.has(r.id) && verbinding(state, r.land).regios.size) continue;
     const [x, y] = proj([r.lon, r.lat]) ?? [0, 0];
     const w = Math.sqrt(Math.max(r.opp, 100));
     const g = groepen.get(r.land) ?? { x: 0, y: 0, w: 0, opp: 0 };
@@ -297,7 +335,7 @@ export function tekenKaart(svg: SVGSVGElement, state: WorldState, speler: Countr
     g.dataset.x = String(x);
     g.dataset.y = String(y);
     g.appendChild(el("rect", { x: -15, y: -9, width: 30, height: 18, rx: 2, fill: "#1b2026" }));
-    g.appendChild(el("rect", { x: -15, y: -9, width: 6, height: 18, rx: 1, fill: KLEUR[speler] ?? "#777" }));
+    g.appendChild(el("rect", { x: -15, y: -9, width: 6, height: 18, rx: 1, fill: kleurVan(speler) }));
     const t = el("text", { x: 3, y: 4, "text-anchor": "middle" });
     t.textContent = n >= 10 ? n.toFixed(0) : n.toFixed(1).replace(".", ",");
     g.appendChild(t);

@@ -252,6 +252,12 @@ export interface Country {
   renteGestuurd: boolean; // de regering zet zelf de rente (alleen met wet centralebank = politiek)
   energieFactor: number; // olieverbruik t.o.v. de start (kerncentrales, energietransitie) // gewicht per zeegebied (standaard 1)
   persona: Persona | null; // alleen grootmachten met een AI-leider
+  /** Land dat mag slapen als niemand ermee bezig is (de rest van de wereld). */
+  slaper?: boolean;
+  /** Slaapt nu: alleen trendgroei, geen begroting, politiek of beleid. Wordt wakker bij contact. */
+  slaapt?: boolean;
+  /** Blijft minstens tot deze beurt wakker. */
+  wakkerTot?: number;
   geheugen: Herinnering[];
 }
 

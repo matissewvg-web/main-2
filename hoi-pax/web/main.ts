@@ -472,7 +472,8 @@ async function praatMet(land: CountryId, tekst: string) {
   }
   regels.push({ rol: "leider", tekst: antwoord });
   pending = pending.filter((o) => !(o.type === "gesprek" && o.met === land));
-  if (overtuiging !== 0) pending.unshift({ type: "gesprek", met: land, overtuiging, samenvatting });
+  // Altijd een gesprek vastleggen: zo wordt een slapend land wakker zodra je met het praat.
+  pending.unshift({ type: "gesprek", met: land, overtuiging, samenvatting });
   alles();
   focusChat(`[data-praat="${land}"]`);
   if (offline.voorstel) {
@@ -672,7 +673,12 @@ function kiesLand() {
   modal(`<h2>Grootmacht · januari 2026</h2>
     <p>De engine rekent, zonder dobbelsteen. Elk bevel wordt vooraf doorgerekend: je ziet wat het na 1, 3 en 12 maanden doet en waarom.</p>
     ${opgeslagen ? `<p><button class="hoofd" data-start="verder">Verder met ${W.esc(opgeslagen.landen[opgeslagen.speler ?? ""]?.naam ?? "opgeslagen spel")} (${MAANDEN[opgeslagen.maand - 1]} ${opgeslagen.jaar})</button></p>` : ""}
-    <h3>Kies een land</h3><div class="landkeuze">${Object.values(state.landen).map((c) => `<button data-start="${c.id}">${vlag(c.id, 36)}<span><b>${W.esc(c.naam)}</b><br><span class="zwak">${W.esc(c.regering)} · bbp ${W.mld(bbpTotaal(c))}</span></span></button>`).join("")}</div>`);
+    <h3>Kies een land</h3><input id="landzoek" placeholder="Zoek een land…" autocomplete="off" style="width:100%;margin-bottom:8px">
+    ${[["Uitgewerkte landen", false], ["Rest van de wereld (slapen tot je contact maakt; spelen kan ook)", true]].map(([kop, slaper]) => `<h3 class="zwak">${kop}</h3><div class="landkeuze">${Object.values(state.landen).filter((c) => !!c.slaper === slaper).sort((a, b) => bbpTotaal(b) - bbpTotaal(a)).map((c) => `<button data-start="${c.id}" data-naam="${W.esc(c.naam.toLowerCase())}">${vlag(c.id, 36)}<span><b>${W.esc(c.naam)}</b><br><span class="zwak">${W.esc(c.regering)} · bbp ${W.mld(bbpTotaal(c))}</span></span></button>`).join("")}</div>`).join("")}`);
+  $<HTMLInputElement>("#landzoek")?.addEventListener("input", (e) => {
+    const q = (e.target as HTMLInputElement).value.trim().toLowerCase();
+    $("#modal").querySelectorAll<HTMLElement>("[data-naam]").forEach((b) => { b.hidden = !!q && !b.dataset.naam!.includes(q); });
+  });
   $("#modal").querySelectorAll<HTMLElement>("[data-start]").forEach((b) => b.addEventListener("click", () => {
     const k = b.dataset.start!;
     state = k === "verder" && opgeslagen ? opgeslagen : scenario2026(k);

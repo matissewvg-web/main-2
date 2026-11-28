@@ -311,6 +311,7 @@ export function situatiefase(tx: Tx): void {
   for (const sit of [...s.situaties]) if (sit.deadline <= s.beurt) kiesOptie(tx, sit, sit.standaard);
   for (const id of Object.keys(s.landen).sort()) {
     const c = s.landen[id]!;
+    if (c.slaapt) continue;
     let nieuw = 0;
     for (const k of KAARTEN) {
       if (nieuw >= 2) break;

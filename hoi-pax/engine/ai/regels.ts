@@ -118,6 +118,6 @@ export function oorlogsOrders(state: WorldState, id: CountryId): Order[] {
 /** Orders voor alle landen behalve de speler. */
 export function computerOrders(state: WorldState, speler?: CountryId): Partial<Record<CountryId, Order[]>> {
   const out: Partial<Record<CountryId, Order[]>> = {};
-  for (const id of Object.keys(state.landen)) if (id !== speler) out[id] = regelOrders(state, id);
+  for (const id of Object.keys(state.landen)) if (id !== speler && !state.landen[id]!.slaapt) out[id] = regelOrders(state, id);
   return out;
 }

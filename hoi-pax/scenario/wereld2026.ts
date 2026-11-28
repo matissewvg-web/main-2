@@ -3,7 +3,8 @@
 // Bekende vereenvoudiging: geen zeegrenzen, dus de VS, het VK en Japan zijn (nog) niet over land aan te vallen.
 
 import type { CountryId, Embargo, Persona, Relation, Terrain, Treaty, War } from "../engine/core/types.js";
-import { EUROPA, eigenBehoefte } from "./europa2026.js";
+import { eigenBehoefte } from "./europa2026.js";
+import { EXTRA } from "./wereldrest2026.js";
 
 type R = [id: string, naam: string, kern: CountryId, hoofdstad: boolean, bevolking: number, infra: number, terrein: Terrain, gewicht: number, grondstoffen: [number, number, number], fort?: number];
 
@@ -47,7 +48,7 @@ export const REGIO_RIJEN: R[] = [
   ["IR-WEST", "Teheran en het westen", "IR", true, 55, 3, "berg", 0.6, [10, 10, 0]],
   ["IR-ZUID", "Khuzestan en de Golf", "IR", false, 35, 2, "woestijn", 0.4, [5, 70, 0]],
   // Overige Europese landen: één gebied per land, grondstoffen gelijk aan de eigen behoefte (+5%).
-  ...EUROPA.map((e): R => [`${e.id}-LAND`, e.naam, e.id, true, e.bevolking, e.infra, e.terrein, 1, eigenBehoefte(e).map((x) => x * 1.05) as [number, number, number]]),
+  ...EXTRA.map((e): R => [`${e.id}-LAND`, e.naam, e.id, true, e.bevolking, e.infra, e.terrein, 1, eigenBehoefte(e).map((x) => x * 1.05) as [number, number, number]]),
 ];
 
 // Landgrenzen komen nu uit de provinciekaart (gedeelde grenzen in Natural Earth).
@@ -68,12 +69,12 @@ export const COORD: Record<string, [number, number]> = {
   "PL-WEST": [19, 52.2], "PL-OOST": [22.5, 51], "DE-NOORD": [10, 53.5], "DE-RUHR": [7, 51], "DE-ZUID": [10, 48.5], "DE-OOST": [13.4, 52.5],
   "FR-NOORD": [4, 49.3], "FR-PARIJS": [2.35, 48.85], "FR-ZUID": [2.5, 44.5], "NL-RANDSTAD": [4.6, 52.1], "NL-OOST": [6.3, 52.6],
   "BE-VL": [4.2, 51], "BE-WAL": [5.3, 50.3], "VK-ZUID": [-0.5, 51.5], "VK-NOORD": [-3, 54.5], "JP-KANTO": [139, 35.7], "JP-ZUID": [131, 33.5],
-  ...Object.fromEntries(EUROPA.map((e) => [`${e.id}-LAND`, e.coord])),
+  ...Object.fromEntries(EXTRA.map((e) => [`${e.id}-LAND`, e.coord])),
   "IN-NOORD": [77, 28.6], "IN-ZUID": [78, 13], "TR-WEST": [29, 41], "TR-ANAT": [33, 39], "IR-WEST": [51.4, 35.7], "IR-ZUID": [49, 31],
 };
 
 /** Natural Earth (world-atlas) numerieke landcode per spelland. */
-export const ISO_NUM: Record<CountryId, string> = { VS: "840", CN: "156", RU: "643", DE: "276", FR: "250", VK: "826", JP: "392", IN: "356", TR: "792", PL: "616", NL: "528", BE: "056", IR: "364", UA: "804", ...Object.fromEntries(EUROPA.map((e) => [e.id, e.isoNum])) };
+export const ISO_NUM: Record<CountryId, string> = { VS: "840", CN: "156", RU: "643", DE: "276", FR: "250", VK: "826", JP: "392", IN: "356", TR: "792", PL: "616", NL: "528", BE: "056", IR: "364", UA: "804", ...Object.fromEntries(EXTRA.map((e) => [e.id, e.isoNum])) };
 
 /** Leiders van de grootmachten: doelen en rode lijnen sturen hun AI. Geen echte personen bij naam. */
 export const PERSONAS: Record<CountryId, Persona> = {
@@ -88,33 +89,33 @@ export const PERSONAS: Record<CountryId, Persona> = {
 };
 
 /** Totaal militaire fabrieken per land. Civiele: industrie-bbp / 50 mld. */
-export const MILITAIRE_FABRIEKEN: Record<CountryId, number> = { VS: 40, CN: 35, RU: 25, DE: 6, FR: 8, VK: 6, JP: 4, IN: 10, TR: 6, PL: 3, NL: 1, BE: 1, IR: 4, UA: 3, ...Object.fromEntries(EUROPA.map((e) => [e.id, e.milFab])) };
+export const MILITAIRE_FABRIEKEN: Record<CountryId, number> = { VS: 40, CN: 35, RU: 25, DE: 6, FR: 8, VK: 6, JP: 4, IN: 10, TR: 6, PL: 3, NL: 1, BE: 1, IR: 4, UA: 3, ...Object.fromEntries(EXTRA.map((e) => [e.id, e.milFab])) };
 
 /** Divisies, vullingsgraad uitrusting, ervaring, organisatie. */
 export const LEGERS: Record<CountryId, [number, number, number, number]> = {
   VS: [60, 1, 0.1, 85], CN: [120, 0.9, 0.02, 80], RU: [110, 0.75, 0.25, 60], DE: [25, 0.85, 0.02, 75], FR: [30, 0.9, 0.05, 80],
   VK: [20, 0.9, 0.08, 80], JP: [15, 0.95, 0.01, 85], IN: [90, 0.85, 0.05, 75], TR: [45, 0.85, 0.08, 75], PL: [18, 0.9, 0.03, 80],
   NL: [4, 0.9, 0.03, 80], BE: [3, 0.85, 0.02, 75], IR: [40, 0.7, 0.05, 65], UA: [80, 0.7, 0.3, 60],
-  ...Object.fromEntries(EUROPA.map((e) => [e.id, [e.divisies, 0.85, 0.02, 75] as [number, number, number, number]])),
+  ...Object.fromEntries(EXTRA.map((e) => [e.id, [e.divisies, 0.85, 0.02, 75] as [number, number, number, number]])),
 };
 
 /** Wat een land elke maand aan uitrusting van bondgenoten krijgt. */
 export const STEUN_UITRUSTING: Record<CountryId, number> = { UA: 400 };
 
-export const OPENHEID: Record<CountryId, number> = { VS: 0.25, CN: 0.37, RU: 0.4, DE: 0.85, FR: 0.6, VK: 0.6, JP: 0.4, IN: 0.45, TR: 0.6, PL: 0.9, NL: 1.5, BE: 1.6, IR: 0.4, UA: 0.6, ...Object.fromEntries(EUROPA.map((e) => [e.id, e.openheid])) };
+export const OPENHEID: Record<CountryId, number> = { VS: 0.25, CN: 0.37, RU: 0.4, DE: 0.85, FR: 0.6, VK: 0.6, JP: 0.4, IN: 0.45, TR: 0.6, PL: 0.9, NL: 1.5, BE: 1.6, IR: 0.4, UA: 0.6, ...Object.fromEntries(EXTRA.map((e) => [e.id, e.openheid])) };
 
 /** Beurt van de eerstvolgende verkiezing (0 = januari 2026) en de periode. Null = geen echte verkiezingen. */
 export const VERKIEZINGEN: Record<CountryId, [number, number] | null> = {
   VS: [10, 24], FR: [15, 60], PL: [21, 48], TR: [28, 60], JP: [30, 36], DE: [37, 48], IN: [39, 60], BE: [41, 60], VK: [43, 60], NL: [45, 48],
   CN: null, RU: null, IR: null, UA: null,
-  ...Object.fromEntries(EUROPA.map((e) => [e.id, e.verkiezing])),
+  ...Object.fromEntries(EXTRA.map((e) => [e.id, e.verkiezing])),
 };
 
 /** Europese landen die zich bij het westen rekenen (EU, NAVO of beide; plus Zwitserland en Moldavië). */
-const EUROPA_WEST = EUROPA.filter((e) => e.eu || e.navo || e.id === "CH" || e.id === "MD").map((e) => e.id);
+const EUROPA_WEST = EXTRA.filter((e) => e.eu || e.navo || ["CH", "MD", "AU", "NZ"].includes(e.id)).map((e) => e.id);
 export const WEST = ["VS", "DE", "FR", "VK", "JP", "PL", "NL", "BE", ...EUROPA_WEST];
-export const EU = ["DE", "FR", "PL", "NL", "BE", ...EUROPA.filter((e) => e.eu).map((e) => e.id)];
-export const NAVO = ["VS", "DE", "FR", "VK", "PL", "NL", "BE", "TR", ...EUROPA.filter((e) => e.navo).map((e) => e.id)];
+export const EU = ["DE", "FR", "PL", "NL", "BE", ...EXTRA.filter((e) => e.eu).map((e) => e.id)];
+export const NAVO = ["VS", "DE", "FR", "VK", "PL", "NL", "BE", "TR", ...EXTRA.filter((e) => e.navo).map((e) => e.id)];
 /** Landen aan de grens met Rusland of Wit-Rusland: meer angst, meer steun voor Oekraïne. */
 const FRONTLIJN = ["PL", "FI", "EE", "LV", "LT", "MD", "RO"];
 /** Regeringen die de lijn naar Moskou openhouden. */
@@ -125,6 +126,19 @@ export function startRelatie(a: CountryId, b: CountryId): Relation {
   const set = (vertrouwen: number, angst: number): Relation => ({ vertrouwen, angst });
   const w = (x: CountryId) => WEST.includes(x);
   if (a === "UA" && b === "RU") return set(0, 95);
+  // Bekende conflicten en bondgenoten buiten Europa.
+  const tweezijdig = (x: string, y: string) => (a === x && b === y) || (a === y && b === x);
+  if (tweezijdig("IL", "IR")) return set(0, 70);
+  if (tweezijdig("KP", "KR")) return set(5, 70);
+  if (tweezijdig("KP", "JP") || tweezijdig("KP", "VS")) return set(5, a === "KP" ? 40 : 45);
+  if (tweezijdig("CN", "TW")) return a === "TW" ? set(10, 85) : set(10, 15);
+  if (tweezijdig("IN", "PK")) return set(10, 60);
+  if (tweezijdig("AZ", "AM")) return set(15, 50);
+  if (tweezijdig("SA", "IR")) return set(25, 45);
+  if (tweezijdig("RU", "KP") || tweezijdig("CN", "KP")) return set(60, 10);
+  if (tweezijdig("VE", "VS") || tweezijdig("CU", "VS")) return set(15, a === "VS" ? 10 : 45);
+  if (["KR", "TW", "IL", "PH"].includes(a) && b === "VS") return set(70, 5);
+  if (a === "VS" && ["KR", "TW", "IL", "PH"].includes(b)) return set(65, 5);
   // Wit-Rusland is Ruslands bondgenoot en kijkt mee door Moskous bril.
   if ((a === "BY" && b === "RU") || (a === "RU" && b === "BY")) return set(80, 5);
   if (a === "BY") return startRelatie("RU", b).vertrouwen < 30 ? set(15, 35) : set(45, 10);
@@ -165,6 +179,7 @@ export function startVerdragen(): Treaty[] {
   t.push({ id: `start${++n}`, type: "alliantie", a: "VS", b: "JP", sinds: 0 });
   pairs(EU, "handelsverdrag");
   t.push({ id: `start${++n}`, type: "alliantie", a: "RU", b: "BY", sinds: 0 });
+  for (const b of ["KR", "AU", "PH"]) t.push({ id: `start${++n}`, type: "alliantie", a: "VS", b, sinds: 0 });
   return t;
 }
 
@@ -172,6 +187,8 @@ export function startEmbargos(): Embargo[] {
   const e: Embargo[] = [];
   for (const w of WEST) if (!["MD", "RS"].includes(w)) e.push({ van: w, tegen: "RU", sinds: 0, basis: true });
   for (const w of EU) e.push({ van: w, tegen: "BY", sinds: 0, basis: true });
+  for (const w of WEST) e.push({ van: w, tegen: "KP", sinds: 0, basis: true });
+  for (const t of ["CU", "VE", "SY"]) e.push({ van: "VS", tegen: t, sinds: 0, basis: true });
   for (const w of ["VS", "VK", "DE", "FR", "NL", "BE", "PL"]) e.push({ van: w, tegen: "IR", sinds: 0, basis: true });
   return e;
 }

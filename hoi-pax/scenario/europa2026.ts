@@ -46,6 +46,8 @@ export interface EuropaRij {
   infra: number;
   isoNum: string;
   olieExtra?: number;
+  /** Slapend land: rekent pas volledig mee als het in beeld komt. */
+  slaper?: boolean;
 }
 
 type T = [

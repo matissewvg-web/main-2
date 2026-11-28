@@ -69,7 +69,7 @@ export function landingsfactor(state: WorldState, id: CountryId, van: string, na
 export function geblokkeerd(state: WorldState, id: CountryId): boolean {
   const gebieden = kustgebieden(id);
   if (!gebieden.length) return false;
-  if (!Object.keys(state.landen).some((x) => vijanden(state, id, x))) return false;
+  if (!state.oorlogen.some((w) => w.aanvallers.includes(id) || w.verdedigers.includes(id))) return false;
   return gebieden.every((z) => overwicht(state, id, z) < 1 / 1.5);
 }
 

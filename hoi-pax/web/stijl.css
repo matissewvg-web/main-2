@@ -243,3 +243,4 @@ code { background: rgba(255,255,255,.08); border-radius: 6px; padding: 1px 6px; 
 .pinrij .pinstatus { color: var(--goud-licht); }
 .pinrij:hover { background: rgba(255,255,255,.06); }
 .pinrij.reset { display: block; text-align: center; margin-top: 6px; color: var(--zwak); font-size: 12px; }
+[hidden] { display: none !important; }

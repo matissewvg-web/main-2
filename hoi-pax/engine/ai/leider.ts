@@ -31,9 +31,10 @@ export function briefing(state: WorldState, id: CountryId): string {
   const b = berekenBegroting(c);
   const y = bbpTotaal(c);
   const oorlogen = state.oorlogen.filter((w) => w.aanvallers.includes(id) || w.verdedigers.includes(id));
-  const anderen = Object.keys(state.landen).filter((x) => x !== id).map((x) => {
+  // Alleen landen die wakker zijn of waar deze leider een band mee heeft: anders wordt de briefing te lang.
+  const anderen = Object.keys(state.landen).filter((x) => x !== id && (!state.landen[x]!.slaapt || c.relaties[x])).map((x) => {
     const d = dossier(state, id, x);
-    const r = c.relaties[x]!;
+    const r = c.relaties[x] ?? { vertrouwen: 50, angst: 10 };
     return `${x}: bbp ${band(d.bbp)} mld, divisies ${band(d.divisies)}, stabiliteit ${band(d.stabiliteit)}, rating ${d.rating}; jouw vertrouwen ${nl(r.vertrouwen)}, angst ${nl(r.angst)}`;
   });
   const geheugen = c.geheugen.slice(-15).map((h) => `maand ${h.beurt}: ${h.over} - ${h.tekst} (${h.gewicht > 0 ? "+" : ""}${h.gewicht})`);
@@ -154,7 +155,7 @@ export interface Gespreksantwoord {
 export async function praat(client: Client, state: WorldState, leider: CountryId, speler: CountryId, tekst: string, geschiedenis: Gesprekbeurt[], voorstel?: Clausule[]): Promise<Gespreksantwoord> {
   const c = state.landen[leider]!;
   const p = state.landen[speler]!;
-  const r = c.relaties[speler]!;
+  const r = c.relaties[speler] ?? { vertrouwen: 50, angst: 10 };
   const over = c.geheugen.filter((h) => h.over === speler).slice(-10).map((h) => `maand ${h.beurt}: ${h.tekst} (${h.gewicht})`);
   let deal = "";
   if (voorstel?.length) {

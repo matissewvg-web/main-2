@@ -16,7 +16,7 @@ import {
   type TaxKind,
   type WorldState,
 } from "../engine/core/types.js";
-import { inningsgraad } from "../engine/economy/budget.js";
+import { berekenBegroting, inningsgraad } from "../engine/economy/budget.js";
 import { RATING_MID, ruweKredietscore, SPREAD } from "../engine/economy/credit.js";
 import { TAX_BASE } from "../engine/policy.js";
 import { markt } from "../engine/industry/industry.js";
@@ -25,7 +25,7 @@ import { kabinetFacties, startKabinet } from "../engine/politics/kabinet.js";
 import { startParlement } from "../engine/politics/parlement.js";
 import { MAN_PER_DIVISIE, mankrachtMax, UITRUSTING_PER_DIVISIE } from "../engine/military/army.js";
 import { bouwProvincies } from "./provincies.js";
-import { EUROPA } from "./europa2026.js";
+import { EXTRA } from "./wereldrest2026.js";
 import { LEGERS, MILITAIRE_FABRIEKEN, OPENHEID, PERSONAS, startEmbargos, startOorlogen, startRelatie, startVerdragen, STEUN_UITRUSTING, VERKIEZINGEN } from "./wereld2026.js";
 
 interface Rij {
@@ -51,6 +51,7 @@ interface Rij {
   oorlogssteun: number;
   wetten: Laws;
   steun?: number; // mld per maand
+  slaper?: boolean;
   facties?: Partial<Record<FactionId, [number, number]>>; // [invloed, tevredenheid]
 }
 
@@ -71,11 +72,11 @@ const RIJEN: Rij[] = [
   { id: "BE", naam: "België", niveau: 3, regering: "democratie", munt: "euro", bbp: 680, sectoren: [0.01, 0.19, 0.79, 0.01], groei: 1.0, schuld: 105, tekort: 4.5, uitgaven: 54, defensie: 1.3, inflatie: 3.0, basisrente: 0, schuldrente: 2.0, rating: "AA", belasting: [0.45, 0.25, 0.21, 0.04], stabiliteit: 50, legitimiteit: 55, oorlogssteun: 25, wetten: vrede("vrij", "vrijwillig", "vrijhandel"), facties: { minderheden: [18, 45] } },
   { id: "IR", naam: "Iran", niveau: 2, regering: "autocratie", munt: "eigen", bbp: 400, sectoren: [0.1, 0.2, 0.45, 0.25], groei: 0.5, schuld: 35, tekort: 4, uitgaven: 25, defensie: 2.5, inflatie: 40, basisrente: -15, schuldrente: 18, rating: "CCC", belasting: [0.12, 0.25, 0.1, 0.15], stabiliteit: 30, legitimiteit: 30, oorlogssteun: 40, wetten: vrede("staatsmedia", "algemeen", "autarkie"), facties: { religieuzen: [25, 60], werknemers: [15, 30] } },
   { id: "UA", naam: "Oekraïne", niveau: 2, regering: "democratie", munt: "eigen", bbp: 200, sectoren: [0.08, 0.2, 0.67, 0.05], groei: 2.0, schuld: 95, tekort: 3, uitgaven: 70, defensie: 26, inflatie: 12, basisrente: -6, schuldrente: 6, rating: "CCC", belasting: [0.25, 0.18, 0.2, 0.05], stabiliteit: 45, legitimiteit: 60, oorlogssteun: 70, steun: 3.5, wetten: vrede("beperkt", "algemeen", "vrijhandel", "totale_oorlog"), facties: { leger: [25, 60], nationalisten: [20, 70] } },
-  ...EUROPA.map((e): Rij => ({
+  ...EXTRA.map((e): Rij => ({
     id: e.id, naam: e.naam, niveau: e.bbp >= 400 ? 2 : 3, regering: e.regering, munt: e.munt, bbp: e.bbp, sectoren: e.sectoren, groei: e.groei,
     schuld: e.schuld, tekort: e.tekort, uitgaven: e.uitgaven, defensie: e.defensie, inflatie: e.inflatie, basisrente: e.basisrente,
     schuldrente: e.schuldrente, rating: e.rating, belasting: e.belasting, stabiliteit: e.stabiliteit, legitimiteit: e.legitimiteit,
-    oorlogssteun: e.oorlogssteun, wetten: vrede(e.pers, e.dienstplicht, e.handel),
+    oorlogssteun: e.oorlogssteun, wetten: vrede(e.pers, e.dienstplicht, e.handel), ...(e.slaper ? { slaper: true } : {}),
   })),
 ];
 
@@ -179,6 +180,7 @@ function maakLand(r: Rij): Country {
     energieFactor: 1,
     persona: PERSONAS[r.id] ?? null,
     geheugen: [],
+    ...(r.slaper ? { slaper: true, slaapt: true } : {}),
   };
 
   if (POLITIEKE_CB.includes(r.id)) {
@@ -196,6 +198,16 @@ function maakLand(r: Rij): Country {
   let bruto = 0;
   for (const t of Object.keys(TAX_BASE) as TaxKind[]) bruto += y * TAX_BASE[t] * belasting[t] * inningsgraad(c);
   c.vast.belastingbasis = nodig / bruto;
+  // Bijstellen tot het tekort exact klopt (vaste posten tellen bij ministaten zwaar mee).
+  for (let i = 0; i < 6; i++) {
+    const t1 = berekenBegroting(c).tekortPct;
+    if (Math.abs(t1 - r.tekort) < 1e-9) break;
+    const bb = c.vast.belastingbasis;
+    c.vast.belastingbasis = bb * 1.01;
+    const t2 = berekenBegroting(c).tekortPct;
+    const helling = (t2 - t1) / (bb * 0.01);
+    c.vast.belastingbasis = helling !== 0 ? bb + (r.tekort - t1) / helling : bb;
+  }
 
   // IJking 2: kredietbonus zodat de start-rating klopt.
   c.vast.kredietbonus = RATING_MID[r.rating] - ruweKredietscore(c, r.tekort, false).score;
@@ -203,16 +215,16 @@ function maakLand(r: Rij): Country {
 }
 
 /** Vlootsterkte bij de start (abstract: een vliegdekschipgroep is ongeveer 25 punten). */
-const VLOOT: Record<string, number> = { VS: 300, CN: 250, RU: 90, VK: 70, FR: 60, JP: 80, IN: 60, DE: 25, TR: 40, IR: 20, NL: 12, BE: 3, PL: 8, UA: 2, ...Object.fromEntries(EUROPA.map((e) => [e.id, e.vloot])) };
+const VLOOT: Record<string, number> = { VS: 300, CN: 250, RU: 90, VK: 70, FR: 60, JP: 80, IN: 60, DE: 25, TR: 40, IR: 20, NL: 12, BE: 3, PL: 8, UA: 2, ...Object.fromEntries(EXTRA.map((e) => [e.id, e.vloot])) };
 
 /** Werkloosheid eind 2025 (afgeronde schattingen, nationale definities kunnen afwijken). */
-const WERKLOOS: Record<string, number> = { VS: 4.3, CN: 5.2, RU: 2.3, DE: 3.6, FR: 7.5, VK: 4.8, JP: 2.5, IN: 7.5, TR: 8.5, PL: 3.0, NL: 3.9, BE: 6.0, IR: 9.0, UA: 11, ...Object.fromEntries(EUROPA.map((e) => [e.id, e.werkloos])) };
+const WERKLOOS: Record<string, number> = { VS: 4.3, CN: 5.2, RU: 2.3, DE: 3.6, FR: 7.5, VK: 4.8, JP: 2.5, IN: 7.5, TR: 8.5, PL: 3.0, NL: 3.9, BE: 6.0, IR: 9.0, UA: 11, ...Object.fromEntries(EXTRA.map((e) => [e.id, e.werkloos])) };
 /** Extra pensioen- en zorgkosten door vergrijzing, % bbp per tien jaar (ruwe schatting). */
-const VERGRIJZING: Record<string, number> = { VS: 0.4, CN: 0.9, RU: 0.5, DE: 0.8, FR: 0.5, VK: 0.4, JP: 1.0, IN: 0.2, TR: 0.4, PL: 0.8, NL: 0.6, BE: 0.6, IR: 0.3, UA: 0.5, ...Object.fromEntries(EUROPA.map((e) => [e.id, e.vergrijzing])) };
+const VERGRIJZING: Record<string, number> = { VS: 0.4, CN: 0.9, RU: 0.5, DE: 0.8, FR: 0.5, VK: 0.4, JP: 1.0, IN: 0.2, TR: 0.4, PL: 0.8, NL: 0.6, BE: 0.6, IR: 0.3, UA: 0.5, ...Object.fromEntries(EXTRA.map((e) => [e.id, e.vergrijzing])) };
 /** Landen waar de regering de centrale bank in de praktijk stuurt. */
 const POLITIEKE_CB = ["CN", "RU", "IR", "TR", "BY"];
 
-const REPUTATIE: Record<string, number> = { VS: 55, CN: 45, RU: 25, DE: 70, FR: 65, VK: 65, JP: 70, IN: 60, TR: 45, PL: 65, NL: 70, BE: 70, IR: 20, UA: 65, ...Object.fromEntries(EUROPA.map((e) => [e.id, e.reputatie])) };
+const REPUTATIE: Record<string, number> = { VS: 55, CN: 45, RU: 25, DE: 70, FR: 65, VK: 65, JP: 70, IN: 60, TR: 45, PL: 65, NL: 70, BE: 70, IR: 20, UA: 65, ...Object.fromEntries(EXTRA.map((e) => [e.id, e.reputatie])) };
 
 /** Verdeelt een geheel aantal over regio's naar gewicht (grootste rest). */
 function verdeel(totaal: number, gewichten: number[]): number[] {
@@ -229,6 +241,8 @@ export function scenario2026(speler: string | null = null): WorldState {
   const landen: WorldState["landen"] = {};
   for (const r of RIJEN) landen[r.id] = maakLand(r);
 
+  // Wie je speelt, slaapt nooit.
+  if (speler && landen[speler]) landen[speler]!.slaapt = false;
   const regios: WorldState["regios"] = bouwProvincies();
 
   for (const c of Object.values(landen)) {
@@ -249,8 +263,12 @@ export function scenario2026(speler: string | null = null): WorldState {
     c.leger.organisatie = org;
     for (const x of Object.keys(landen)) {
       if (x === c.id) continue;
-      c.relaties[x] = startRelatie(c.id, x);
-      c.basisAngst[x] = c.relaties[x]!.angst;
+      const r = startRelatie(c.id, x);
+      // Schaalbaar: tussen slapers alleen bijzondere relaties opslaan; de rest is standaard (50/10).
+      const standaard = r.vertrouwen === 50 && r.angst === 10;
+      if (standaard && (c.slaper || landen[x]!.slaper)) continue;
+      c.relaties[x] = r;
+      c.basisAngst[x] = r.angst;
     }
   }
   for (const c of Object.values(landen)) c.metrics.beleidsrente = 0;

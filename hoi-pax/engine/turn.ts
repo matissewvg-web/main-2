@@ -21,6 +21,7 @@ import { arbeidsfase } from "./economy/arbeid.js";
 import { projectenfase } from "./economy/projecten.js";
 import { kabinetfase } from "./politics/kabinet.js";
 import { peiling } from "./politics/elections.js";
+import { rustfase, slaapfase, wekBetrokkenen } from "./core/slaap.js";
 
 export type Orders = Partial<Record<CountryId, Order[]>>;
 
@@ -43,7 +44,9 @@ export function resolveTurn(prev: Readonly<WorldState>, orders: Orders = {}): Tu
   const ids = Object.keys(state.landen).sort();
   const begrotingen: Record<CountryId, Begroting> = {};
 
-  for (const id of ids) for (const o of orders[id] ?? []) applyOrder(tx, id, o);
+  // Wie deze maand in beeld komt, wordt eerst wakker; slapende landen geven zelf geen orders.
+  wekBetrokkenen(tx, orders);
+  for (const id of ids) if (!state.landen[id]!.slaapt) for (const o of orders[id] ?? []) applyOrder(tx, id, o);
 
   // Vertraagde gevolgen die deze maand vallen.
   const nu = state.wachtrij.filter((q) => q.beurt <= state.beurt);
@@ -64,6 +67,7 @@ export function resolveTurn(prev: Readonly<WorldState>, orders: Orders = {}): Tu
   projectenfase(tx);
   for (const id of ids) {
     const c = tx.land(id);
+    if (c.slaapt) { rustfase(tx, id); continue; }
     centraleBankfase(tx, id);
     const b = begrotingsfase(tx, id, nieuweRente(c));
     begrotingen[id] = b;
@@ -75,7 +79,10 @@ export function resolveTurn(prev: Readonly<WorldState>, orders: Orders = {}): Tu
   }
   oorlogsfase(tx);
   vlootfase(tx);
+  // Nieuwe oorlogen of verdragen deze maand: betrokkenen worden meteen wakker.
+  wekBetrokkenen(tx, {});
   for (const id of ids) {
+    if (state.landen[id]!.slaapt) continue;
     relatiefase(tx, id);
     factiefase(tx, id);
     politiekfase(tx, id);
@@ -86,6 +93,7 @@ export function resolveTurn(prev: Readonly<WorldState>, orders: Orders = {}): Tu
   }
   situatiefase(tx);
   inlichtingenfase(state);
+  slaapfase(state);
 
   if (state.speler && state.landen[state.speler]) {
     const c = state.landen[state.speler]!;

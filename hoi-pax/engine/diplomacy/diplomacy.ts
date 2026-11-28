@@ -299,8 +299,9 @@ export function sluitVrede(tx: Tx, P: CountryId, T: CountryId, regios: RegionId[
 export function relatiefase(tx: Tx, id: CountryId): void {
   const s = tx.state;
   const c = tx.land(id);
-  for (const ander of Object.keys(s.landen).sort()) {
-    if (ander === id) continue;
+  // Alleen landen waar dit land een relatie mee heeft opgebouwd (schaalbaar met 200 landen).
+  for (const ander of Object.keys(c.relaties).sort()) {
+    if (ander === id || !s.landen[ander]) continue;
     const r = relatie(c, ander);
     const terug = (50 - r.vertrouwen) * 0.005;
     if (Math.abs(terug) > 1e-6) tx.add(id, `vertrouwen.${ander}`, terug, "Herinneringen vervagen langzaam", "diplomatie");

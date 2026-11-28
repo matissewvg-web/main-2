@@ -71,20 +71,27 @@ export function markt(state: WorldState): Markt {
       else over[id]![g] = p[g] - b[g];
     }
   }
-  const handelsfactor = (id: string) => {
+  // Eén keer per maand: handelsfactor per land en de paren die niet met elkaar handelen.
+  const factor: Record<string, number> = {};
+  for (const id of ids) {
     const w = state.landen[id]!.wetten.handel;
     const basis = w === "autarkie" ? 0 : w === "beschermd" ? 0.9 : 1;
-    return geblokkeerd(state, id) ? basis * 0.5 : basis;
-  };
-  const mag = (koper: string, verkoper: string) => koper !== verkoper && !embargoTussen(state, koper, verkoper) && !vijanden(state, koper, verkoper);
+    factor[id] = basis > 0 && geblokkeerd(state, id) ? basis * 0.5 : basis;
+  }
+  const handelsfactor = (id: string) => factor[id]!;
+  const geenHandel = new Set<string>();
+  for (const e of state.embargos) { geenHandel.add(`${e.van}|${e.tegen}`); geenHandel.add(`${e.tegen}|${e.van}`); }
+  for (const w of state.oorlogen) for (const a of w.aanvallers) for (const d of w.verdedigers) { geenHandel.add(`${a}|${d}`); geenHandel.add(`${d}|${a}`); }
+  const mag = (koper: string, verkoper: string) => koper !== verkoper && !geenHandel.has(`${koper}|${verkoper}`);
 
   const ontvangen: Record<string, Record<Resource, number>> = {};
   for (const id of ids) ontvangen[id] = { staal: 0, olie: 0, chips: 0 };
+  const alleKopers = Object.fromEntries(RESOURCES.map((g) => [g, ids.filter((k) => nodig[k]![g] > 0)])) as Record<Resource, string[]>;
   for (const g of RESOURCES) {
     const verkopers: [string | null, number][] = [[null, RESTWERELD[g]], ...ids.map((v) => [v, over[v]![g]] as [string, number])];
     for (const [v, aanbod] of verkopers) {
       if (aanbod <= 0) continue;
-      const kopers = ids.filter((k) => nodig[k]![g] > 0 && (v === null || mag(k, v)));
+      const kopers = alleKopers[g].filter((k) => v === null || mag(k, v));
       const vraag = kopers.reduce((s, k) => s + nodig[k]![g] * handelsfactor(k), 0);
       if (vraag <= 0) continue;
       const deel = Math.min(1, aanbod / vraag);

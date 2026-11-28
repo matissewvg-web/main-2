@@ -7,6 +7,8 @@ import type { CountryId, Region, WorldState } from "./types.js";
 interface Index {
   perLand: Map<CountryId, Region[]>;
   buurlanden: Map<CountryId, Set<CountryId>>;
+  /** Per land: de eigen provincies die over eigen grond met de hoofdstad verbonden zijn. */
+  verbonden: Map<CountryId, { hoofdstad: Region | null; regios: Set<string> }>;
 }
 
 const CACHE = new WeakMap<object, Index>();
@@ -25,7 +27,7 @@ function bouw(state: Pick<WorldState, "regios">): Index {
       if (o && o !== r.land) b.add(o);
     }
   }
-  return { perLand, buurlanden };
+  return { perLand, buurlanden, verbonden: new Map() };
 }
 
 function index(state: Pick<WorldState, "regios">): Index {
@@ -42,6 +44,31 @@ export function regiosVan(state: Pick<WorldState, "regios">, land: CountryId): r
 /** Landen die over land aan dit land grenzen (op basis van wie de regio's nu in handen heeft). */
 export function buurlanden(state: Pick<WorldState, "regios">, land: CountryId): ReadonlySet<CountryId> {
   return index(state).buurlanden.get(land) ?? new Set();
+}
+
+/** Hoofdstad van een land (in eigen handen) en welke eigen provincies er over land mee verbonden zijn. */
+export function verbinding(state: Pick<WorldState, "regios">, land: CountryId): { hoofdstad: Region | null; regios: Set<string> } {
+  const i = index(state);
+  let v = i.verbonden.get(land);
+  if (v) return v;
+  const eigen = i.perLand.get(land) ?? [];
+  const hoofdstad = eigen.find((x) => x.hoofdstad && x.kern === land) ?? null;
+  const regios = new Set<string>();
+  if (hoofdstad) {
+    regios.add(hoofdstad.id);
+    const rij = [hoofdstad.id];
+    while (rij.length) {
+      const cur = rij.pop()!;
+      for (const b of state.regios[cur]!.buren) {
+        if (regios.has(b) || state.regios[b]?.land !== land) continue;
+        regios.add(b);
+        rij.push(b);
+      }
+    }
+  }
+  v = { hoofdstad, regios };
+  i.verbonden.set(land, v);
+  return v;
 }
 
 export function wisIndex(state: Pick<WorldState, "regios">): void {

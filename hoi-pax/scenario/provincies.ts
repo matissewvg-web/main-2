@@ -6,7 +6,7 @@
 import type { Region, Resource } from "../engine/core/types.js";
 import data from "./provincies.json" with { type: "json" };
 import { COORD, REGIO_RIJEN, ZEEGRENZEN } from "./wereld2026.js";
-import { EUROPA } from "./europa2026.js";
+import { EXTRA } from "./wereldrest2026.js";
 
 interface Ruw {
   id: string;
@@ -32,7 +32,7 @@ export function afstand(a: { lon: number; lat: number }, b: { lon: number; lat: 
 export const HOOFDSTAD: Record<string, string> = {
   VS: "US-DC", CN: "CN-BJ", RU: "RU-MOW", UA: "UA-30", PL: "PL-MZ", DE: "DE-BE", FR: "FR-75", NL: "NL-NH",
   BE: "BE-BRU", VK: "GB-LND", JP: "JP-13", IN: "IN-DL", TR: "TR-06", IR: "IR-07",
-  ...Object.fromEntries(EUROPA.map((e) => [e.id, e.hoofdstad])),
+  ...Object.fromEntries(EXTRA.map((e) => [e.id, e.hoofdstad])),
 };
 
 /** Gebieden die feitelijk bezet zijn (bij de start in Russische handen). */
@@ -82,6 +82,8 @@ export function bouwProvincies(): Record<string, Region> {
   for (const r of Object.values(regios)) {
     if (r.buren.length) continue;
     const eigen = Object.values(regios).filter((x) => x.kern === r.kern && x.id !== r.id && x.buren.length);
+    // Eilandstaten zonder andere eigen provincie (Fiji, Malta ...) blijven alleen over zee bereikbaar.
+    if (!eigen.length) continue;
     const d = eigen.reduce((a, b) => (afstand(b, r) < afstand(a, r) ? b : a));
     r.buren.push(d.id);
     d.buren.push(r.id);
