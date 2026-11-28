@@ -2,7 +2,7 @@
 // Grondstoffen en fabrieken zijn abstracte eenheden, geijkt zodat landen zonder embargo geen tekort hebben.
 // Bekende vereenvoudiging: geen zeegrenzen, dus de VS, het VK en Japan zijn (nog) niet over land aan te vallen.
 
-import type { CountryId, Embargo, Region, Relation, Resource, Terrain, Treaty, War } from "../engine/core/types.js";
+import type { CountryId, Embargo, Persona, Region, Relation, Resource, Terrain, Treaty, War } from "../engine/core/types.js";
 
 type R = [id: string, naam: string, kern: CountryId, hoofdstad: boolean, bevolking: number, infra: number, terrein: Terrain, gewicht: number, grondstoffen: [number, number, number], fort?: number];
 
@@ -61,6 +61,39 @@ export const GRENZEN: [string, string][] = [
   ["TR-WEST", "TR-ANAT"], ["IR-WEST", "IR-ZUID"], ["TR-ANAT", "IR-WEST"],
   ["RU-SIB", "CN-NOORD"], ["CN-WEST", "IN-NOORD"],
 ];
+
+/** Overtochten over zee: een landing kan, maar met een zware straf. Geen vloot in deze versie. */
+export const ZEEGRENZEN: [string, string][] = [
+  ["VK-ZUID", "FR-NOORD"], ["VK-ZUID", "BE-VL"], ["VK-ZUID", "NL-RANDSTAD"], ["VK-NOORD", "DE-NOORD"],
+  ["VS-OOST", "VK-ZUID"], ["VS-OOST", "FR-NOORD"], ["VS-W", "JP-KANTO"], ["VS-W", "CN-OOST"],
+  ["JP-ZUID", "CN-OOST"], ["JP-KANTO", "RU-SIB"], ["TR-ANAT", "UA-BEZET"], ["TR-WEST", "UA-OOST"], ["IN-ZUID", "IR-ZUID"],
+];
+
+export const COORD: Record<string, [number, number]> = {
+  "VS-OOST": [-77, 39], "VS-MW": [-90, 42], "VS-TX": [-98, 31], "VS-W": [-120, 38],
+  "CN-NOORD": [116, 40], "CN-OOST": [120, 30], "CN-WEST": [90, 35],
+  "RU-MOS": [37.6, 55.7], "RU-WEST": [40, 51], "RU-OERAL": [55, 55], "RU-SIB": [95, 60],
+  "UA-KYIV": [30.5, 50.4], "UA-WEST": [24, 49.5], "UA-OOST": [36, 48.8], "UA-BEZET": [35.5, 46.2],
+  "PL-WEST": [19, 52.2], "PL-OOST": [22.5, 51], "DE-NOORD": [10, 53.5], "DE-RUHR": [7, 51], "DE-ZUID": [10, 48.5], "DE-OOST": [13.4, 52.5],
+  "FR-NOORD": [4, 49.3], "FR-PARIJS": [2.35, 48.85], "FR-ZUID": [2.5, 44.5], "NL-RANDSTAD": [4.6, 52.1], "NL-OOST": [6.3, 52.6],
+  "BE-VL": [4.2, 51], "BE-WAL": [5.3, 50.3], "VK-ZUID": [-0.5, 51.5], "VK-NOORD": [-3, 54.5], "JP-KANTO": [139, 35.7], "JP-ZUID": [131, 33.5],
+  "IN-NOORD": [77, 28.6], "IN-ZUID": [78, 13], "TR-WEST": [29, 41], "TR-ANAT": [33, 39], "IR-WEST": [51.4, 35.7], "IR-ZUID": [49, 31],
+};
+
+/** Natural Earth (world-atlas) numerieke landcode per spelland. */
+export const ISO_NUM: Record<CountryId, string> = { VS: "840", CN: "156", RU: "643", DE: "276", FR: "250", VK: "826", JP: "392", IN: "356", TR: "792", PL: "616", NL: "528", BE: "056", IR: "364", UA: "804" };
+
+/** Leiders van de grootmachten: doelen en rode lijnen sturen hun AI. Geen echte personen bij naam. */
+export const PERSONAS: Record<CountryId, Persona> = {
+  VS: { leider: "de Amerikaanse president", doelen: ["Economische voorsprong behouden", "China indammen", "Oorlogen ver van huis houden", "Bondgenoten laten meebetalen"], rodeLijnen: ["Aanval op een NAVO-land", "Aanval op Japan"], stijl: "transactioneel, hard over handel, weinig geduld met bondgenoten die niet betalen" },
+  CN: { leider: "de Chinese president", doelen: ["Groei vasthouden", "Invloed in Azië uitbreiden", "Westerse sancties ontwijken"], rodeLijnen: ["Militaire blokkade van China", "Aanval op Chinees grondgebied"], stijl: "geduldig, denkt in decennia, vermijdt gezichtsverlies" },
+  RU: { leider: "de Russische president", doelen: ["Oekraïne onder controle krijgen", "De NAVO terugdringen", "Het regime behouden"], rodeLijnen: ["NAVO-troepen in Oekraïne", "Aanval op Russisch grondgebied"], stijl: "wantrouwig, test grenzen, bluft over kracht" },
+  DE: { leider: "de Duitse bondskanselier", doelen: ["De economie weer laten groeien", "Europese eenheid", "Veiligheid zonder oorlog"], rodeLijnen: ["Aanval op een EU-land"], stijl: "voorzichtig, zoekt consensus, houdt van regels" },
+  FR: { leider: "de Franse president", doelen: ["Europese strategische autonomie", "Binnenlandse rust", "Rol als kernmacht"], rodeLijnen: ["Aanval op een EU-land"], stijl: "trots, eigenzinnig, wil leiden" },
+  VK: { leider: "de Britse premier", doelen: ["Steun aan Oekraïne", "Economisch herstel", "Band met de VS"], rodeLijnen: ["Aanval op een NAVO-land"], stijl: "pragmatisch, atlantisch, terughoudend met beloftes" },
+  JP: { leider: "de Japanse premier", doelen: ["Veiligheid tegenover China", "Economische stabiliteit", "Band met de VS"], rodeLijnen: ["Aanval op Japans grondgebied"], stijl: "terughoudend, formeel, loyaal aan bondgenoten" },
+  IN: { leider: "de Indiase premier", doelen: ["Snelle groei", "Strategische autonomie", "China op afstand houden"], rodeLijnen: ["Aanval over de Himalaya"], stijl: "onafhankelijk, speelt alle kanten tegen elkaar uit" },
+};
 
 /** Totaal militaire fabrieken per land. Civiele: industrie-bbp / 50 mld. */
 export const MILITAIRE_FABRIEKEN: Record<CountryId, number> = { VS: 40, CN: 35, RU: 25, DE: 6, FR: 8, VK: 6, JP: 4, IN: 10, TR: 6, PL: 3, NL: 1, BE: 1, IR: 4, UA: 3 };
@@ -132,12 +165,12 @@ export function startOorlogen(): War[] {
   return [{ id: "oorlog-ru-ua", aanvallers: ["RU"], verdedigers: ["UA"], start: 0 }];
 }
 
-export function maakRegio(r: R, buren: string[]): Region {
+export function maakRegio(r: R, buren: string[], zee: string[] = []): Region {
   const [id, naam, kern, hoofdstad, bevolking, infra, terrein, gewicht, g, fort] = r;
   const grondstoffen: Record<Resource, number> = { staal: g[0], olie: g[1], chips: g[2] };
   return {
     id, naam, kern, land: id === "UA-BEZET" ? "RU" : kern, hoofdstad, bevolking, infra, terrein, gewicht,
-    bouwslots: 0, civiel: 0, militair: 0, grondstoffen, buren, waarde: 0, verzet: id === "UA-BEZET" ? 30 : 0, voortgang: {},
+    bouwslots: 0, civiel: 0, militair: 0, grondstoffen, buren, zee, lon: COORD[id]?.[0] ?? 0, lat: COORD[id]?.[1] ?? 0, waarde: 0, verzet: id === "UA-BEZET" ? 30 : 0, voortgang: {},
     fort: fort ?? 0,
   };
 }

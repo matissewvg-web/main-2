@@ -59,6 +59,9 @@ export interface Region {
   grondstoffen: Record<Resource, number>; // productie per maand
   terrein: Terrain;
   buren: RegionId[]; // over land
+  zee: RegionId[]; // over zee (landing mogelijk, met straf)
+  lon: number;
+  lat: number;
   gewicht: number; // aandeel in de economie van het kernland bij de start
   waarde: number; // bbp (mld) dat bij overdracht verschuift
   verzet: number; // 0-100, alleen bij bezetting
@@ -219,6 +222,30 @@ export interface Country {
   tekorten: Record<Resource, number>; // tekort deze maand, 0-1 (voor de speler zichtbaar)
   wachttijd: Record<string, number>; // beurt waarop een besluit/kaart weer kan
   verliezen: number; // gesneuveld, duizend, totaal
+  persona: Persona | null; // alleen grootmachten met een AI-leider
+  geheugen: Herinnering[];
+}
+
+export interface Bericht {
+  beurt: number;
+  van: CountryId;
+  aan: CountryId;
+  soort: string;
+  tekst: string;
+}
+
+export interface Persona {
+  leider: string;
+  doelen: string[];
+  rodeLijnen: string[];
+  stijl: string;
+}
+
+export interface Herinnering {
+  beurt: number;
+  over: CountryId;
+  tekst: string;
+  gewicht: number; // + goed voor de relatie, - slecht
 }
 
 export interface Modifier {
@@ -255,6 +282,8 @@ export interface WorldState {
   situaties: Situation[];
   inlichtingen: Record<string, number>; // "A>B": hoe goed A zicht heeft op B, 0-100
   teller: number; // voor unieke id's
+  berichten: Bericht[]; // inbox: berichten van leiders (alleen tekst; gevolgen komen uit hun bevelen)
+  gesprekken: Record<string, { beurt: number; overtuiging: number }>; // "P>T": indruk uit een gesprek deze beurt
   speler: CountryId | null; // situaties van de speler wachten op een keuze, die van computerlanden niet
 }
 

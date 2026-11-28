@@ -9,6 +9,21 @@ import { inOorlog, kracht } from "../military/army.js";
 import { draagOver } from "../military/war.js";
 
 export const RESTWERELD_BBP = 40000;
+export const MAX_GEHEUGEN = 40;
+/** Hoeveel een gesprek een deal hoogstens kan verschuiven (in punten), hoe goed je ook praat. */
+export const MAX_OVERTUIGING = 3;
+
+/** Een land onthoudt wat een ander deed. Het geheugen verdwijnt niet na een paar beurten. */
+export function onthoud(tx: Tx, wie: CountryId, over: CountryId, tekst: string, gewicht: number): void {
+  const c = tx.state.landen[wie];
+  if (!c || wie === over) return;
+  c.geheugen.push({ beurt: tx.state.beurt, over, tekst, gewicht });
+  if (c.geheugen.length > MAX_GEHEUGEN) {
+    // Kleine dingen vergeten we eerst, grote dingen blijven.
+    const i = c.geheugen.reduce((best, h, j, arr) => (Math.abs(h.gewicht) < Math.abs(arr[best]!.gewicht) ? j : best), 0);
+    c.geheugen.splice(i, 1);
+  }
+}
 
 export function handelsaandeel(state: WorldState, a: CountryId, b: CountryId): number {
   const A = state.landen[a]!;
@@ -50,6 +65,12 @@ export function dealwaarde(state: WorldState, P: CountryId, T: CountryId, clausu
   const redenen: string[] = [];
   delen.push({ naam: `Vertrouwen in ${p.naam} (${rel.vertrouwen.toFixed(0)})`, waarde: rel.vertrouwen / 5 - 10 });
   delen.push({ naam: `Reputatie van ${p.naam} (${p.metrics.reputatie.toFixed(0)})`, waarde: (p.metrics.reputatie - 50) / 10 });
+  const gesprek = state.gesprekken[`${P}>${T}`];
+  if (gesprek && gesprek.beurt === state.beurt && gesprek.overtuiging !== 0) {
+    delen.push({ naam: "Indruk uit het gesprek met de leider", waarde: Math.max(-1, Math.min(1, gesprek.overtuiging)) * MAX_OVERTUIGING });
+  }
+  const herinnering = t.geheugen.filter((h) => h.over === P).reduce((sum, h) => sum + h.gewicht, 0);
+  if (herinnering !== 0) delen.push({ naam: `Wat ${t.naam} zich herinnert van ${p.naam}`, waarde: Math.max(-15, Math.min(15, herinnering * 0.5)) });
   const krachtP = kracht(p);
   const krachtT = Math.max(1, kracht(t));
   for (const c of clausules) {
@@ -173,6 +194,9 @@ export function voerDealUit(tx: Tx, P: CountryId, T: CountryId, clausules: Claus
   }
   tx.add(T, `vertrouwen.${P}`, 5, "Afspraak gemaakt", "diplomatie");
   tx.add(P, `vertrouwen.${T}`, 5, "Afspraak gemaakt", "diplomatie");
+  const wat = clausules.map((c) => c.soort.replace(/_/g, " ")).join(" + ");
+  onthoud(tx, T, P, `Afspraak gemaakt: ${wat}`, 2);
+  onthoud(tx, P, T, `Afspraak gemaakt: ${wat}`, 2);
 }
 
 export function heffEmbargoOp(tx: Tx, van: CountryId, tegen: CountryId): void {
@@ -198,6 +222,7 @@ export function stelEmbargoIn(tx: Tx, van: CountryId, tegen: CountryId, oorzaak:
     s.verdragen = s.verdragen.filter((t) => t !== h);
   }
   tx.add(tegen, `vertrouwen.${van}`, -20, `Embargo van ${s.landen[van]!.naam}`, "diplomatie");
+  onthoud(tx, tegen, van, "Stelde een embargo tegen ons in", -6);
   tx.event(van, `Embargo ingesteld tegen ${s.landen[tegen]!.naam}.`);
   tx.event(tegen, `${s.landen[van]!.naam} stelt een embargo in tegen ons.`);
 }
@@ -217,6 +242,7 @@ export function verklaarOorlog(tx: Tx, A: CountryId, D: CountryId): void {
   if (pact) {
     s.verdragen = s.verdragen.filter((t) => t !== pact);
     tx.add(A, "reputatie", -20, `Niet-aanvalsverdrag met ${s.landen[D]!.naam} gebroken`, "diplomatie");
+    for (const x of Object.keys(s.landen)) onthoud(tx, x, A, `Brak een niet-aanvalsverdrag met ${s.landen[D]!.naam}`, x === D ? -20 : -4);
   }
   // Bondgenoten van de aanvaller die met een verdediger verbonden zijn, verbreken die band.
   s.verdragen = s.verdragen.filter((t) => !(t.type === "alliantie" && ((t.a === A && verdedigers.includes(t.b)) || (t.b === A && verdedigers.includes(t.a)))));
@@ -231,6 +257,8 @@ export function verklaarOorlog(tx: Tx, A: CountryId, D: CountryId): void {
     const X = s.landen[x]!;
     if (X.regering === "democratie" && relatie(X, A).vertrouwen < 25 && !verdedigers.includes(x)) stelEmbargoIn(tx, x, A, `Sancties tegen ${a.naam}`);
   }
+  onthoud(tx, D, A, "Viel ons aan", -25);
+  for (const v of verdedigers) if (v !== D) onthoud(tx, v, A, `Viel onze bondgenoot ${s.landen[D]!.naam} aan`, -10);
   for (const v of verdedigers) tx.event(v, v === D ? `${a.naam} verklaart ons de oorlog!` : `We komen ${s.landen[D]!.naam} te hulp tegen ${a.naam} (verdrag).`);
   tx.event(A, `Oorlog met ${verdedigers.map((v) => s.landen[v]!.naam).join(", ")}.`);
 }

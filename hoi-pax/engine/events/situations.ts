@@ -6,7 +6,7 @@ import { bbpTotaal, type Tx } from "../core/ledger.js";
 import type { Country, CountryId, Situation, SituationOption, WorldState } from "../core/types.js";
 import { leen } from "../economy/budget.js";
 import { rating } from "../economy/credit.js";
-import { dealwaarde, heeftVerdrag, sluitVrede, voerDealUit } from "../diplomacy/diplomacy.js";
+import { dealwaarde, onthoud, heeftVerdrag, sluitVrede, voerDealUit } from "../diplomacy/diplomacy.js";
 import { vijanden } from "../industry/industry.js";
 import { inOorlog, kracht, mankrachtMax } from "../military/army.js";
 import { gecapituleerd } from "../military/war.js";
@@ -193,6 +193,7 @@ export const KAARTEN: Kaart[] = [
       { id: "weigeren", label: "Weigeren", uitleg: "Vertrouwen van de bondgenoot -20, reputatie -5", effect: (tx, id, sit) => {
         tx.add(String(sit.data?.van), `vertrouwen.${id}`, -20, "Liet ons in de steek", "diplomatie");
         tx.add(id, "reputatie", -5, "Bondgenoot in de steek gelaten", "diplomatie");
+        onthoud(tx, String(sit.data?.van), id, "Liet ons in de steek toen we werden aangevallen", -12);
       } },
     ],
     standaard: "weigeren",

@@ -21,7 +21,7 @@ import { RATING_MID, ruweKredietscore, SPREAD } from "../engine/economy/credit.j
 import { TAX_BASE } from "../engine/policy.js";
 import { markt } from "../engine/industry/industry.js";
 import { MAN_PER_DIVISIE, mankrachtMax, UITRUSTING_PER_DIVISIE } from "../engine/military/army.js";
-import { GRENZEN, LEGERS, maakRegio, MILITAIRE_FABRIEKEN, OPENHEID, REGIO_RIJEN, startEmbargos, startOorlogen, startRelatie, startVerdragen, STEUN_UITRUSTING, VERKIEZINGEN } from "./wereld2026.js";
+import { PERSONAS, ZEEGRENZEN, GRENZEN, LEGERS, maakRegio, MILITAIRE_FABRIEKEN, OPENHEID, REGIO_RIJEN, startEmbargos, startOorlogen, startRelatie, startVerdragen, STEUN_UITRUSTING, VERKIEZINGEN } from "./wereld2026.js";
 
 interface Rij {
   id: string;
@@ -152,6 +152,8 @@ function maakLand(r: Rij): Country {
     tekorten: { staal: 0, olie: 0, chips: 0 },
     wachttijd: {},
     verliezen: 0,
+    persona: PERSONAS[r.id] ?? null,
+    geheugen: [],
   };
 
   // IJking 1: belastingbasis zodat inkomsten = uitgaven - tekort - steun.
@@ -188,8 +190,13 @@ export function scenario2026(speler: string | null = null): WorldState {
     buren.set(a, [...(buren.get(a) ?? []), b]);
     buren.set(b, [...(buren.get(b) ?? []), a]);
   }
+  const zee = new Map<string, string[]>();
+  for (const [a, b] of ZEEGRENZEN) {
+    zee.set(a, [...(zee.get(a) ?? []), b]);
+    zee.set(b, [...(zee.get(b) ?? []), a]);
+  }
   const regios: WorldState["regios"] = {};
-  for (const rr of REGIO_RIJEN) regios[rr[0]] = maakRegio(rr, (buren.get(rr[0]) ?? []).sort());
+  for (const rr of REGIO_RIJEN) regios[rr[0]] = maakRegio(rr, (buren.get(rr[0]) ?? []).sort(), (zee.get(rr[0]) ?? []).sort());
 
   for (const c of Object.values(landen)) {
     const eigen = Object.values(regios).filter((x) => x.kern === c.id && x.land === c.id);
@@ -216,7 +223,7 @@ export function scenario2026(speler: string | null = null): WorldState {
   const state: WorldState = {
     beurt: 0, jaar: 2026, maand: 1, landen, wachtrij: [], modifiers: [], regios,
     oorlogen: startOorlogen(), frontorders: [], verdragen: startVerdragen(), embargos: startEmbargos(),
-    projecten: [], situaties: [], inlichtingen: {}, teller: 0, speler,
+    projecten: [], situaties: [], inlichtingen: {}, teller: 0, gesprekken: {}, berichten: [], speler,
   };
   for (const c of Object.values(landen)) c.leger.mankracht = Math.max(0, mankrachtMax(state, c.id) - c.leger.divisies * MAN_PER_DIVISIE);
   const m = markt(state);

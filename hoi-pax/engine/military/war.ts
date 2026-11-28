@@ -11,6 +11,8 @@ export const BREEDTE: Record<Terrain, number> = { vlak: 36, woestijn: 30, bos: 2
 export const VERDEDIGING: Record<Terrain, number> = { vlak: 1, woestijn: 1.1, bos: 1.3, berg: 1.6, stad: 1.5 };
 export const INGEGRAVEN = 1.2;
 export const FORT_BONUS = 0.25;
+export const LANDINGSBREEDTE = 12; // zoveel divisies kunnen tegelijk aan land
+export const LANDINGSSTRAF = 0.5; // geen vloot in deze versie: elke landing is zwaar
 
 /** Aanvoer in een regio voor een land: infrastructuur en afstand tot de hoofdstad over eigen gebied. */
 export function aanvoer(state: WorldState, regio: RegionId, id: CountryId): number {
@@ -45,7 +47,7 @@ export function effectief(n: number, breedte: number): number {
 }
 
 export function frontRegios(state: WorldState, id: CountryId): Region[] {
-  return Object.values(state.regios).filter((r) => r.land === id && r.buren.some((b) => {
+  return Object.values(state.regios).filter((r) => r.land === id && [...r.buren, ...r.zee].some((b) => {
     const br = state.regios[b];
     return br && vijanden(state, id, br.land);
   }));
@@ -78,13 +80,15 @@ export function verdedigers(state: WorldState, id: CountryId, orders: FrontOrder
 export function berekenGevecht(state: WorldState, o: FrontOrder, orders: FrontOrder[] = state.frontorders): Gevecht | null {
   const van = state.regios[o.van];
   const naar = state.regios[o.naar];
-  if (!van || !naar || van.land !== o.land || !van.buren.includes(o.naar)) return null;
+  if (!van || !naar || van.land !== o.land) return null;
+  const overZee = !van.buren.includes(o.naar);
+  if (overZee && !van.zee.includes(o.naar)) return null;
   const A = state.landen[o.land]!;
   const verdediger = naar.land;
   const D = state.landen[verdediger];
   if (!D || !vijanden(state, o.land, verdediger)) return null;
   const nD = verdedigers(state, verdediger, orders);
-  const breedte = BREEDTE[naar.terrein];
+  const breedte = overZee ? Math.min(LANDINGSBREEDTE, BREEDTE[naar.terrein]) : BREEDTE[naar.terrein];
   const supA = aanvoer(state, o.van, o.land);
   const supD = aanvoer(state, o.naar, verdediger);
   const delenAanval = [
@@ -93,6 +97,7 @@ export function berekenGevecht(state: WorldState, o: FrontOrder, orders: FrontOr
     { naam: "Organisatie", waarde: A.leger.organisatie / 100 },
     { naam: "Aanvoer", waarde: supA },
     { naam: "Ervaring", waarde: 1 + A.leger.ervaring },
+    ...(overZee ? [{ naam: "Landing vanaf zee", waarde: LANDINGSSTRAF }] : []),
   ];
   const delenVerdediging = [
     { naam: `Divisies (${nD.toFixed(1)}, frontbreedte ${breedte})`, waarde: effectief(nD, breedte) },

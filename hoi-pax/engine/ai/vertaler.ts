@@ -111,12 +111,12 @@ export function naarOrder(v: Vlak): Order | string {
 export function context(state: WorldState, id: CountryId): string {
   const c = state.landen[id]!;
   const eigen = Object.values(state.regios).filter((r) => r.land === id);
-  const vijandRegios = Object.values(state.regios).filter((r) => vijanden(state, id, r.land) && eigen.some((e) => e.buren.includes(r.id)));
+  const vijandRegios = Object.values(state.regios).filter((r) => vijanden(state, id, r.land) && eigen.some((e) => e.buren.includes(r.id) || e.zee.includes(r.id)));
   const lijn = (s: string) => s;
   return [
     lijn(`Speler: ${c.naam} (${id}), ${state.jaar}-${String(state.maand).padStart(2, "0")}.`),
     lijn(`Landen: ${Object.values(state.landen).map((x) => `${x.id}=${x.naam}`).join(", ")}.`),
-    lijn(`Eigen regio's: ${eigen.map((r) => `${r.id} (${r.naam}; grenst aan ${r.buren.join(", ")})`).join("; ")}.`),
+    lijn(`Eigen regio's: ${eigen.map((r) => `${r.id} (${r.naam}; grenst aan ${r.buren.join(", ")}${r.zee.length ? `; over zee ${r.zee.join(", ")}` : ""})`).join("; ")}.`),
     lijn(`Vijandelijke regio's aan het front: ${vijandRegios.map((r) => `${r.id} (${r.naam}, van ${r.land})`).join("; ") || "geen"}.`),
     lijn(`Huidige tarieven (%): ${TAXES.map((t) => `${t} ${(c.belasting[t] * 100).toFixed(1)}`).join(", ")}.`),
     lijn(`Huidige uitgaven (% bbp): ${SPENDING.map((p) => `${p} ${(c.uitgave[p] * 100).toFixed(1)}`).join(", ")}.`),

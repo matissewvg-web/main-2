@@ -2,7 +2,7 @@
 
 import { bbpTotaal, type Tx } from "../core/ledger.js";
 import type { CountryId, RegionId, TreatyType, WorldState } from "../core/types.js";
-import { dealwaarde, heeftVerdrag, heffEmbargoOp, stelEmbargoIn, verklaarOorlog, voerDealUit, type Clausule } from "../diplomacy/diplomacy.js";
+import { dealwaarde, onthoud, heeftVerdrag, heffEmbargoOp, stelEmbargoIn, verklaarOorlog, voerDealUit, type Clausule } from "../diplomacy/diplomacy.js";
 import { BESLUITEN, besluitStatus, kiesOptie, situatieOpties } from "../events/situations.js";
 import { BOUW, MAX_PROJECTEN, vijanden } from "../industry/industry.js";
 import { investeer, niveau } from "../intel/intel.js";
@@ -22,9 +22,10 @@ export type ExtraOrder =
   | { type: "verbreek"; met: CountryId; verdrag: TreatyType }
   | { type: "besluit"; id: string }
   | { type: "kies"; situatie: string; optie: string }
-  | { type: "inlichtingen"; doel: CountryId; bedrag: number };
+  | { type: "inlichtingen"; doel: CountryId; bedrag: number }
+  | { type: "gesprek"; met: CountryId; overtuiging: number; samenvatting: string };
 
-export const EXTRA_TYPES = new Set(["bouw", "rekruteer", "demobiliseer", "oorlog", "aanval", "stop_aanval", "embargo", "voorstel", "verbreek", "besluit", "kies", "inlichtingen"]);
+export const EXTRA_TYPES = new Set(["bouw", "rekruteer", "demobiliseer", "oorlog", "aanval", "stop_aanval", "embargo", "voorstel", "verbreek", "besluit", "kies", "inlichtingen", "gesprek"]);
 
 const nl1 = (x: number) => x.toFixed(1).replace(".", ",");
 
@@ -97,7 +98,7 @@ export function validateExtra(state: WorldState, id: CountryId, o: ExtraOrder): 
       omschrijving = `aanval met ${o.divisies} divisies van ${van?.naam ?? o.van} op ${naar?.naam ?? o.naar}`;
       if (!van || !naar) { r.push("Onbekende regio."); break; }
       if (van.land !== id) r.push(`${van.naam} is niet van jou.`);
-      if (!van.buren.includes(o.naar)) r.push(`${van.naam} grenst niet aan ${naar.naam}.`);
+      if (!van.buren.includes(o.naar) && !van.zee.includes(o.naar)) r.push(`${van.naam} grenst niet aan ${naar.naam}, ook niet over zee.`);
       if (!vijanden(state, id, naar.land)) r.push(`Je bent niet in oorlog met ${naam(naar.land)}.`);
       const elders = state.frontorders.filter((f) => f.land === id && f.naar !== o.naar).reduce((s, f) => s + f.divisies, 0);
       if (!(o.divisies > 0) || o.divisies + elders > c.leger.divisies) r.push(`Je hebt ${nl1(c.leger.divisies - elders)} divisies vrij.`);
@@ -151,6 +152,11 @@ export function validateExtra(state: WorldState, id: CountryId, o: ExtraOrder): 
       if (o.optie === "onderhandelen" && c.metrics.politiekKapitaal < 4) r.push("Onderhandelen kost 4 politiek kapitaal.");
       break;
     }
+    case "gesprek":
+      omschrijving = `gesprek met ${naam(o.met)}`;
+      bestaat(o.met);
+      if (!(o.overtuiging >= -1 && o.overtuiging <= 1)) r.push("Overtuiging moet tussen -1 en 1 liggen.");
+      break;
     case "inlichtingen":
       omschrijving = `${nl1(o.bedrag)} mld in inlichtingen over ${naam(o.doel)} (nu ${niveau(state, id, o.doel).toFixed(0)}/100)`;
       if (!bestaat(o.doel)) break;
@@ -204,6 +210,7 @@ export function applyExtra(tx: Tx, id: CountryId, o: ExtraOrder, oorzaak: string
         tx.event(id, `${s.landen[o.aan]!.naam} gaat akkoord (waarde voor hen ${d.waarde.toFixed(1).replace(".", ",")}, drempel ${d.drempel}).`);
       } else {
         tx.add(o.aan, `vertrouwen.${id}`, -1, "Voorstel afgewezen", "diplomatie");
+        onthoud(tx, o.aan, id, `Deed een voorstel dat we afwezen (${o.clausules.map((k) => k.soort).join(" + ")})`, 0);
         tx.event(id, `${s.landen[o.aan]!.naam} weigert (waarde voor hen ${d.waarde.toFixed(1).replace(".", ",")}, drempel ${d.drempel}).`);
       }
       break;
@@ -213,6 +220,7 @@ export function applyExtra(tx: Tx, id: CountryId, o: ExtraOrder, oorzaak: string
       const zwaar = o.verdrag === "alliantie" || o.verdrag === "garantie";
       tx.add(id, "reputatie", zwaar ? -15 : -5, oorzaak, "diplomatie");
       tx.add(o.met, `vertrouwen.${id}`, zwaar ? -30 : -10, `${c.naam} verbrak ons verdrag`, "diplomatie");
+      onthoud(tx, o.met, id, `Verbrak ons verdrag (${o.verdrag})`, zwaar ? -15 : -6);
       tx.event(id, `${o.verdrag} met ${s.landen[o.met]!.naam} verbroken.`);
       tx.event(o.met, `${c.naam} verbreekt het verdrag (${o.verdrag}).`);
       break;
@@ -231,6 +239,10 @@ export function applyExtra(tx: Tx, id: CountryId, o: ExtraOrder, oorzaak: string
     }
     case "inlichtingen":
       investeer(tx, id, o.doel, o.bedrag);
+      break;
+    case "gesprek":
+      s.gesprekken[`${id}>${o.met}`] = { beurt: s.beurt, overtuiging: o.overtuiging };
+      if (o.samenvatting) onthoud(tx, o.met, id, `Gesprek: ${o.samenvatting}`, o.overtuiging);
       break;
   }
 }

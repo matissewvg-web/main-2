@@ -15,6 +15,10 @@ import { ONRUST_DREMPEL } from "../engine/politics/stability.js";
 import { resolveTurn } from "../engine/turn.js";
 import Anthropic from "@anthropic-ai/sdk";
 import { vertaal } from "../engine/ai/vertaler.js";
+import { praat, type Gesprekbeurt } from "../engine/ai/leider.js";
+import { speelBeurt } from "../engine/ai/sessie.js";
+import { naarSave, uitSave } from "../engine/core/save.js";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { adviesraad } from "../engine/feedback/adviseurs.js";
 import { dealwaarde, heeftVerdrag, type Clausule } from "../engine/diplomacy/diplomacy.js";
 import { BESLUITEN, besluitStatus } from "../engine/events/situations.js";
@@ -280,7 +284,15 @@ function parseOrder(cmd: string, args: string[]): Order | string {
   return "?";
 }
 
-function volgende() {
+let aiAan = false;
+const gesprekken: Record<string, Gesprekbeurt[]> = {};
+
+function client(): Anthropic {
+  vertaalClient ??= new Anthropic();
+  return vertaalClient;
+}
+
+async function volgende() {
   for (const o of pending) {
     const chk = validate(state, speler, o);
     if (!chk.ok) console.log(rood(`Vervalt: ${chk.omschrijving}: ${chk.redenen.join(" ")}`));
@@ -288,7 +300,16 @@ function volgende() {
   vorigeSnap = snapshot(land());
   vorigeBegroting = berekenBegroting(land());
   const oud = state;
-  const r = resolveTurn(state, { ...computerOrders(state, speler), [speler]: pending });
+  let c: Anthropic | null = null;
+  if (aiAan) {
+    try { c = client(); } catch (e) { console.log(rood(`  AI-leiders uit: ${(e as Error).message}`)); aiAan = false; }
+    if (c) console.log(grijs("  De leiders van de grootmachten beraden zich..."));
+  }
+  const r = await speelBeurt(state, pending, c);
+  if (aiAan && r.leiders.length === 0 && r.aiFouten.length > 0) {
+    console.log(rood(`  Geen enkele AI-leider bereikbaar (${r.aiFouten[0]!.split("(").slice(1).join("(").replace(/\)$/, "")}). AI-leiders staan nu uit; alle landen volgen regels.`));
+    aiAan = false;
+  } else for (const f of r.aiFouten) console.log(grijs(`  (AI) ${f}`));
   state = r.state;
   laatsteKrant = kranten(oud, state, speler, r.events, r.ledger);
   pending = [];
@@ -306,6 +327,8 @@ function volgende() {
   const k = laatsteKrant[0];
   if (k?.koppen.length) console.log(grijs(`  ${k.naam}: `) + k.koppen.slice(0, 3).join(" · ") + grijs("  (meer: krant)"));
   topbalk();
+  const nieuw = state.berichten.filter((b) => b.aan === speler && b.beurt === state.beurt - 1);
+  for (const b of nieuw) console.log(`  ✉ ${vet(state.landen[b.van]!.naam)} (${b.soort}): ${b.tekst}`);
   if (state.situaties.some((x) => x.land === speler)) toonSituaties();
 }
 
@@ -436,12 +459,57 @@ function toonRelaties() {
   console.log(grijs(`  Reputatie ${nl(land().metrics.reputatie, 0)}/100. Voorstel doen: voorstel <LAND> <clausules> (bv. voorstel TR nonagressie geld:5)`));
 }
 
+function toonInbox() {
+  const mijn = state.berichten.filter((b) => b.aan === speler).slice(-15);
+  if (!mijn.length) return console.log("Geen berichten. Met 'ai aan' gaan de leiders van de grootmachten zelf handelen en schrijven.");
+  for (const b of mijn) console.log(`  ${grijs(`maand ${b.beurt + 1}`)} ${vet(state.landen[b.van]!.naam)} (${b.soort}): ${b.tekst}`);
+}
+
+async function gesprek(met: string, tekst: string) {
+  const L = state.landen[met];
+  if (!L || met === speler) return console.log("Met wie? bv. praat RU we willen praten over een staakt-het-vuren");
+  if (!L.persona) return console.log(`${L.naam} heeft geen AI-leider (alleen de grootmachten). Je kunt wel een formeel voorstel doen.`);
+  const voorstel = pending.find((o) => o.type === "voorstel" && o.aan === met);
+  try {
+    const hist = (gesprekken[met] ??= []);
+    const a = await praat(client(), state, met, speler, tekst, hist, voorstel?.type === "voorstel" ? voorstel.clausules : undefined);
+    hist.push({ rol: "speler", tekst }, { rol: "leider", tekst: a.antwoord });
+    console.log(`\n  ${vet(L.persona.leider)}: ${a.antwoord}`);
+    console.log(grijs(`  Indruk: ${a.overtuiging > 0.2 ? "overtuigend" : a.overtuiging < -0.2 ? "slecht gevallen" : "neutraal"} (${teken(a.overtuiging * 3)} punt op een voorstel deze maand; meer kan een gesprek niet doen).`));
+    pending = pending.filter((o) => !(o.type === "gesprek" && o.met === met));
+    // Het gesprek moet vóór het voorstel in de lijst staan, anders telt de indruk niet mee.
+    pending.unshift({ type: "gesprek", met, overtuiging: a.overtuiging, samenvatting: a.samenvatting });
+  } catch (e) {
+    console.log(rood(`  Gesprek lukt niet: ${(e as Error).message}`));
+  }
+}
+
+const SAVES = "saves";
+function opslaan(naam: string) {
+  if (!existsSync(SAVES)) mkdirSync(SAVES);
+  const pad = `${SAVES}/${naam || `${speler}-${state.jaar}-${String(state.maand).padStart(2, "0")}`}.json`;
+  writeFileSync(pad, naarSave(state, new Date().toISOString()));
+  console.log(`Opgeslagen: ${pad}`);
+}
+function laad(naam: string) {
+  if (!naam) {
+    const lijst = existsSync(SAVES) ? readdirSync(SAVES).filter((f) => f.endsWith(".json")) : [];
+    return console.log(lijst.length ? `Saves: ${lijst.map((f) => f.replace(".json", "")).join(", ")}` : "Nog geen saves.");
+  }
+  state = uitSave(readFileSync(`${SAVES}/${naam.replace(/\.json$/, "")}.json`, "utf8"));
+  speler = state.speler ?? speler;
+  pending = [];
+  vorigeLedger = [];
+  vorigeSnap = null;
+  console.log(`Geladen: ${naam}`);
+  topbalk();
+}
+
 let vertaalClient: Anthropic | null = null;
 async function vrijeTekst(tekst: string) {
   try {
-    vertaalClient ??= new Anthropic();
     console.log(grijs("  Vertaler denkt na..."));
-    const v = await vertaal(vertaalClient, state, speler, tekst);
+    const v = await vertaal(client(), state, speler, tekst);
     for (const f of v.fouten) console.log(rood(`  ${f}`));
     for (const x of v.onbegrepen) console.log(rood("  Niet in de catalogus: ") + x);
     if (v.vraag) console.log(`  Vraag van de vertaler: ${v.vraag}`);
@@ -481,6 +549,7 @@ Land en wereld
   oorlog <LAND> · aanval <VAN> <NAAR> <divisies> · stopaanval <NAAR>
   embargo <LAND> [uit] · voorstel <LAND> <clausules> · verbreek <LAND> <verdrag>
   besluit <id> · kies <nr> <optie> · inlichtingen <LAND> <mld>
+  ai aan|uit · praat <LAND> <tekst> · inbox · opslaan [naam] · laad [naam]
 Of typ gewoon wat je wilt ("verhoog de btw met 2 punt en bouw een fabriek in het oosten"):
 de AI-vertaler zet het om in bevelen, de engine rekent ze door.
 Elk bevel wordt eerst doorgerekend: je ziet de kost, of het kan, en wat het na 1, 3 en 12
@@ -520,7 +589,15 @@ async function main() {
           if (pending[i]) pending.splice(i, 1);
           break;
         }
-        case "v": case "volgende": volgende(); break;
+        case "v": case "volgende": await volgende(); break;
+        case "inbox": toonInbox(); break;
+        case "praat": await gesprek((args[0] ?? "").toUpperCase(), lijn.split(/\s+/).slice(2).join(" ")); break;
+        case "ai":
+          aiAan = args[0] !== "uit";
+          console.log(aiAan ? "AI-leiders aan: de grootmachten handelen elke 3 maanden zelf (of meteen bij dreiging). Dat kost API-tokens." : "AI-leiders uit: alle computerlanden volgen regels.");
+          break;
+        case "opslaan": opslaan(args[0] ?? ""); break;
+        case "laad": laad(args[0] ?? ""); break;
         case "stop": case "exit": rl.close(); return;
         case "land": toonLand((args[0] ?? "").toUpperCase()); break;
         case "kaart": toonKaart(); break;
