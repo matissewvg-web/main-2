@@ -2,6 +2,7 @@
 // som van delen die de speler vooraf allemaal ziet. Mooi praten (later, via de AI) kan de
 // waarde hoogstens een beetje schuiven, nooit omdraaien.
 
+import { buurlanden } from "../core/index.js";
 import { bbpTotaal, relatie, type Tx } from "../core/ledger.js";
 import type { CountryId, Region, RegionId, Treaty, TreatyType, WorldState } from "../core/types.js";
 import { embargoTussen, vijanden } from "../industry/industry.js";
@@ -306,7 +307,7 @@ export function relatiefase(tx: Tx, id: CountryId): void {
     let doel = c.basisAngst[ander] ?? 10;
     if (vijanden(s, id, ander)) doel = Math.max(doel, 85);
     else if (inOorlog(s, ander)) {
-      const buur = Object.values(s.regios).some((x) => x.land === id && x.buren.some((b) => s.regios[b]?.land === ander));
+      const buur = buurlanden(s, id).has(ander);
       if (buur) doel = Math.min(100, doel + 20);
     }
     const d = (doel - r.angst) * 0.05;

@@ -6,6 +6,7 @@
 import type { Region, Resource } from "../engine/core/types.js";
 import data from "./provincies.json" with { type: "json" };
 import { COORD, REGIO_RIJEN, ZEEGRENZEN } from "./wereld2026.js";
+import { EUROPA } from "./europa2026.js";
 
 interface Ruw {
   id: string;
@@ -31,6 +32,7 @@ export function afstand(a: { lon: number; lat: number }, b: { lon: number; lat: 
 export const HOOFDSTAD: Record<string, string> = {
   VS: "US-DC", CN: "CN-BJ", RU: "RU-MOW", UA: "UA-30", PL: "PL-MZ", DE: "DE-BE", FR: "FR-75", NL: "NL-NH",
   BE: "BE-BRU", VK: "GB-LND", JP: "JP-13", IN: "IN-DL", TR: "TR-06", IR: "IR-07",
+  ...Object.fromEntries(EUROPA.map((e) => [e.id, e.hoofdstad])),
 };
 
 /** Gebieden die feitelijk bezet zijn (bij de start in Russische handen). */

@@ -12,6 +12,9 @@ import { berekenBegroting } from "../engine/economy/budget.js";
 import { rating } from "../engine/economy/credit.js";
 import { quote } from "../engine/feedback/quote.js";
 import { BOUW, vijanden } from "../engine/industry/industry.js";
+import { dealwaarde, MAX_OVERTUIGING } from "../engine/diplomacy/diplomacy.js";
+import { BESLUITEN, besluitStatus } from "../engine/events/situations.js";
+import { antwoordOffline, besluitUitTekst, bevestigKeuze, kiesUitTekst, situatieAfzender, vraagVerduidelijking } from "../engine/gesprek/chat.js";
 import { dossier } from "../engine/intel/intel.js";
 import { berekenGevecht, breedte, verdedigers } from "../engine/military/war.js";
 import { kranten, type Krant } from "../engine/news/news.js";
@@ -43,7 +46,10 @@ let aiAan = false;
 let bezig = false;
 let snelheid = 0; // 0 = pauze, 1-3 = automatisch doorspelen
 let klok: ReturnType<typeof setTimeout> | null = null;
-const chat: Record<string, { rol: "speler" | "leider"; tekst: string }[]> = {};
+const chat: Record<string, W.Chatregel[]> = {};
+const sitChat: Record<string, W.Chatregel[]> = {};
+const kabinetChat: W.Chatregel[] = [];
+const SECRETARIS = "Secretaris van de ministerraad";
 
 function bewaar() {
   try { localStorage.setItem(OPSLAG, naarSave(state, new Date().toISOString())); } catch { /* geen opslag beschikbaar */ }
@@ -145,7 +151,7 @@ function hud() {
 // ── menubalk en vensters ─────────────────────────────────────────────────
 const MENU: [string, string][] = [
   ["overzicht", "Overzicht"], ["politiek", "Politiek"], ["economie", "Economie"], ["begroting", "Begroting"], ["leger", "Leger"],
-  ["diplomatie", "Diplomatie"], ["besluiten", "Besluiten"], ["krant", "Krant"], ["grafieken", "Grafieken"],
+  ["diplomatie", "Diplomatie"], ["besluiten", "Ministerraad"], ["krant", "Krant"], ["grafieken", "Grafieken"],
 ];
 
 function menubalk() {
@@ -173,13 +179,14 @@ function venster() {
     begroting: () => W.htmlBegroting(state, speler),
     leger: () => W.htmlLeger(state, speler),
     diplomatie: () => W.htmlDiplomatie(state, speler, chat),
-    besluiten: () => W.htmlBesluiten(state, speler),
+    besluiten: () => W.htmlBesluiten(state, speler, sitChat, kabinetChat),
     krant: () => W.htmlKrant(krant),
     grafieken: () => (state.geschiedenis.length >= 2 ? REEKSEN.map((r) => grafiekSvg(state.geschiedenis.slice(-120), r)).join("") : `<p class="zwak">Speel eerst een paar maanden; dan verschijnen hier je cijfers door de tijd.</p>`),
-    dossier: () => (dossierLand ? W.htmlDossier(state, speler, dossierLand) : ""),
+    dossier: () => (dossierLand ? W.htmlDossier(state, speler, dossierLand, chat[dossierLand] ?? []) : ""),
   };
   v.innerHTML = `<div class="vensterkop"><h1>${vlagje}${W.esc(titel)}</h1><button data-menu="sluit">Sluiten ✕</button></div><div class="kolommen">${(inhoud[menu] ?? (() => ""))()}</div>`;
   v.hidden = false;
+  v.querySelectorAll(".draad").forEach((d) => { d.scrollTop = d.scrollHeight; });
   if (menu === "grafieken" && state.geschiedenis.length >= 2) koppelGrafieken(v, state.geschiedenis.slice(-120), tip);
 }
 
@@ -293,6 +300,13 @@ async function bevel(tekst: string) {
     if (!v.bevelen.length) return modal(`<p>${meldingen.map(W.esc).join("<br>") || "Geen bevelen gevonden."}</p><div class="knoprij"><button data-sluit>Sluiten</button></div>`);
     for (const o of v.bevelen) await toonQuote(o);
   } catch (e) {
+    // Zonder server: wat de engine zelf in gewone taal herkent, gaat toch door.
+    const b = besluitUitTekst(tekst);
+    if (b) return toonQuote({ type: "besluit", id: b });
+    for (const sit of state.situaties.filter((x) => x.land === speler)) {
+      const i = kiesUitTekst(sit.opties, tekst);
+      if (i.zeker && i.optie) { modal(null); menu = "besluiten"; menubalk(); return antwoordSituatie(sit.id, tekst); }
+    }
     modal(`<p class="slecht">De vertaler werkt niet: ${W.esc((e as Error).message)}</p><p class="zwak">Start de server met een API-sleutel (ANTHROPIC_API_KEY of 'ant auth login'). Korte commando's werken altijd, bv. <code>belasting btw 23</code> of <code>project woningbouw</code>.</p><div class="knoprij"><button data-sluit>Sluiten</button></div>`);
   }
 }
@@ -361,18 +375,86 @@ function zetSnelheid(n: number) {
   if (n > 0) klok = setTimeout(tik, 200);
 }
 
+/** Zet de cursor terug in het invoerveld van een chat na het hertekenen. */
+function focusChat(selector: string) {
+  $<HTMLInputElement>(`${selector} input[name=tekst]`)?.focus();
+}
+
+/** Praten met elk land. De engine bepaalt wat ze tekenen; met AI-leider schrijft die het antwoord. */
 async function praatMet(land: CountryId, tekst: string) {
-  const voorstel = pending.find((o) => o.type === "voorstel" && o.aan === land);
-  try {
-    const a = await post<Gespreksantwoord>("/api/praat", { state, leider: land, speler, tekst, geschiedenis: chat[land] ?? [], voorstel: voorstel?.type === "voorstel" ? voorstel.clausules : undefined });
-    (chat[land] ??= []).push({ rol: "speler", tekst }, { rol: "leider", tekst: a.antwoord });
-    pending = pending.filter((o) => !(o.type === "gesprek" && o.met === land));
-    pending.unshift({ type: "gesprek", met: land, overtuiging: a.overtuiging, samenvatting: a.samenvatting });
-    menu = "diplomatie";
-  } catch (e) {
-    alert(`Gesprek lukt niet: ${(e as Error).message}`);
+  const c = state.landen[land]!;
+  const regels = (chat[land] ??= []);
+  const eerder = regels.map((r) => ({ rol: r.rol, tekst: r.tekst }));
+  regels.push({ rol: "speler", tekst });
+  const offline = antwoordOffline(state, land, speler, tekst);
+  let { antwoord, overtuiging, samenvatting } = offline;
+  menu = "dossier";
+  dossierLand = land;
+  if (aiAan && c.persona) {
+    regels.push({ rol: "leider", tekst: "…" });
+    venster();
+    try {
+      const a = await post<Gespreksantwoord>("/api/praat", { state, leider: land, speler, tekst, geschiedenis: eerder, voorstel: offline.voorstel?.clausules });
+      ({ antwoord, overtuiging, samenvatting } = a);
+    } catch { /* geen server: het antwoord van de engine blijft staan */ }
+    regels.pop();
   }
+  regels.push({ rol: "leider", tekst: antwoord });
+  pending = pending.filter((o) => !(o.type === "gesprek" && o.met === land));
+  if (overtuiging !== 0) pending.unshift({ type: "gesprek", met: land, overtuiging, samenvatting });
   alles();
+  focusChat(`[data-praat="${land}"]`);
+  if (offline.voorstel) {
+    const d = dealwaarde(state, speler, land, offline.voorstel.clausules);
+    const akkoord = d.redenen.length === 0 && d.waarde + overtuiging * MAX_OVERTUIGING >= d.drempel;
+    if (akkoord) {
+      regels.push({ rol: "leider", wie: "Jouw ministerie van Buitenlandse Zaken", tekst: "Er ligt een akkoord op tafel. We rekenen het door; bevestig om het formeel in te dienen." });
+      venster();
+      await toonQuote({ type: "voorstel", aan: land, clausules: offline.voorstel.clausules });
+    }
+  }
+}
+
+/** Antwoord op een situatie in eigen woorden. */
+function antwoordSituatie(id: string, tekst: string) {
+  const sit = state.situaties.find((x) => x.id === id);
+  if (!sit) return;
+  const regels = (sitChat[id] ??= []);
+  const wie = situatieAfzender(sit);
+  regels.push({ rol: "speler", tekst });
+  const i = kiesUitTekst(sit.opties, tekst);
+  const o = i.zeker ? sit.opties.find((x) => x.id === i.optie) : undefined;
+  if (!o) {
+    regels.push({ rol: "leider", wie, tekst: vraagVerduidelijking(sit, i) });
+    venster();
+    focusChat(`[data-situatie="${id}"]`);
+    return;
+  }
+  regels.push({ rol: "leider", wie, tekst: bevestigKeuze(sit, o) });
+  venster();
+  void toonQuote({ type: "kies", situatie: id, optie: o.id });
+}
+
+/** De ministerraad: besluiten, open situaties en (met AI) alle andere opdrachten in eigen woorden. */
+async function kabinetZeg(tekst: string) {
+  kabinetChat.push({ rol: "speler", tekst });
+  const zeg = (t: string) => { kabinetChat.push({ rol: "leider", wie: SECRETARIS, tekst: t }); venster(); focusChat("[data-kabinet]"); };
+  const woorden = tekst.trim().split(/\s+/);
+  if (COMMANDO_ORDERS.includes((woorden[0] ?? "").toLowerCase())) { zeg("Komt eraan, we rekenen het door."); return bevel(tekst); }
+  const b = besluitUitTekst(tekst);
+  if (b) {
+    const besluit = BESLUITEN.find((x) => x.id === b)!;
+    const reden = besluitStatus(state, speler, besluit);
+    if (reden) return zeg(`${besluit.naam}: dat kan nu niet. ${reden}`);
+    zeg(`${besluit.naam}: het kabinet bereidt het voor. Dit kost ${besluit.kostPK} politiek kapitaal. Hier is de doorrekening.`);
+    return toonQuote({ type: "besluit", id: b });
+  }
+  for (const sit of state.situaties.filter((x) => x.land === speler)) {
+    const i = kiesUitTekst(sit.opties, tekst);
+    if (i.zeker && i.optie) { zeg(`Dat gaat over "${sit.titel}". Ik geef het door.`); return antwoordSituatie(sit.id, tekst); }
+  }
+  if (aiAan) { zeg("Ik laat de juristen het omzetten in concrete maatregelen."); return bevel(tekst); }
+  zeg("Dat kan ik zonder AI-vertaler niet omzetten in een maatregel. Noem een besluit (pensioenen, privatisering, investeringsplan, mobilisatie, noodtoestand, rantsoenering, oorlogsobligaties) of geef een kort bevel, zoals 'belasting btw 19' of 'project woningbouw'. Praten met andere landen kan altijd: klik op een land.");
 }
 
 // ── gebeurtenissen ───────────────────────────────────────────────────────
@@ -431,9 +513,12 @@ document.addEventListener("submit", (e) => {
     const inp = $<HTMLInputElement>("#bevel");
     const tekst = inp.value.trim();
     if (tekst) { inp.value = ""; void bevel(tekst); }
-  } else if (f.dataset.praat) {
+  } else {
     const tekst = (new FormData(f).get("tekst") ?? "").toString().trim();
-    if (tekst) void praatMet(f.dataset.praat, tekst);
+    if (!tekst) return;
+    if (f.dataset.praat) void praatMet(f.dataset.praat, tekst);
+    else if (f.dataset.situatie) antwoordSituatie(f.dataset.situatie, tekst);
+    else if (f.dataset.kabinet) void kabinetZeg(tekst);
   }
 });
 
@@ -458,8 +543,9 @@ function uitleg() {
   modal(`<h2>Hoe speel je</h2>
     <ol class="uitleg">
       <li><b>Bovenaan staat je land.</b> Beweeg over een getal: je ziet waarom het vorige maand veranderde, per oorzaak.</li>
-      <li><b>De menubalk opent vensters</b> over de kaart: Politiek (kabinet, parlement), Economie (projecten, centrale bank), Begroting, Leger, Diplomatie, Besluiten.</li>
-      <li><b>Geef bevelen</b> met de knoppen in de vensters, door een provincie aan te klikken, of typ onderaan: <code>belasting btw 23</code>, <code>project woningbouw</code>, <code>benoem financien 2</code>. Met een API-sleutel kun je ook gewoon schrijven wat je wilt.</li>
+      <li><b>De menubalk opent vensters</b> over de kaart: Politiek (kabinet, parlement), Economie (projecten, centrale bank), Begroting, Leger, Diplomatie, Ministerraad (crises en besluiten).</li>
+      <li><b>Alles gaat via gesprekken.</b> Crises verschijnen in de <b>Ministerraad</b> als bericht: antwoord in je eigen woorden ("geef ze hun loonsverhoging", "stuur de politie"). Klik een land en praat met de regering ("handelsverdrag?", "wij betalen 5 miljard voor een alliantie"): zij antwoorden volgens hun eigen belang, en een akkoord wordt meteen doorgerekend.</li>
+      <li><b>Korte bevelen</b> typ je onderaan: <code>belasting btw 23</code>, <code>project woningbouw</code>, <code>benoem financien 2</code>. Met een API-sleutel kun je daar ook gewoon schrijven wat je wilt.</li>
       <li><b>Elk bevel wordt eerst doorgerekend.</b> Je ziet de kost, de stemming in het parlement, en wat het na 1, 3 en 12 maanden doet tegenover niets doen. Pas na Bevestigen gaat het door.</li>
       <li><b>Geen dobbelsteen.</b> Alles volgt uit de toestand. Wat je niet kent, is wat andere landen van plan zijn en hun echte cijfers (je ziet ze als bandbreedte).</li>
       <li><b>De tijd:</b> Maand ▸ speelt één maand; ▶ ▶▶ ▶▶▶ spelen door en stoppen vanzelf bij een beslissing of oorlog. Spatie = pauze, Esc sluit vensters.</li>

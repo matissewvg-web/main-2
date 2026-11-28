@@ -8,11 +8,18 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { geoArea, geoCentroid } from "d3-geo";
 import type { Feature, FeatureCollection, Geometry } from "geojson";
 import { topology } from "topojson-server";
-import { feature, neighbors } from "topojson-client";
+import { feature, merge, neighbors } from "topojson-client";
 import { presimplify, quantile, simplify } from "topojson-simplify";
 import type { GeometryCollection, Topology } from "topojson-specification";
 
-const A3: Record<string, string> = { USA: "VS", CHN: "CN", RUS: "RU", DEU: "DE", FRA: "FR", GBR: "VK", JPN: "JP", IND: "IN", TUR: "TR", POL: "PL", NLD: "NL", BEL: "BE", IRN: "IR", UKR: "UA" };
+const A3: Record<string, string> = {
+  USA: "VS", CHN: "CN", RUS: "RU", DEU: "DE", FRA: "FR", GBR: "VK", JPN: "JP", IND: "IN", TUR: "TR", POL: "PL", NLD: "NL", BEL: "BE", IRN: "IR", UKR: "UA",
+  ESP: "ES", PRT: "PT", ITA: "IT", IRL: "IE", ISL: "IS", NOR: "NO", SWE: "SE", FIN: "FI", DNK: "DK", EST: "EE", LVA: "LV", LTU: "LT", BLR: "BY",
+  MDA: "MD", ROU: "RO", BGR: "BG", GRC: "GR", SRB: "RS", HRV: "HR", BIH: "BA", SVN: "SI", MKD: "MK", ALB: "AL", MNE: "ME", KOS: "XK",
+  AUT: "AT", CHE: "CH", CZE: "CZ", SVK: "SK", HUN: "HU", LUX: "LU", MLT: "MT", CYP: "CY",
+};
+/** Landen met zeer veel kleine eenheden: samenvoegen tot hun (statistische) regio. */
+const SAMENVOEGEN = new Set(["SI", "LV", "MK", "MT", "XK"]);
 
 const bron = process.argv[2];
 if (!bron) throw new Error("Geef het pad naar ne_10m_admin_1_states_provinces.geojson");
@@ -25,15 +32,38 @@ for (const f of fc.features) {
   const land = A3[String(p.adm0_a3)];
   if (!land) continue;
   const lat = Number(p.latitude);
-  // Overzeese gebieden van Frankrijk en Nederland vallen buiten het spel.
+  // Overzeese gebieden van Frankrijk, Nederland, Spanje (Canarische Eilanden blijven) en Portugal vallen buiten het spel.
   if ((land === "FR" || land === "NL") && lat < 36) continue;
+  if (land === "ES" && (String(p.name).includes("Ceuta") || String(p.name).includes("Melilla"))) continue;
   let id = String(p.iso_3166_2 || p.adm1_code).replace(/[^A-Za-z0-9-]/g, "");
   if (gezien.has(id)) id = `${id}-${String(p.adm1_code).replace(/[^A-Za-z0-9]/g, "")}`;
   gezien.add(id);
   // De Krim en Sevastopol staan bij Natural Earth onder Rusland (feitelijk), maar zijn Oekraïens kerngebied.
   const kern = id === "UA-43" || id === "UA-40" ? "UA" : land;
   const naam = String(p.name_nl || p.name || id);
-  gekozen.push({ type: "Feature", id, geometry: f.geometry, properties: { id, naam, land, kern, opp: geoArea(f as Feature) * 6371 * 6371 } });
+  const groep = SAMENVOEGEN.has(land) ? String(p.region || p.name) : null;
+  gekozen.push({ type: "Feature", id, geometry: f.geometry, properties: { id, naam, land, kern, groep, opp: geoArea(f as Feature) * 6371 * 6371 } });
+}
+
+// Samenvoegen per groep met topojson-merge (gedeelde binnengrenzen verdwijnen).
+{
+  const samen = gekozen.filter((f) => f.properties.groep);
+  const rest = gekozen.filter((f) => !f.properties.groep);
+  const t = topology({ s: { type: "FeatureCollection", features: samen } as FeatureCollection }, 1e6) as unknown as Topology;
+  const geos = (t.objects.s as GeometryCollection).geometries;
+  const groepen = new Map<string, number[]>();
+  samen.forEach((f, i) => {
+    const k = `${f.properties.land}|${f.properties.groep}`;
+    groepen.set(k, [...(groepen.get(k) ?? []), i]);
+  });
+  for (const [k, idx] of groepen) {
+    const [land, groep] = k.split("|") as [string, string];
+    const geometry = merge(t as never, idx.map((i) => geos[i]) as never) as unknown as Geometry;
+    const id = `${land}-${groep.normalize("NFD").replace(/[^A-Za-z0-9]/g, "").slice(0, 14)}`;
+    rest.push({ type: "Feature", id, geometry, properties: { id, naam: groep, land, kern: land, opp: geoArea({ type: "Feature", geometry, properties: {} } as Feature) * 6371 * 6371 } });
+  }
+  gekozen.length = 0;
+  gekozen.push(...rest);
 }
 
 // d3-geo verwacht ringen met de klok mee; een omgekeerde ring vult de hele wereld. Draai ze om.

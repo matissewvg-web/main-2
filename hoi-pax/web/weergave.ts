@@ -1,6 +1,7 @@
 // HTML voor panelen en de vooruitblik. Alle tekst wordt ge-escaped: berichten van AI-leiders
 // en namen komen nooit als HTML in de pagina.
 
+import { situatieAfzender, situatieOpening } from "../engine/gesprek/chat.js";
 import { bbpTotaal } from "../engine/core/ledger.js";
 import { FACTIONS, LAWS, SPENDING, TAXES, type CountryId, type LedgerEntry, type StatKey, type WorldState } from "../engine/core/types.js";
 import { dealwaarde, type Clausule } from "../engine/diplomacy/diplomacy.js";
@@ -185,15 +186,15 @@ export function htmlDiplomatie(state: WorldState, speler: CountryId, chat: Recor
     return `<tr><td><a href="#" data-land="${c.id}">${esc(c.naam)}</a></td><td class="n">${nl(zij.vertrouwen, 0)}</td><td class="n">${nl(zij.angst, 0)}</td><td class="n">${nl(r.vertrouwen, 0)}</td><td class="zwak">${esc([...verdragen, ...(emb ? ["embargo"] : [])].join(", "))}</td></tr>`;
   }).join("");
   const inbox = state.berichten.filter((b) => b.aan === speler).slice(-10).reverse().map((b) => `<div class="bericht"><b>${esc(state.landen[b.van]!.naam)}</b> <span class="zwak">(${esc(b.soort)}, maand ${b.beurt + 1})</span><br>${esc(b.tekst)}</div>`).join("");
-  const gesprekken = Object.entries(chat).map(([land, h]) => `<div class="kaartje chat"><span class="titel">Gesprek met ${esc(state.landen[land]!.naam)}</span>${h.map((g) => `<div class="${g.rol === "speler" ? "ik" : ""}">${g.rol === "speler" ? "Jij" : esc(state.landen[land]!.persona?.leider ?? land)}: ${esc(g.tekst)}</div>`).join("")}</div>`).join("");
+  const gesprekken = Object.entries(chat).map(([land, h]) => `<div class="kaartje chat"><span class="titel"><a href="#" data-land="${land}">Gesprek met ${esc(state.landen[land]!.naam)}</a></span><div class="draad">${h.slice(-2).map((g) => `<div class="ballon ${g.rol === "speler" ? "ik" : "zij"}">${esc(g.tekst)}</div>`).join("")}</div></div>`).join("");
   return `<h2>Diplomatie</h2>
   <table><tr><th>Land</th><th class="n" title="Hoe zij jou vertrouwen">Zij: vertr.</th><th class="n">angst</th><th class="n">Jij: vertr.</th><th>Verdragen</th></tr>${rijen}</table>
-  <p class="zwak">Reputatie ${nl(ik.metrics.reputatie, 0)}. Klik een land voor het dossier, een voorstel of een gesprek.</p>
+  <p class="zwak">Reputatie ${nl(ik.metrics.reputatie, 0)}. Klik een land om met de regering te praten: vraag wat je wilt, zij antwoorden volgens hun eigen belang.</p>
   <h3>Inbox</h3>${inbox || `<p class="zwak">Geen berichten. Zet de AI-leiders aan om de grootmachten zelf te laten handelen en schrijven.</p>`}
   ${gesprekken ? `<h3>Gesprekken</h3>${gesprekken}` : ""}`;
 }
 
-export function htmlDossier(state: WorldState, speler: CountryId, id: CountryId): string {
+export function htmlDossier(state: WorldState, speler: CountryId, id: CountryId, gesprek: Chatregel[] = []): string {
   const c = state.landen[id]!;
   const d = dossier(state, speler, id);
   const band = (x: { laag: number; hoog: number }, k = 0) => (x.hoog - x.laag < 1e-9 ? nl(x.laag, k) : `${nl(x.laag, k)}–${nl(x.hoog, k)}`);
@@ -203,25 +204,37 @@ export function htmlDossier(state: WorldState, speler: CountryId, id: CountryId)
   <tr><td>Divisies</td><td class="n">${band(d.divisies)}</td></tr><tr><td>Uitrusting</td><td class="n">${band({ laag: d.uitrusting.laag * 100, hoog: d.uitrusting.hoog * 100 })}%</td></tr>
   <tr><td>Stabiliteit · oorlogssteun</td><td class="n">${band(d.stabiliteit)} · ${band(d.oorlogssteun)}</td></tr></table>
   ${c.persona ? `<h3>Doelen en rode lijnen (publiek bekend)</h3><p>${esc(c.persona.doelen.join(" · "))}</p><p class="slecht">${esc(c.persona.rodeLijnen.join(" · "))}</p>` : ""}
-  <h3>Acties</h3>
+  <h3>Gesprek met ${esc(c.persona?.leider ?? `de regering van ${c.naam}`)}</h3>
+  ${htmlDraad([{ rol: "leider", tekst: oorlog ? `We zijn in oorlog. Als u over vrede wilt praten, zeg het.` : `U spreekt met ${c.persona?.leider ?? `de regering van ${c.naam}`}. Waar wilt u het over hebben? Handel, veiligheid, geld, sancties: zeg het gewoon.` }, ...gesprek], `data-praat="${id}"`, "Bv. 'zullen we een handelsverdrag sluiten?' of 'wij betalen 5 miljard voor een alliantie'", c.persona?.leider ?? c.naam)}
+  <p class="zwak">Wat ze toezeggen, volgt uit hun eigen berekening (vertrouwen, belang, angst). Een akkoord wordt meteen doorgerekend; toon helpt een beetje, dreigen kost.</p>
+  <h3>Harde maatregelen</h3>
   <div class="knoprij">
-    <button data-cmd="voorstel ${id} handelsverdrag">Handelsverdrag</button><button data-cmd="voorstel ${id} nonagressie">Niet-aanvalsverdrag</button>
-    <button data-cmd="voorstel ${id} alliantie">Alliantie</button><button data-cmd="voorstel ${id} garantie_van_mij">Garantie geven</button>
-    ${oorlog ? `<button data-cmd="voorstel ${id} vrede">Witte vrede</button>` : `<button data-cmd="oorlog ${id}">Oorlog verklaren</button>`}
+    ${oorlog ? "" : `<button data-cmd="oorlog ${id}">Oorlog verklaren</button>`}
     <button data-cmd="embargo ${id}">Embargo</button><button data-cmd="embargo ${id} uit">Embargo opheffen</button>
     <button data-cmd="inlichtingen ${id} 2">Inlichtingen (2 mld)</button>
-  </div>
-  ${c.persona ? `<h3>Gesprek met de leider</h3><form data-praat="${id}" class="knoprij"><input name="tekst" placeholder="Wat wil je zeggen?" style="flex:1"><button>Zeg</button></form><p class="zwak">Een gesprek is nooit bindend en verschuift een voorstel deze maand hoogstens 3 punten.</p>` : ""}`;
+  </div>`;
 }
 
-export function htmlBesluiten(state: WorldState, speler: CountryId): string {
-  const sits = state.situaties.filter((x) => x.land === speler).map((x) => `<div class="kaartje"><span class="titel">${esc(x.titel)}</span> <span class="zwak">(beslis binnen ${x.deadline - state.beurt} mnd, anders ${esc(x.standaard)})</span><p>${esc(x.tekst)}</p>
-    ${x.opties.map((o) => `<div class="knoprij"><button data-kies="${x.id}|${o.id}">${esc(o.label)}</button><span class="zwak">${esc(o.uitleg)}</span></div>`).join("")}</div>`).join("");
-  const bes = BESLUITEN.map((b) => {
-    const reden = besluitStatus(state, speler, b);
-    return `<div class="kaartje"><span class="titel">${esc(b.naam)}</span> <span class="zwak">${b.kostPK} PK</span><br>${esc(b.uitleg)}<br>${reden ? `<span class="slecht">${esc(reden)}</span>` : `<button data-cmd="besluit ${b.id}">Nemen</button>`}</div>`;
+export type Chatregel = { rol: "speler" | "leider"; tekst: string; wie?: string };
+
+/** Een chatdraad met tekstballonnen en een invoerveld. */
+export function htmlDraad(regels: Chatregel[], form: string, placeholder: string, ander: string): string {
+  const ballonnen = regels.map((g) => `<div class="ballon ${g.rol === "speler" ? "ik" : "zij"}"><span class="wie">${esc(g.rol === "speler" ? "Jij" : g.wie ?? ander)}</span>${esc(g.tekst)}</div>`).join("");
+  return `<div class="draad">${ballonnen}</div><form ${form} class="chatinvoer"><input name="tekst" placeholder="${esc(placeholder)}" autocomplete="off"><button>Stuur</button></form>`;
+}
+
+export function htmlBesluiten(state: WorldState, speler: CountryId, sitChat: Record<string, Chatregel[]>, kabinet: Chatregel[]): string {
+  const sits = state.situaties.filter((x) => x.land === speler).map((x) => {
+    const wie = situatieAfzender(x);
+    const regels: Chatregel[] = [{ rol: "leider", wie, tekst: situatieOpening(x) }, ...(sitChat[x.id] ?? [])];
+    return `<div class="kaartje chat"><span class="titel">${esc(x.titel)}</span> <span class="zwak">· nog ${x.deadline - state.beurt} mnd, zonder antwoord: ${esc(x.opties.find((o) => o.id === x.standaard)?.label.toLowerCase() ?? x.standaard)}</span>
+      ${htmlDraad(regels, `data-situatie="${x.id}"`, "Antwoord in je eigen woorden…", wie)}</div>`;
   }).join("");
-  return `<h2>Situaties</h2>${sits || `<p class="zwak">Geen open situaties.</p>`}<h2>Besluiten</h2>${bes}`;
+  const beschikbaar = BESLUITEN.filter((b) => !besluitStatus(state, speler, b));
+  const kab = htmlDraad(
+    [{ rol: "leider", wie: "Secretaris van de ministerraad", tekst: `Het kabinet luistert. Zeg wat u wilt, bijvoorbeeld een besluit of een maatregel.${beschikbaar.length ? ` Op dit moment kan het kabinet onder meer: ${beschikbaar.map((b) => `${b.naam.toLowerCase()} (${b.kostPK} PK)`).join(", ")}.` : ""}` }, ...kabinet],
+    `data-kabinet="1"`, "Bv. 'we verhogen de pensioenleeftijd' of 'verlaag de btw naar 19'", "Secretaris van de ministerraad");
+  return `<h2>Situaties</h2>${sits || `<p class="zwak">Geen open situaties.</p>`}<h2>Ministerraad</h2><div class="kaartje chat">${kab}</div>`;
 }
 
 export function htmlKrant(kranten: Krant[]): string {

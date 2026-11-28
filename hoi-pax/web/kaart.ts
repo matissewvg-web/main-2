@@ -16,6 +16,10 @@ import { ISO_NUM } from "../scenario/wereld2026.js";
 export const KLEUR: Record<CountryId, string> = {
   VS: "#3d6fb6", CN: "#b8403a", RU: "#6b4a3c", DE: "#8c96a0", FR: "#4f74c8", VK: "#a9436a", JP: "#d98282", IN: "#d98a3a",
   TR: "#2f9184", PL: "#c25269", NL: "#ee7a1c", BE: "#c9aa2f", IR: "#47904a", UA: "#d9bf45",
+  ES: "#d4a03a", PT: "#3f8f5f", IT: "#5f9f6a", IE: "#6fbf73", IS: "#7fa7c9", NO: "#b85a5a", SE: "#4f8fbf", FI: "#e8e4dc",
+  DK: "#c05a50", EE: "#5a86b8", LV: "#9a4a52", LT: "#c2a23a", BY: "#8a6f5a", MD: "#9b6fb0", RO: "#4a7fb5", BG: "#5aa07a",
+  GR: "#6a9fd4", RS: "#8a5aa0", HR: "#c0606a", BA: "#d0b060", SI: "#7a9a5a", MK: "#e07040", AL: "#8a3a3a", ME: "#b07a40",
+  XK: "#5a70b0", AT: "#d88080", CH: "#c04040", CZ: "#5a7ab0", SK: "#e0a060", HU: "#7a9a6a", LU: "#80b0d0", MT: "#d0d0d0", CY: "#c08a50",
 };
 
 const NS = "http://www.w3.org/2000/svg";
@@ -146,7 +150,7 @@ function bouw(svg: SVGSVGElement, h: KaartHandlers) {
     zoom.appendChild(laag[naam]!);
   }
   for (const f of achtergrond.features) {
-    if (SPEL_ISO.has(String(f.id))) continue;
+    if (f.id === undefined || SPEL_ISO.has(String(f.id))) continue;
     const d = pad(f as Feature);
     if (d) laag.achter!.appendChild(el("path", { d, class: "achterland" }));
   }

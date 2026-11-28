@@ -1,5 +1,6 @@
+import { buurlanden } from "../core/index.js";
 import type { Tx } from "../core/ledger.js";
-import { TEKORT_LABEL, TEKORT_STRAF, vijanden } from "../industry/industry.js";
+import { TEKORT_LABEL, TEKORT_STRAF } from "../industry/industry.js";
 import { RESOURCES, SECTORS, type WorldState, type Country, type CountryId, type Modifier, type Sector } from "../core/types.js";
 import { rating, SPREAD } from "./credit.js";
 import { monetairGroei } from "./monetair.js";
@@ -54,10 +55,15 @@ export function groeidelen(c: Country, s: Sector, tekortPct: number, modifiers: 
 
 /** Is er gevochten op (of aan de rand van) eigen grondgebied: een vijand grenst aan een eigen regio. */
 export function oorlogOpEigenGrond(state: WorldState, id: CountryId): boolean {
-  return Object.values(state.regios).some((r) => r.land === id && r.buren.some((b) => {
-    const br = state.regios[b];
-    return br !== undefined && vijanden(state, id, br.land);
-  }));
+  // Snel: wie met niemand in oorlog is, heeft geen front.
+  const vijand = new Set<string>();
+  for (const w of state.oorlogen) {
+    if (w.aanvallers.includes(id)) w.verdedigers.forEach((x) => vijand.add(x));
+    if (w.verdedigers.includes(id)) w.aanvallers.forEach((x) => vijand.add(x));
+  }
+  if (!vijand.size) return false;
+  for (const v of buurlanden(state, id)) if (vijand.has(v)) return true;
+  return false;
 }
 
 export const LANGE_TERMIJN_GROEI = 1.5;

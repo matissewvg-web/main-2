@@ -2,6 +2,7 @@
 // divisies (begrensd door de frontbreedte) × uitrusting × organisatie × aanvoer × ervaring,
 // tegen een verdediger met terrein- en vestingbonus. Boven 1 schuift het front op, eronder niet.
 
+import { wisIndex } from "../core/index.js";
 import { bbpTotaal, type Tx } from "../core/ledger.js";
 import { SECTORS, type CountryId, type FrontOrder, type Region, type RegionId, type Terrain, type WorldState } from "../core/types.js";
 import { MAN_PER_DIVISIE, UITRUSTING_PER_DIVISIE, vulling } from "./army.js";
@@ -146,6 +147,7 @@ export function draagOver(tx: Tx, regio: RegionId, nieuw: CountryId, oorzaak: st
     for (const sec of SECTORS) tx.add(nieuw, `bbp.${sec}`, (winst * N.bbp[sec]) / tot, `${r.naam} ${nieuw === r.kern ? "bevrijd" : "bezet"}`, "oorlog");
   }
   r.land = nieuw;
+  wisIndex(s);
   r.voortgang = {};
   r.verzet = nieuw === r.kern ? 0 : 30;
   s.frontorders = s.frontorders.filter((o) => !(o.naar === regio) && !(o.van === regio && o.land !== nieuw));

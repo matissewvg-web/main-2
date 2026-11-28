@@ -2,6 +2,7 @@
 // Uitrusting wordt betaald uit het defensiebudget (geen aparte kaspost), dus wie het leger
 // laat groeien zonder defensie te verhogen, ziet de organisatie zakken.
 
+import { regiosVan } from "../core/index.js";
 import { bbpTotaal, type Tx } from "../core/ledger.js";
 import type { Country, CountryId, WorldState } from "../core/types.js";
 import { ministerEffect } from "../politics/kabinet.js";
@@ -16,7 +17,7 @@ const DIENSTPLICHT: Record<string, number> = { vrijwillig: 0.01, beperkt: 0.03, 
 
 export function bevolking(state: WorldState, id: CountryId): number {
   let b = 0;
-  for (const r of Object.values(state.regios)) if (r.land === id && r.kern === id) b += r.bevolking;
+  for (const r of regiosVan(state, id)) if (r.kern === id) b += r.bevolking;
   return b;
 }
 
@@ -28,8 +29,7 @@ export function mankrachtMax(state: WorldState, id: CountryId): number {
 export function fabrieken(state: WorldState, id: CountryId): { civiel: number; militair: number } {
   let civiel = 0;
   let militair = 0;
-  for (const r of Object.values(state.regios)) {
-    if (r.land !== id) continue;
+  for (const r of regiosVan(state, id)) {
     const f = r.kern === id ? 1 : 0.5; // bezet gebied werkt half
     civiel += r.civiel * f;
     militair += r.militair * f;

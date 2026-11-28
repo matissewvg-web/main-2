@@ -3,6 +3,7 @@
 // ingekocht bij landen met een overschot en bij de rest van de wereld, behalve bij wie een
 // embargo heeft of met wie je in oorlog bent. Wat niet binnenkomt, is een tekort in procenten.
 
+import { regiosVan } from "../core/index.js";
 import type { Tx } from "../core/ledger.js";
 import { RESOURCES, type CountryId, type Resource, type WorldState } from "../core/types.js";
 import { fabrieken, inOorlog } from "../military/army.js";
@@ -32,8 +33,7 @@ export function behoefte(state: WorldState, id: CountryId): Record<Resource, num
 
 export function productie(state: WorldState, id: CountryId): Record<Resource, number> {
   const p: Record<Resource, number> = { staal: 0, olie: 0, chips: 0 };
-  for (const r of Object.values(state.regios)) {
-    if (r.land !== id) continue;
+  for (const r of regiosVan(state, id)) {
     const f = r.kern === id ? 1 : 0.5;
     for (const g of RESOURCES) p[g] += r.grondstoffen[g] * f;
   }

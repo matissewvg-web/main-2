@@ -4,11 +4,11 @@ Grand strategy in 2026: de engine rekent, de AI (later) vertelt en onderhandelt.
 
 ```
 npm install
-npm run web             # speel in de browser: http://localhost:5173 (772 provincies, HUD, vooruitblik)
+npm run web             # speel in de browser: http://localhost:5173 (1471 provincies, 47 landen, chats, vooruitblik)
 npm run speel -- NL     # speel in de terminal (land: VS CN RU DE FR VK JP IN TR PL NL BE IR UA)
 npm test                # 63 tests: kern, economie, bestuur, oorlog, vloot, diplomatie, binnenland, inlichtingen, vertaler, AI-leiders, saves
 npm run eval            # vertaler-eval: 40 opdrachten tegen het echte model (API-sleutel nodig)
-npm run balans -- 50    # 14 landen × 6 strategieën × 50 jaar
+npm run balans -- 50    # alle landen × 6 strategieën × 50 jaar (duurt lang; snelle check: npx tsx tools/europa-check.ts 30)
 npm run typecheck
 ```
 

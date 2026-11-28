@@ -2,6 +2,7 @@
 // toeval) en bepaalt opties en effecten; de AI mag later alleen de tekst mooier maken.
 // Kaarten van de speler wachten op een keuze; computerlanden kiezen meteen volgens regels.
 
+import { buurlanden } from "../core/index.js";
 import { bbpTotaal, type Tx } from "../core/ledger.js";
 import type { Country, CountryId, Situation, SituationOption, WorldState } from "../core/types.js";
 import { leen } from "../economy/budget.js";
@@ -131,7 +132,7 @@ export const KAARTEN: Kaart[] = [
     wachttijd: 18,
     wanneer: (s, c) => {
       const buur = Object.keys(s.landen).find((x) => x !== c.id && !vijanden(s, c.id, x) && oorlogOpEigenGrond(s, x) && s.oorlogen.some((w) => w.verdedigers.includes(x)) &&
-        Object.values(s.regios).some((r) => r.land === c.id && r.buren.some((b) => s.regios[b]?.land === x)));
+        buurlanden(s, c.id).has(x));
       return buur ? { titel: `Vluchtelingen uit ${s.landen[buur]!.naam}`, tekst: `De oorlog in ${s.landen[buur]!.naam} drijft mensen over de grens.`, data: { van: buur } } : null;
     },
     opties: (_s, c) => [

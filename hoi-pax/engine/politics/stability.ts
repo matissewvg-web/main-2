@@ -1,3 +1,4 @@
+import { regiosVan } from "../core/index.js";
 import type { Tx } from "../core/ledger.js";
 import { FACTIONS, type Country, type CountryId, type FactionId, type Modifier, type Sector, type WorldState } from "../core/types.js";
 import { lawShift } from "../policy.js";
@@ -15,7 +16,7 @@ export function stabiliteitsDoel(c: Country, modifiers: Modifier[], state?: Worl
   if (state) {
     const oorlog = state.oorlogen.some((w) => w.aanvallers.includes(c.id) || w.verdedigers.includes(c.id));
     if (oorlog && c.metrics.oorlogssteun < 40) d.push({ naam: `Weinig steun voor de oorlog (${c.metrics.oorlogssteun.toFixed(0)})`, waarde: -(40 - c.metrics.oorlogssteun) * 0.3 });
-    const verzet = Object.values(state.regios).filter((r) => r.land === c.id && r.kern !== c.id).reduce((s, r) => s + r.verzet, 0);
+    const verzet = regiosVan(state, c.id).filter((r) => r.kern !== c.id).reduce((s, r) => s + r.verzet, 0);
     if (verzet > 0) d.push({ naam: "Verzet in bezet gebied", waarde: -verzet / 20 });
   }
   const fx = (gewogenTevredenheid(c) - gewogenTevredenheid(c, true)) * 0.6;

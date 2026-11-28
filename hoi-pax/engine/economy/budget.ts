@@ -68,7 +68,9 @@ export function berekenBegroting(c: Country): Begroting {
     uitgaven.vergrijzing = verg;
     saldo -= verg;
   }
-  return { inkomsten, uitgaven, saldo, tekortPct: (-saldo * 12) / bbpTotaal(c) * 100, inningsgraad: graad };
+  // Begrensd: een economie die tot bijna niets is ingestort, mag de rekensom niet laten ontsporen.
+  const tekortPct = Math.max(-100, Math.min(100, ((-saldo * 12) / Math.max(1, bbpTotaal(c))) * 100));
+  return { inkomsten, uitgaven, saldo, tekortPct, inningsgraad: graad };
 }
 
 /** Boekt de begroting van deze maand en dekt een kastekort met nieuwe obligaties. */

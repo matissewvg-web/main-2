@@ -17,7 +17,10 @@ function extraBeleidstekort(c: Country): number {
 
 export function eurozoneInflatie(state: WorldState): number {
   const euro = Object.values(state.landen).filter((c) => c.munt === "euro");
-  return euro.length ? euro.reduce((s, c) => s + c.metrics.inflatie, 0) / euro.length : 2;
+  // Gewogen naar bbp, zoals de ECB naar het HICP van de hele eurozone kijkt.
+  const w = euro.map((c) => Object.values(c.bbp).reduce((a, b) => a + b, 0));
+  const som = w.reduce((a, b) => a + b, 0);
+  return som ? euro.reduce((s, c, i) => s + c.metrics.inflatie * w[i]!, 0) / som : 2;
 }
 
 /** De rente die de regel voorschrijft. */
