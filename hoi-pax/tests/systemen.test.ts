@@ -12,6 +12,7 @@ import { kranten } from "../engine/news/news.js";
 import { validate, type Order } from "../engine/orders/orders.js";
 import { peiling } from "../engine/politics/elections.js";
 import { resolveTurn, type Orders } from "../engine/turn.js";
+import { grensPaar, HOOFDSTAD as HS } from "../scenario/provincies.js";
 import { scenario2026 } from "../scenario/2026.js";
 
 function run(s: WorldState, maanden: number, orders: (s: WorldState, t: number) => Orders = (st) => computerOrders(st, st.speler ?? undefined)) {
@@ -40,7 +41,7 @@ describe("wereld 2026", () => {
   it("de oorlog tussen Rusland en Oekraïne loopt en het front staat na twee jaar nog", () => {
     const { s } = run(scenario2026(), 24);
     expect(s.oorlogen.some((w) => w.aanvallers.includes("RU") && w.verdedigers.includes("UA"))).toBe(true);
-    expect(s.regios["UA-KYIV"]!.land).toBe("UA");
+    expect(s.regios[HS.UA!]!.land).toBe("UA");
   });
 
   it("zonder embargo of oorlog hebben de EU-landen geen grondstoffentekort", () => {
@@ -61,7 +62,8 @@ describe("wereld 2026", () => {
 describe("oorlog zonder dobbelsteen", () => {
   it("een slecht bevoorrade aanval verliest van een goed bevoorrade verdediging", () => {
     const s = oorlog(scenario2026(), "DE", "PL");
-    const order = { land: "DE", van: "DE-OOST", naar: "PL-WEST", divisies: 20 };
+    const [dv, pn] = grensPaar(s, "DE", "PL");
+    const order = { land: "DE", van: dv, naar: pn, divisies: 20 };
     const goed = berekenGevecht(s, order, [order])!;
     s.landen.DE!.tekorten.olie = 1; // geen brandstof: aanvoer halveert
     const slecht = berekenGevecht(s, order, [order])!;
@@ -76,13 +78,14 @@ describe("oorlog zonder dobbelsteen", () => {
     s.landen.DE!.leger.uitrusting = 80000;
     s.landen.DE!.leger.organisatie = 100;
     const bbpPL = bbpTotaal(s.landen.PL!);
-    const order = { land: "DE", van: "DE-OOST", naar: "PL-WEST", divisies: 60 };
+    const [dv, pn] = grensPaar(s, "DE", "PL");
+    const order = { land: "DE", van: dv, naar: pn, divisies: 60 };
     s.frontorders.push(order);
     const g = berekenGevecht(s, order)!;
     expect(g.verhouding).toBeGreaterThan(1.5);
     const r = run(s, 6, () => ({}));
-    expect(r.s.regios["PL-WEST"]!.land).toBe("DE");
-    expect(bbpTotaal(r.s.landen.PL!)).toBeLessThan(bbpPL * 0.5);
+    expect(r.s.regios[pn]!.land).toBe("DE");
+    expect(bbpTotaal(r.s.landen.PL!)).toBeLessThan(bbpPL);
     expect(r.events.some((e) => e.includes("Doorbraak"))).toBe(true);
   });
 
@@ -130,12 +133,13 @@ describe("diplomatie: de engine beslist, niet de formulering", () => {
 
   it("witte vrede geeft bezet gebied terug", () => {
     let s = oorlog(scenario2026(), "DE", "PL");
-    s.regios["PL-WEST"]!.land = "DE";
+    const pw = grensPaar(s, "DE", "PL")[1];
+    s.regios[pw]!.land = "DE";
     s.landen.PL!.metrics.oorlogssteun = 10;
     const d = dealwaarde(s, "DE", "PL", [{ soort: "vrede", regios: [], herstel: 0 }]);
     expect(d.akkoord).toBe(true);
     s = resolveTurn(s, { DE: [{ type: "voorstel", aan: "PL", clausules: [{ soort: "vrede", regios: [], herstel: 0 }] }] }).state;
-    expect(s.regios["PL-WEST"]!.land).toBe("PL");
+    expect(s.regios[pw]!.land).toBe("PL");
     expect(s.oorlogen.some((w) => w.id === "test")).toBe(false);
   });
 });
@@ -177,7 +181,8 @@ describe("binnenland", () => {
 describe("industrie en leger", () => {
   it("een civiele fabriek kost 40 mld over 12 maanden en levert daarna bbp", () => {
     const s = scenario2026();
-    const order: Order = { type: "bouw", regio: "NL-OOST", soort: "civiel" };
+    const regio = Object.values(s.regios).find((r) => r.land === "NL" && r.civiel + r.militair < r.bouwslots)!.id;
+    const order: Order = { type: "bouw", regio, soort: "civiel" };
     expect(validate(s, "NL", order).ok).toBe(true);
     const met = run(s, 13, (st, t) => ({ NL: t === 0 ? [order] : [] }));
     const zonder = run(scenario2026(), 13, () => ({}));

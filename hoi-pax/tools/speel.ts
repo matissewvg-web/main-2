@@ -357,7 +357,9 @@ function toonLeger() {
 
 function toonKaart() {
   console.log(vet("\nJouw regio's"));
-  for (const r of Object.values(state.regios).filter((x) => x.land === speler)) {
+  const alleEigen = Object.values(state.regios).filter((x) => x.land === speler);
+  console.log(grijs(`  ${alleEigen.length} provincies; hieronder alleen die met een buitenlandse buur of met fabrieken/bezetting.`));
+  for (const r of alleEigen.filter((x) => x.kern !== speler || x.civiel + x.militair > 0 || [...x.buren, ...x.zee].some((b) => state.regios[b]?.land !== speler))) {
     const bezet = r.kern !== speler ? rood(` (bezet, verzet ${nl(r.verzet, 0)})`) : "";
     const projecten = state.projecten.filter((p) => p.regio === r.id).map((p) => `${BOUW[p.soort].label} over ${p.klaar - state.beurt} mnd`);
     console.log(`  ${r.id.padEnd(12)} ${r.naam.padEnd(34)} infra ${r.infra} · ${r.terrein} · fabrieken ${r.civiel}c/${r.militair}m van ${r.bouwslots} slots${r.fort ? ` · fort ${r.fort}` : ""}${bezet}${projecten.length ? grijs(" · " + projecten.join(", ")) : ""}`);

@@ -24,7 +24,8 @@ import { taylor } from "../engine/economy/monetair.js";
 import { kabinetFacties, startKabinet } from "../engine/politics/kabinet.js";
 import { startParlement } from "../engine/politics/parlement.js";
 import { MAN_PER_DIVISIE, mankrachtMax, UITRUSTING_PER_DIVISIE } from "../engine/military/army.js";
-import { PERSONAS, ZEEGRENZEN, GRENZEN, LEGERS, maakRegio, MILITAIRE_FABRIEKEN, OPENHEID, REGIO_RIJEN, startEmbargos, startOorlogen, startRelatie, startVerdragen, STEUN_UITRUSTING, VERKIEZINGEN } from "./wereld2026.js";
+import { bouwProvincies } from "./provincies.js";
+import { LEGERS, MILITAIRE_FABRIEKEN, OPENHEID, PERSONAS, startEmbargos, startOorlogen, startRelatie, startVerdragen, STEUN_UITRUSTING, VERKIEZINGEN } from "./wereld2026.js";
 
 interface Rij {
   id: string;
@@ -221,18 +222,7 @@ export function scenario2026(speler: string | null = null): WorldState {
   const landen: WorldState["landen"] = {};
   for (const r of RIJEN) landen[r.id] = maakLand(r);
 
-  const buren = new Map<string, string[]>();
-  for (const [a, b] of GRENZEN) {
-    buren.set(a, [...(buren.get(a) ?? []), b]);
-    buren.set(b, [...(buren.get(b) ?? []), a]);
-  }
-  const zee = new Map<string, string[]>();
-  for (const [a, b] of ZEEGRENZEN) {
-    zee.set(a, [...(zee.get(a) ?? []), b]);
-    zee.set(b, [...(zee.get(b) ?? []), a]);
-  }
-  const regios: WorldState["regios"] = {};
-  for (const rr of REGIO_RIJEN) regios[rr[0]] = maakRegio(rr, (buren.get(rr[0]) ?? []).sort(), (zee.get(rr[0]) ?? []).sort());
+  const regios: WorldState["regios"] = bouwProvincies();
 
   for (const c of Object.values(landen)) {
     const eigen = Object.values(regios).filter((x) => x.kern === c.id && x.land === c.id);
@@ -242,7 +232,7 @@ export function scenario2026(speler: string | null = null): WorldState {
     eigen.forEach((x, i) => {
       x.civiel = civ[i]!;
       x.militair = mil[i]!;
-      x.bouwslots = Math.ceil((x.civiel + x.militair) * 1.2) + 3;
+      x.bouwslots = Math.ceil((x.civiel + x.militair) * 1.2) + 1 + Math.min(4, Math.round(x.bevolking / 4));
       x.waarde = x.gewicht * bbpTotaal(c);
     });
     const [div, vul, erv, org] = LEGERS[c.id] ?? [10, 0.8, 0, 70];

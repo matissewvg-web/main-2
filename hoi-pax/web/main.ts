@@ -1,4 +1,4 @@
-// Browserversie van HoI4 x Pax. De engine draait hier; alleen AI-aanroepen gaan naar de
+// Grootmacht 2026, browserversie. De engine draait hier; alleen AI-aanroepen gaan naar de
 // lokale server (vite.config.ts). Zonder AI spelen alle computerlanden volgens regels.
 
 import { computerOrders } from "../engine/ai/regels.js";
@@ -9,21 +9,26 @@ import { bbpTotaal } from "../engine/core/ledger.js";
 import { naarSave, uitSave } from "../engine/core/save.js";
 import type { CountryId, LedgerEntry, RegionId, StatKey, WorldState } from "../engine/core/types.js";
 import { berekenBegroting } from "../engine/economy/budget.js";
-import { nieuweRente, rating } from "../engine/economy/credit.js";
+import { rating } from "../engine/economy/credit.js";
 import { quote } from "../engine/feedback/quote.js";
-import { vijanden } from "../engine/industry/industry.js";
+import { BOUW, vijanden } from "../engine/industry/industry.js";
+import { dossier } from "../engine/intel/intel.js";
+import { berekenGevecht, breedte, verdedigers } from "../engine/military/war.js";
 import { kranten, type Krant } from "../engine/news/news.js";
 import { COMMANDO_ORDERS, parseCommando } from "../engine/orders/commando.js";
 import { validate, type Order } from "../engine/orders/orders.js";
+import { gevaren } from "../engine/politics/stability.js";
 import { resolveTurn } from "../engine/turn.js";
 import { scenario2026 } from "../scenario/2026.js";
-import { KLEUR, tekenKaart } from "./kaart.js";
-import * as W from "./weergave.js";
 import { grafiekSvg, koppelGrafieken, REEKSEN } from "./grafiek.js";
+import { ICOON } from "./iconen.js";
+import { tekenKaart, zoomNaar } from "./kaart.js";
+import { vlag } from "./vlaggen.js";
+import * as W from "./weergave.js";
 
 const $ = <T extends HTMLElement = HTMLElement>(sel: string) => document.querySelector(sel) as T;
 const MAANDEN = ["januari", "februari", "maart", "april", "mei", "juni", "juli", "augustus", "september", "oktober", "november", "december"];
-const OPSLAG = "hoi-pax-autosave";
+const OPSLAG = "grootmacht-autosave";
 
 let state: WorldState = scenario2026();
 let speler: CountryId = "";
@@ -31,14 +36,15 @@ let pending: Order[] = [];
 let ledger: LedgerEntry[] = [];
 let vorig: WorldState | null = null;
 let krant: Krant[] = [];
-let tab = "land";
+let menu: string | null = null;
+let dossierLand: CountryId | null = null;
 let gekozenRegio: RegionId | null = null;
-let gekozenLand: CountryId | null = null;
 let aiAan = false;
 let bezig = false;
+let snelheid = 0; // 0 = pauze, 1-3 = automatisch doorspelen
+let klok: ReturnType<typeof setTimeout> | null = null;
 const chat: Record<string, { rol: "speler" | "leider"; tekst: string }[]> = {};
 
-// ── opslag (per kijker, mag ontbreken) ─────────────────────────────────────
 function bewaar() {
   try { localStorage.setItem(OPSLAG, naarSave(state, new Date().toISOString())); } catch { /* geen opslag beschikbaar */ }
 }
@@ -46,22 +52,21 @@ function haalOp(): WorldState | null {
   try { const s = localStorage.getItem(OPSLAG); return s ? uitSave(s) : null; } catch { return null; }
 }
 
-// ── hulp ───────────────────────────────────────────────────────────────────
 function tip(tekst: string | null, x = 0, y = 0) {
   const t = $("#tip");
   if (!tekst) { t.hidden = true; return; }
   t.hidden = false;
-  t.style.whiteSpace = "pre";
   t.textContent = tekst;
-  t.style.left = `${Math.min(x + 14, innerWidth - 380)}px`;
-  t.style.top = `${Math.min(y + 14, innerHeight - 220)}px`;
+  t.style.left = `${Math.min(x + 14, innerWidth - 390)}px`;
+  t.style.top = `${Math.min(y + 14, innerHeight - 160)}px`;
 }
 
 function modal(html: string | null) {
   const m = $("#modal");
   if (html === null) { m.hidden = true; m.replaceChildren(); return; }
-  m.innerHTML = `<div class="venster">${html}</div>`;
+  m.innerHTML = `<div class="vensterbox">${html}</div>`;
   m.hidden = false;
+  m.querySelectorAll("[data-sluit]").forEach((b) => b.addEventListener("click", () => modal(null)));
 }
 
 async function post<T>(url: string, body: unknown): Promise<T> {
@@ -71,83 +76,156 @@ async function post<T>(url: string, body: unknown): Promise<T> {
   return j as T;
 }
 
-// ── topbalk ────────────────────────────────────────────────────────────────
-function topbalk() {
+// ── HUD ───────────────────────────────────────────────────────────────────
+const TIP_KEYS: Record<string, [(k: StatKey) => boolean, string, string]> = {
+  pk: [(k) => k === "politiekKapitaal", "politiek kapitaal", "Politiek kapitaal: nodig voor wetten, belastingen, benoemingen en besluiten."],
+  stabiliteit: [(k) => k === "stabiliteit", "punt", "Stabiliteit: laag = stakingen, minder belastinginning, revolutiegevaar."],
+  oorlogssteun: [(k) => k === "oorlogssteun", "punt", "Oorlogssteun: hoe bereid het volk is om te vechten."],
+  legitimiteit: [(k) => k === "legitimiteit", "punt", "Legitimiteit: laag = coup- en revolutiegevaar."],
+  kas: [(k) => k === "kas", "mld", "Kas van de staat."],
+  schuld: [(k) => k === "schuld", "mld", "Staatsschuld."],
+  inflatie: [(k) => k === "inflatie", "%-punt", "Inflatie per jaar."],
+  werk: [(k) => k === "werkloosheid", "%-punt", "Werkloosheid."],
+  rating: [(k) => k === "kredietscore", "punt kredietscore", "Kredietrating: bepaalt de rente op nieuwe leningen."],
+  bbp: [(k) => k.startsWith("bbp."), "mld", "Bruto binnenlands product per jaar."],
+  tekort: [(k) => k === "kas", "mld", "Begrotingstekort per jaar als % van het bbp. Hieronder: wat er vorige maand met de kas gebeurde."],
+};
+
+function hud() {
   const c = state.landen[speler]!;
   const y = bbpTotaal(c);
   const b = berekenBegroting(c);
   const v = vorig?.landen[speler];
-  const d = (nu: number, toen: number | undefined, goed = true, dec = 1) => {
-    if (toen === undefined || Math.abs(nu - toen) < 0.05) return "";
-    return ` <span class="${(nu > toen) === goed ? "goed" : "slecht"}">(${W.teken(nu - toen, dec)})</span>`;
-  };
-  const m = (label: string, waarde: string, key: string) => `<span class="m" data-tip="${key}">${label} <b>${waarde}</b></span>`;
-  $("#topbalk").innerHTML = `
-    <span class="land" data-actie="eigenland"><i class="vlag" style="background:${KLEUR[speler]}"></i>${W.esc(c.naam)}</span>
-    <span class="zwak">${MAANDEN[state.maand - 1]} ${state.jaar}</span>
-    ${m("bbp", W.mld(y) + d(y, v ? bbpTotaal(v) : undefined, true, 0), "bbp")}
-    ${m("kas", W.mld(c.metrics.kas), "kas")}
-    ${m("schuld", `${W.nl((c.metrics.schuld / y) * 100, 0)}%`, "schuld")}
-    ${m("tekort", `${W.nl(b.tekortPct)}%`, "tekort")}
-    ${m("inflatie", `${W.nl(c.metrics.inflatie)}%` + d(c.metrics.inflatie, v?.metrics.inflatie, false), "inflatie")}
-    ${m("rating", `${rating(c)} (${W.nl(nieuweRente(c))}%)`, "krediet")}
-    ${m("stabiliteit", W.nl(c.metrics.stabiliteit, 0) + d(c.metrics.stabiliteit, v?.metrics.stabiliteit), "stabiliteit")}
-    ${m("legitimiteit", W.nl(c.metrics.legitimiteit, 0), "legitimiteit")}
-    ${m("oorlogssteun", W.nl(c.metrics.oorlogssteun, 0), "oorlogssteun")}
-    ${m("PK", W.nl(c.metrics.politiekKapitaal), "pk")}
-    <span class="knoppen">
-      <button data-actie="ai" title="AI-leiders voor de grootmachten (vereist een API-sleutel op de server)">${aiAan ? "AI-leiders: aan" : "AI-leiders: uit"}</button>
-      <button data-actie="opslaan">Opslaan</button><button data-actie="laden">Laden</button>
-      <button data-actie="spring" ${bezig || state.einde ? "disabled" : ""} title="3 maanden vooruit met je huidige beleid; stopt bij iets belangrijks">+3 mnd ▸▸</button>
-      <button class="hoofd" data-actie="volgende" ${bezig || state.einde ? "disabled" : ""}>${bezig ? "Bezig..." : "Volgende maand ▸"}</button>
-    </span>`;
+  const d = (nu: number, toen: number | undefined, goed = true, dec = 1) =>
+    toen === undefined || Math.abs(nu - toen) < 0.05 ? "" : `<span class="d ${(nu > toen) === goed ? "goed" : "slecht"}">${W.teken(nu - toen, dec)}</span>`;
+  const m = (key: string, ico: string, label: string, waarde: string, delta = "") =>
+    `<div class="middel" data-tip="${key}" data-label="${label}">${ICOON[ico]}<div><span class="l">${label}</span><span class="w">${waarde}</span> ${delta}</div></div>`;
+  $("#hud").innerHTML = `
+    <button class="vlagknop" data-menu="overzicht" title="Overzicht van je land">
+      <span class="vlagkader">${vlag(speler, 66)}</span>
+      <span class="naamblok"><b>${W.esc(c.naam)}</b><span>${W.esc(c.regering)} · reputatie ${W.nl(c.metrics.reputatie, 0)}</span></span>
+    </button>
+    <div id="middelen">
+      ${m("pk", "pk", "Politiek", W.nl(c.metrics.politiekKapitaal), d(c.metrics.politiekKapitaal, v?.metrics.politiekKapitaal))}
+      ${m("stabiliteit", "stabiliteit", "Stabiliteit", `${W.nl(c.metrics.stabiliteit, 0)}%`, d(c.metrics.stabiliteit, v?.metrics.stabiliteit))}
+      ${m("oorlogssteun", "oorlogssteun", "Oorlogssteun", `${W.nl(c.metrics.oorlogssteun, 0)}%`, d(c.metrics.oorlogssteun, v?.metrics.oorlogssteun))}
+      ${m("legitimiteit", "legitimiteit", "Legitimiteit", `${W.nl(c.metrics.legitimiteit, 0)}%`, d(c.metrics.legitimiteit, v?.metrics.legitimiteit))}
+      ${m("bbp", "bbp", "Bbp", W.mld(y), d(y, v ? bbpTotaal(v) : undefined, true, 0))}
+      ${m("kas", "kas", "Kas", W.mld(c.metrics.kas))}
+      ${m("schuld", "schuld", "Schuld", `${W.nl((c.metrics.schuld / y) * 100, 0)}%`)}
+      ${m("tekort", "schuld", "Tekort", `${W.nl(b.tekortPct)}%`)}
+      ${m("inflatie", "inflatie", "Inflatie", `${W.nl(c.metrics.inflatie)}%`, d(c.metrics.inflatie, v?.metrics.inflatie, false))}
+      ${m("werk", "werk", "Werkloos", `${W.nl(c.metrics.werkloosheid)}%`, d(c.metrics.werkloosheid, v?.metrics.werkloosheid, false))}
+      ${m("rating", "rating", "Rating", rating(c))}
+      ${m("leger", "leger", "Divisies", W.nl(c.leger.divisies, 0))}
+      ${m("vloot", "vloot", "Vloot", W.nl(c.metrics.vloot, 0))}
+    </div>
+    <div class="tijd">
+      <span class="datum">${MAANDEN[state.maand - 1]} ${state.jaar}</span>
+      <span class="snelheid">
+        <button data-snel="0" class="${snelheid === 0 ? "actief" : ""}" title="Pauze (spatie)">⏸</button>
+        <button data-snel="1" class="${snelheid === 1 ? "actief" : ""}" title="Langzaam doorspelen">▶</button>
+        <button data-snel="2" class="${snelheid === 2 ? "actief" : ""}" title="Sneller">▶▶</button>
+        <button data-snel="3" class="${snelheid === 3 ? "actief" : ""}" title="Snelst">▶▶▶</button>
+      </span>
+      <button class="hoofd" data-actie="volgende" title="Volgende maand" ${bezig || state.einde ? "disabled" : ""}>${bezig ? "…" : "Maand ▸"}</button>
+    </div>`;
 }
 
-const TIP_KEYS: Record<string, [(k: StatKey) => boolean, string]> = {
-  bbp: [(k) => k.startsWith("bbp."), "mld (jaarbedrag)"],
-  kas: [(k) => k === "kas", "mld"],
-  schuld: [(k) => k === "schuld", "mld"],
-  inflatie: [(k) => k === "inflatie", "%-punt"],
-  krediet: [(k) => k === "kredietscore", "punt kredietscore"],
-  stabiliteit: [(k) => k === "stabiliteit", "punt"],
-  legitimiteit: [(k) => k === "legitimiteit", "punt"],
-  oorlogssteun: [(k) => k === "oorlogssteun", "punt"],
-  pk: [(k) => k === "politiekKapitaal", "politiek kapitaal"],
-};
+// ── menubalk en vensters ─────────────────────────────────────────────────
+const MENU: [string, string][] = [
+  ["overzicht", "Overzicht"], ["politiek", "Politiek"], ["economie", "Economie"], ["begroting", "Begroting"], ["leger", "Leger"],
+  ["diplomatie", "Diplomatie"], ["besluiten", "Besluiten"], ["krant", "Krant"], ["grafieken", "Grafieken"],
+];
 
-// ── paneel ─────────────────────────────────────────────────────────────────
-const TABS: [string, string][] = [["land", "Land"], ["bestuur", "Bestuur"], ["economie", "Economie"], ["begroting", "Begroting"], ["grafieken", "Grafieken"], ["facties", "Facties"], ["leger", "Leger"], ["diplomatie", "Diplomatie"], ["besluiten", "Besluiten"], ["krant", "Krant"], ["selectie", "Selectie"]];
-
-function paneel() {
+function menubalk() {
   const sits = state.situaties.filter((x) => x.land === speler).length;
-  const brieven = state.berichten.filter((b) => b.aan === speler && b.beurt === state.beurt - 1).length;
-  $("#tabs").innerHTML = TABS.filter(([id]) => id !== "selectie" || gekozenRegio || gekozenLand).map(([id, label]) =>
-    `<button data-tab="${id}" class="${tab === id ? "actief" : ""}">${label}${id === "besluiten" && sits ? `<span class="teller">${sits}</span>` : ""}${id === "diplomatie" && brieven ? `<span class="teller">${brieven}</span>` : ""}</button>`).join("");
+  const post = state.berichten.filter((b) => b.aan === speler && b.beurt === state.beurt - 1).length;
+  $("#menubalk").innerHTML = MENU.map(([id, label]) => {
+    const badge = id === "besluiten" && sits ? sits : id === "diplomatie" && post ? post : 0;
+    return `<button data-menu="${id}" class="${menu === id ? "actief" : ""}">${label}${badge ? `<span class="badge">${badge}</span>` : ""}</button>`;
+  }).join("") + `<span class="rechts">
+      <button data-actie="ai" title="AI-leiders voor de 8 grootmachten (vereist een API-sleutel op de server)">${aiAan ? "AI-leiders aan" : "AI-leiders uit"}</button>
+      <button data-actie="opslaan" title="Opslaan als bestand">Opslaan</button>
+      <button data-actie="laden" title="Bestand laden">Laden</button></span>`;
+}
+
+function venster() {
+  const v = $("#venster");
+  if (!menu) { v.hidden = true; v.replaceChildren(); return; }
+  const titel = menu === "dossier" && dossierLand ? state.landen[dossierLand]!.naam : (MENU.find(([id]) => id === menu)?.[1] ?? "");
+  const vlagje = menu === "dossier" && dossierLand ? vlag(dossierLand, 30) : menu === "overzicht" ? vlag(speler, 30) : "";
   const inhoud: Record<string, () => string> = {
-    land: () => W.htmlLand(state, speler),
+    overzicht: () => W.htmlLand(state, speler) + W.htmlFacties(state, speler),
+    politiek: () => W.htmlBestuur(state, speler),
+    economie: () => W.htmlEconomie(state, speler),
     begroting: () => W.htmlBegroting(state, speler),
-    facties: () => W.htmlFacties(state, speler),
     leger: () => W.htmlLeger(state, speler),
     diplomatie: () => W.htmlDiplomatie(state, speler, chat),
     besluiten: () => W.htmlBesluiten(state, speler),
     krant: () => W.htmlKrant(krant),
-    bestuur: () => W.htmlBestuur(state, speler),
-    economie: () => W.htmlEconomie(state, speler),
     grafieken: () => (state.geschiedenis.length >= 2 ? REEKSEN.map((r) => grafiekSvg(state.geschiedenis.slice(-120), r)).join("") : `<p class="zwak">Speel eerst een paar maanden; dan verschijnen hier je cijfers door de tijd.</p>`),
-    selectie: () => (gekozenRegio ? W.htmlRegio(state, speler, gekozenRegio) + aanvalKnoppen(gekozenRegio) : gekozenLand ? (gekozenLand === speler ? W.htmlLand(state, speler) : W.htmlDossier(state, speler, gekozenLand)) : ""),
+    dossier: () => (dossierLand ? W.htmlDossier(state, speler, dossierLand) : ""),
   };
-  $("#paneelinhoud").innerHTML = (inhoud[tab] ?? inhoud.land!)();
-  if (tab === "grafieken" && state.geschiedenis.length >= 2) koppelGrafieken($("#paneelinhoud"), state.geschiedenis.slice(-120), tip);
+  v.innerHTML = `<div class="vensterkop"><h1>${vlagje}${W.esc(titel)}</h1><button data-menu="sluit">Sluiten ✕</button></div><div class="kolommen">${(inhoud[menu] ?? (() => ""))()}</div>`;
+  v.hidden = false;
+  if (menu === "grafieken" && state.geschiedenis.length >= 2) koppelGrafieken(v, state.geschiedenis.slice(-120), tip);
 }
 
-/** Vanuit een eigen regio aan het front: één knop per vijandelijke buur. */
-function aanvalKnoppen(rid: RegionId): string {
-  const r = state.regios[rid]!;
-  if (r.land !== speler) return "";
-  const doelen = [...r.buren, ...r.zee].filter((b) => vijanden(state, speler, state.regios[b]!.land));
-  if (!doelen.length) return "";
-  const half = Math.max(1, Math.floor(state.landen[speler]!.leger.divisies / 2));
-  return `<h3>Aanvallen vanuit ${W.esc(r.naam)}</h3><div class="knoprij">${doelen.map((b) => `<button data-cmd="aanval ${rid} ${b} ${half}">${W.esc(state.regios[b]!.naam)}${r.zee.includes(b) ? " (over zee)" : ""} · ${half} div</button>`).join("")}</div>`;
+// ── provinciekaart ───────────────────────────────────────────────────────
+function provinciekaart() {
+  const p = $("#provinciekaart");
+  if (!gekozenRegio) { p.hidden = true; return; }
+  const r = state.regios[gekozenRegio]!;
+  const eig = state.landen[r.land]!;
+  const eigen = r.land === speler;
+  const namen = (ids: string[]) => ids.map((x) => `${state.regios[x]?.naam ?? x}${state.regios[x]?.land !== r.land ? ` (${state.regios[x]?.land})` : ""}`).join(", ");
+  const projecten = state.projecten.filter((x) => x.regio === r.id).map((x) => `${BOUW[x.soort].label} over ${x.klaar - state.beurt} mnd`);
+  const voortgang = Object.entries(r.voortgang).filter(([, x]) => x > 0).map(([a, x]) => `aanval ${state.landen[a]?.naam ?? a}: ${W.nl(x, 0)}/100`);
+  const inzet = Math.max(1, Math.floor(state.landen[speler]!.leger.divisies / 3));
+  let acties = "";
+  if (eigen) {
+    acties += `<h3>Bouwen</h3><div class="knoprij"><button data-cmd="bouw ${r.id} civiel">Civiele fabriek · 40 mld</button><button data-cmd="bouw ${r.id} militair">Militaire fabriek · 25 mld</button><button data-cmd="bouw ${r.id} infra">Infrastructuur · 20 mld</button></div>`;
+    const doelen = [...r.buren, ...r.zee].filter((b) => vijanden(state, speler, state.regios[b]?.land ?? ""));
+    if (doelen.length) {
+      acties += `<h3>Aanvallen vanuit hier (${inzet} div)</h3><div class="knoprij">${doelen.map((b) => `<button data-cmd="aanval ${r.id} ${b} ${inzet}">${W.esc(state.regios[b]!.naam)}${r.zee.includes(b) ? " (zee)" : ""}</button>`).join("")}</div>`;
+      acties += `<p class="zwak">Verdedigers hier: ${W.nl(verdedigers(state, speler, state.frontorders, r.id))} divisies · frontbreedte ${breedte(r)}</p>`;
+    }
+  } else {
+    acties += `<div class="knoprij"><button data-dossier="${r.land}">Dossier ${W.esc(eig.naam)}</button></div>`;
+    const vanaf = Object.values(state.regios).find((x) => x.land === speler && [...x.buren, ...x.zee].includes(r.id));
+    if (vanaf && vijanden(state, speler, r.land)) {
+      const g = berekenGevecht(state, { land: speler, van: vanaf.id, naar: r.id, divisies: inzet });
+      if (g) acties += `<p>Aanval vanuit ${W.esc(vanaf.naam)} met ${inzet} divisies: verhouding ${W.nl(g.verhouding, 2)}</p><div class="knoprij"><button data-cmd="aanval ${vanaf.id} ${r.id} ${inzet}">Aanval doorrekenen</button></div>`;
+    }
+  }
+  const zicht = eigen || dossier(state, speler, r.land).niveau >= 60;
+  p.innerHTML = `<h2>${vlag(r.land, 26)}${W.esc(r.naam)}<button class="sluit" data-actie="sluitprov">✕</button></h2>
+    <p class="zwak">${W.esc(eig.naam)}${r.land !== r.kern ? ` · <span class="slecht">bezet (kern ${W.esc(state.landen[r.kern]!.naam)}, verzet ${W.nl(r.verzet, 0)})</span>` : ""}${r.hoofdstad ? " · hoofdstad" : ""}</p>
+    <table>
+      <tr><td>Bevolking</td><td class="n">${W.nl(r.bevolking)} mln</td></tr>
+      <tr><td>Oppervlakte</td><td class="n">${W.nl(r.opp, 0)} km²</td></tr>
+      <tr><td>Terrein · infra · fort</td><td class="n">${r.terrein} · ${r.infra} · ${r.fort}</td></tr>
+      ${zicht ? `<tr><td>Fabrieken (slots)</td><td class="n">${r.civiel} civiel · ${r.militair} militair (${r.bouwslots})</td></tr>
+      <tr><td>Grondstoffen / maand</td><td class="n">staal ${W.nl(r.grondstoffen.staal)} · olie ${W.nl(r.grondstoffen.olie)} · chips ${W.nl(r.grondstoffen.chips)}</td></tr>` : `<tr><td colspan="2" class="zwak">Fabrieken en grondstoffen: te weinig inlichtingen</td></tr>`}
+    </table>
+    <p class="zwak">Grenst aan: ${W.esc(namen(r.buren))}${r.zee.length ? `<br>Over zee: ${W.esc(namen(r.zee))}` : ""}</p>
+    ${projecten.length ? `<p>Bouw: ${projecten.map(W.esc).join(", ")}</p>` : ""}
+    ${voortgang.length ? `<p class="slecht">${voortgang.map(W.esc).join(" · ")}</p>` : ""}
+    ${acties}`;
+  p.hidden = false;
+}
+
+function meldingen() {
+  const c = state.landen[speler]!;
+  const items: string[] = [];
+  for (const x of state.situaties.filter((s) => s.land === speler)) items.push(`<div class="melding gevaar" data-menu="besluiten"><b>${W.esc(x.titel)}</b><br><span class="zwak">beslis binnen ${x.deadline - state.beurt} mnd</span></div>`);
+  for (const g of gevaren(c)) items.push(`<div class="melding gevaar" data-menu="overzicht">⚠ ${W.esc(g)}</div>`);
+  for (const b of state.berichten.filter((x) => x.aan === speler && x.beurt === state.beurt - 1)) items.push(`<div class="melding" data-menu="diplomatie"><b>${W.esc(state.landen[b.van]!.naam)}</b>: ${W.esc(b.tekst.slice(0, 90))}</div>`);
+  for (const w of state.oorlogen.filter((x) => x.aanvallers.includes(speler) || x.verdedigers.includes(speler))) {
+    items.push(`<div class="melding gevaar" data-menu="leger">⚔ Oorlog met ${W.esc([...w.aanvallers, ...w.verdedigers].filter((x) => x !== speler && vijanden(state, speler, x)).map((x) => state.landen[x]!.naam).join(", "))}</div>`);
+  }
+  $("#meldingen").innerHTML = items.slice(0, 6).join("");
 }
 
 function wachtlijst() {
@@ -155,73 +233,63 @@ function wachtlijst() {
 }
 
 function kaart() {
-  tekenKaart($<SVGSVGElement & HTMLElement>("#kaart") as unknown as SVGSVGElement, state, speler, gekozenRegio, {
-    opLand: (id) => { gekozenLand = id; gekozenRegio = null; tab = "selectie"; alles(); },
-    opRegio: (id) => { gekozenRegio = id; gekozenLand = null; tab = "selectie"; alles(); },
-    tip,
+  tekenKaart($("#kaart") as unknown as SVGSVGElement, state, speler, gekozenRegio, {
+    opRegio: (id) => { gekozenRegio = id; provinciekaart(); kaart(); },
+    tip: (id, x, y) => {
+      if (!id) return tip(null);
+      const r = state.regios[id];
+      if (!r) return tip(null);
+      tip(`${r.naam} · ${state.landen[r.land]!.naam}${r.land !== r.kern ? " (bezet)" : ""}\n${r.terrein} · infra ${r.infra}${r.fort ? ` · fort ${r.fort}` : ""} · ${W.nl(r.bevolking)} mln`, x, y);
+    },
   });
-  const oorlogen = state.oorlogen.map((w) => `${w.aanvallers.join("+")} tegen ${w.verdedigers.join("+")}`).join(" · ");
-  $("#legenda").innerHTML = `Vlakken = regio's in de kleur van de eigenaar · gearceerd = bezet · rode lijn = front · gestippeld = over zee · scrollen = zoomen${oorlogen ? ` · <span class="slecht">Oorlog: ${W.esc(oorlogen)}</span>` : ""}`;
 }
 
 function alles() {
-  topbalk();
-  paneel();
+  hud();
+  menubalk();
+  venster();
+  provinciekaart();
+  meldingen();
   wachtlijst();
   kaart();
 }
 
-// ── bevelen ────────────────────────────────────────────────────────────────
-function toonQuote(o: Order) {
-  const q = quote(state, speler, o, pending);
-  modal(W.htmlQuote(state, speler, o, q));
-  const m = $("#modal");
-  m.querySelector("[data-bevestig]")?.addEventListener("click", () => { pending.push(o); modal(null); alles(); });
-  m.querySelectorAll("[data-sluit]").forEach((b) => b.addEventListener("click", () => modal(null)));
+// ── bevelen ──────────────────────────────────────────────────────────────
+function toonQuote(o: Order): Promise<void> {
+  return new Promise((klaar) => {
+    const q = quote(state, speler, o, pending);
+    modal(W.htmlQuote(state, speler, o, q));
+    const m = $("#modal");
+    m.querySelector("[data-bevestig]")?.addEventListener("click", () => { pending.push(o); modal(null); alles(); klaar(); });
+    m.querySelectorAll("[data-sluit]").forEach((b) => b.addEventListener("click", () => klaar()));
+  });
 }
 
 async function bevel(tekst: string) {
-  const [cmd = "", ...args] = tekst.trim().toLowerCase().split(/\s+/);
+  const woorden = tekst.trim().split(/\s+/);
+  const cmd = (woorden[0] ?? "").toLowerCase();
   if (COMMANDO_ORDERS.includes(cmd)) {
+    // Provincie- en landcodes behouden hun hoofdletters; de rest gaat naar kleine letters.
+    const args = woorden.slice(1).map((a) => (/^[A-Z]{2}(-|$)/.test(a) ? a : a.toLowerCase()));
     const o = parseCommando(state, speler, cmd, args);
-    if (typeof o === "string") return modal(`<p>${W.esc(o)}</p><div class="knoprij"><button data-sluit>Sluiten</button></div>`), $("#modal [data-sluit]").addEventListener("click", () => modal(null));
+    if (typeof o === "string") return modal(`<p>${W.esc(o)}</p><div class="knoprij"><button data-sluit>Sluiten</button></div>`);
     return toonQuote(o);
   }
-  modal(`<p class="zwak">De vertaler leest je opdracht...</p>`);
+  modal(`<p class="zwak">De vertaler leest je opdracht…</p>`);
   try {
     const v = await post<Vertaling>("/api/vertaal", { state, speler, tekst });
     const meldingen = [...v.fouten, ...v.onbegrepen.map((x) => `Niet in de catalogus: ${x}`), ...(v.vraag ? [`Vraag: ${v.vraag}`] : [])];
-    if (!v.bevelen.length) {
-      modal(`<p>${meldingen.map(W.esc).join("<br>") || "Geen bevelen gevonden."}</p><div class="knoprij"><button data-sluit>Sluiten</button></div>`);
-      return $("#modal [data-sluit]").addEventListener("click", () => modal(null));
-    }
-    if (meldingen.length) alert(meldingen.join("\n"));
-    for (const o of v.bevelen) {
-      toonQuote(o);
-      await new Promise<void>((res) => {
-        const obs = new MutationObserver(() => { if ($("#modal").hidden) { obs.disconnect(); res(); } });
-        obs.observe($("#modal"), { attributes: true });
-      });
-    }
+    if (!v.bevelen.length) return modal(`<p>${meldingen.map(W.esc).join("<br>") || "Geen bevelen gevonden."}</p><div class="knoprij"><button data-sluit>Sluiten</button></div>`);
+    for (const o of v.bevelen) await toonQuote(o);
   } catch (e) {
-    modal(`<p class="slecht">De vertaler werkt niet: ${W.esc((e as Error).message)}</p><p class="zwak">Start de server met een API-sleutel (ANTHROPIC_API_KEY of 'ant auth login'). Korte commando's werken altijd, bv. <code>belasting btw 23</code>, <code>bouw NL-OOST civiel</code>, <code>voorstel TR nonagressie geld:5</code>.</p><div class="knoprij"><button data-sluit>Sluiten</button></div>`);
-    $("#modal [data-sluit]").addEventListener("click", () => modal(null));
-  }
-}
-
-async function spring(n: number) {
-  for (let i = 0; i < n; i++) {
-    const sit = state.situaties.filter((x) => x.land === speler).length;
-    const oorlogen = state.oorlogen.length;
-    await volgende(i < n - 1);
-    if (state.einde || state.situaties.filter((x) => x.land === speler).length > sit || state.oorlogen.length !== oorlogen) break;
+    modal(`<p class="slecht">De vertaler werkt niet: ${W.esc((e as Error).message)}</p><p class="zwak">Start de server met een API-sleutel (ANTHROPIC_API_KEY of 'ant auth login'). Korte commando's werken altijd, bv. <code>belasting btw 23</code> of <code>project woningbouw</code>.</p><div class="knoprij"><button data-sluit>Sluiten</button></div>`);
   }
 }
 
 async function volgende(stil = false) {
   if (bezig || state.einde) return;
   bezig = true;
-  topbalk();
+  hud();
   const oud = state;
   try {
     let r: Beurtuitkomst | ReturnType<typeof resolveTurn>;
@@ -241,23 +309,45 @@ async function volgende(stil = false) {
     ledger = r.ledger;
     pending = [];
     krant = kranten(oud, state, speler, r.events, r.ledger);
-    const eigen = r.events.filter((e) => e.land === speler).map((e) => e.tekst);
-    const brieven = state.berichten.filter((b) => b.aan === speler && b.beurt === oud.beurt);
     bewaar();
+    const eigen = r.events.filter((e) => e.land === speler).map((e) => e.tekst);
+    const nieuweSituatie = state.situaties.some((x) => x.land === speler && !oud.situaties.some((y) => y.id === x.id));
+    const oorlogVeranderd = state.oorlogen.length !== oud.oorlogen.length;
     if (state.einde) {
+      stopKlok();
       modal(`<h2 class="slecht">${W.esc(state.einde.reden)}</h2><p>Je regering is gevallen in ${MAANDEN[state.maand - 1]} ${state.jaar}. Het spel is voorbij.</p><div class="knoprij"><button data-actie="laden">Save laden</button><button data-herstart>Opnieuw beginnen</button></div>`);
-      $("#modal [data-herstart]").addEventListener("click", () => { try { localStorage.removeItem(OPSLAG); } catch { /* niets */ } location.reload(); });
-    } else if (!stil && (eigen.length || brieven.length || krant[0]?.koppen.length)) {
+      $("#modal [data-herstart]")?.addEventListener("click", () => { try { localStorage.removeItem(OPSLAG); } catch { /* niets */ } location.reload(); });
+    } else if (nieuweSituatie || oorlogVeranderd) {
+      stopKlok();
+      if (nieuweSituatie) menu = "besluiten";
+    } else if (!stil && snelheid === 0 && (eigen.length || krant[0]?.koppen.length)) {
       modal(`<h2>${MAANDEN[state.maand - 1]} ${state.jaar}</h2>${eigen.map((x) => `<p>• ${W.esc(x)}</p>`).join("")}
-        ${brieven.map((b) => `<div class="bericht"><b>${W.esc(state.landen[b.van]!.naam)}</b> (${W.esc(b.soort)}): ${W.esc(b.tekst)}</div>`).join("")}
         ${krant[0]?.koppen.length ? `<h3>${W.esc(krant[0].naam)}</h3><ul>${krant[0].koppen.map((k) => `<li>${W.esc(k)}</li>`).join("")}</ul>` : ""}
         <div class="knoprij"><button class="hoofd" data-sluit>Verder</button></div>`);
-      $("#modal [data-sluit]").addEventListener("click", () => modal(null));
     }
   } finally {
     bezig = false;
     alles();
   }
+}
+
+function stopKlok() {
+  snelheid = 0;
+  if (klok) clearTimeout(klok);
+  klok = null;
+}
+
+function zetSnelheid(n: number) {
+  if (klok) clearTimeout(klok);
+  klok = null;
+  snelheid = n;
+  hud();
+  const tik = async () => {
+    if (snelheid === 0) return;
+    await volgende(true);
+    if (snelheid > 0) klok = setTimeout(tik, [0, 2500, 1200, 400][snelheid]);
+  };
+  if (n > 0) klok = setTimeout(tik, 200);
 }
 
 async function praatMet(land: CountryId, tekst: string) {
@@ -267,37 +357,45 @@ async function praatMet(land: CountryId, tekst: string) {
     (chat[land] ??= []).push({ rol: "speler", tekst }, { rol: "leider", tekst: a.antwoord });
     pending = pending.filter((o) => !(o.type === "gesprek" && o.met === land));
     pending.unshift({ type: "gesprek", met: land, overtuiging: a.overtuiging, samenvatting: a.samenvatting });
-    tab = "diplomatie";
+    menu = "diplomatie";
   } catch (e) {
     alert(`Gesprek lukt niet: ${(e as Error).message}`);
   }
   alles();
 }
 
-// ── gebeurtenissen ─────────────────────────────────────────────────────────
+// ── gebeurtenissen ───────────────────────────────────────────────────────
 document.addEventListener("click", (e) => {
   const t = e.target as HTMLElement;
-  const knop = t.closest<HTMLElement>("[data-cmd],[data-tab],[data-actie],[data-schrap],[data-kies],[data-land]");
+  const knop = t.closest<HTMLElement>("[data-cmd],[data-menu],[data-actie],[data-schrap],[data-kies],[data-land],[data-dossier],[data-snel]");
   if (!knop) return;
   e.preventDefault();
   if (knop.dataset.cmd) void bevel(knop.dataset.cmd);
-  else if (knop.dataset.tab) { tab = knop.dataset.tab; paneel(); }
-  else if (knop.dataset.schrap) { pending.splice(Number(knop.dataset.schrap), 1); alles(); }
-  else if (knop.dataset.land) { gekozenLand = knop.dataset.land; gekozenRegio = null; tab = "selectie"; alles(); }
-  else if (knop.dataset.kies) {
+  else if (knop.dataset.snel) zetSnelheid(Number(knop.dataset.snel));
+  else if (knop.dataset.menu) {
+    const m = knop.dataset.menu;
+    menu = m === "sluit" || menu === m ? null : m;
+    menubalk();
+    venster();
+  } else if (knop.dataset.schrap) { pending.splice(Number(knop.dataset.schrap), 1); alles(); }
+  else if (knop.dataset.land || knop.dataset.dossier) {
+    dossierLand = (knop.dataset.land ?? knop.dataset.dossier)!;
+    menu = "dossier";
+    menubalk();
+    venster();
+  } else if (knop.dataset.kies) {
     const [sit, optie] = knop.dataset.kies.split("|") as [string, string];
-    toonQuote({ type: "kies", situatie: sit, optie });
+    void toonQuote({ type: "kies", situatie: sit, optie });
   } else if (knop.dataset.actie) {
     const a = knop.dataset.actie;
     if (a === "volgende") void volgende();
-    if (a === "spring") void spring(3);
-    if (a === "eigenland") { gekozenLand = speler; gekozenRegio = null; tab = "land"; alles(); }
-    if (a === "ai") { aiAan = !aiAan; topbalk(); }
+    if (a === "sluitprov") { gekozenRegio = null; provinciekaart(); kaart(); }
+    if (a === "ai") { aiAan = !aiAan; menubalk(); }
     if (a === "opslaan") {
       const blob = new Blob([naarSave(state, new Date().toISOString())], { type: "application/json" });
       const link = document.createElement("a");
       link.href = URL.createObjectURL(blob);
-      link.download = `hoi-pax-${speler}-${state.jaar}-${String(state.maand).padStart(2, "0")}.json`;
+      link.download = `grootmacht-${speler}-${state.jaar}-${String(state.maand).padStart(2, "0")}.json`;
       link.click();
     }
     if (a === "laden") {
@@ -307,7 +405,7 @@ document.addEventListener("click", (e) => {
       inp.onchange = async () => {
         const f = inp.files?.[0];
         if (!f) return;
-        try { state = uitSave(await f.text()); speler = state.speler ?? speler; pending = []; ledger = []; vorig = null; alles(); } catch (err) { alert((err as Error).message); }
+        try { state = uitSave(await f.text()); speler = state.speler ?? speler; pending = []; ledger = []; vorig = null; modal(null); alles(); } catch (err) { alert((err as Error).message); }
       };
       inp.click();
     }
@@ -327,32 +425,37 @@ document.addEventListener("submit", (e) => {
   }
 });
 
-$("#topbalk").addEventListener("mousemove", (e) => {
+$("#hud").addEventListener("mousemove", (e) => {
   const m = (e.target as HTMLElement).closest<HTMLElement>("[data-tip]");
   if (!m) return tip(null);
   const k = TIP_KEYS[m.dataset.tip!];
-  if (!k) return tip(m.dataset.tip === "tekort" ? "Tekort = uitgaven + rente - inkomsten, als % van het bbp per jaar. Zie het tabblad Begroting." : null);
-  tip(W.waaromTekst(ledger, speler, k[0], k[1]), e.clientX, e.clientY);
+  if (!k) return tip(m.dataset.label ?? null, e.clientX, e.clientY);
+  tip(`${m.dataset.label}\n${k[2]}\n\n${W.waaromTekst(ledger, speler, k[0], k[1])}`, e.clientX, e.clientY);
 });
-$("#topbalk").addEventListener("mouseleave", () => tip(null));
+$("#hud").addEventListener("mouseleave", () => tip(null));
 addEventListener("resize", () => kaart());
-addEventListener("keydown", (e) => { if (e.key === "Escape") modal(null); });
+addEventListener("keydown", (e) => {
+  if ((e.target as HTMLElement).tagName === "INPUT") return;
+  if (e.key === "Escape") { modal(null); menu = null; venster(); menubalk(); }
+  if (e.key === " " && speler) { e.preventDefault(); zetSnelheid(snelheid ? 0 : 1); }
+});
 
-// ── start ──────────────────────────────────────────────────────────────────
+// ── start ────────────────────────────────────────────────────────────────
 function kiesLand() {
   const opgeslagen = haalOp();
-  modal(`<h2>HoI4 x Pax · januari 2026</h2>
+  modal(`<h2>Grootmacht · januari 2026</h2>
     <p>De engine rekent, zonder dobbelsteen. Elk bevel wordt vooraf doorgerekend: je ziet wat het na 1, 3 en 12 maanden doet en waarom.</p>
     ${opgeslagen ? `<p><button class="hoofd" data-start="verder">Verder met ${W.esc(opgeslagen.landen[opgeslagen.speler ?? ""]?.naam ?? "opgeslagen spel")} (${MAANDEN[opgeslagen.maand - 1]} ${opgeslagen.jaar})</button></p>` : ""}
-    <h3>Kies een land</h3><div class="landkeuze">${Object.values(state.landen).map((c) => `<button data-start="${c.id}"><i class="vlag" style="display:inline-block;width:14px;height:10px;background:${KLEUR[c.id]};margin-right:6px"></i>${W.esc(c.naam)}</button>`).join("")}</div>`);
+    <h3>Kies een land</h3><div class="landkeuze">${Object.values(state.landen).map((c) => `<button data-start="${c.id}">${vlag(c.id, 36)}<span><b>${W.esc(c.naam)}</b><br><span class="zwak">${W.esc(c.regering)} · bbp ${W.mld(bbpTotaal(c))}</span></span></button>`).join("")}</div>`);
   $("#modal").querySelectorAll<HTMLElement>("[data-start]").forEach((b) => b.addEventListener("click", () => {
     const k = b.dataset.start!;
-    if (k === "verder" && opgeslagen) state = opgeslagen;
-    else { state = scenario2026(k); }
+    state = k === "verder" && opgeslagen ? opgeslagen : scenario2026(k);
     speler = state.speler ?? k;
     state.speler = speler;
     modal(null);
     alles();
+    const hs = Object.values(state.regios).find((r) => r.kern === speler && r.hoofdstad);
+    if (hs) zoomNaar(hs.lon, hs.lat, 5);
   }));
 }
 

@@ -1,114 +1,161 @@
+/* Grootmacht 2026: donkere, metalen HUD in de geest van grand strategy. */
 :root {
-  --bg: #11151a;
-  --paneel: #1a2028;
-  --rand: #2c3541;
-  --tekst: #e3e7ec;
-  --zwak: #8c97a5;
-  --goed: #5fbf7f;
-  --slecht: #e0645c;
-  --accent: #d9a441;
-  --zee: #16202b;
-  --land: #2a3038;
+  --bg: #0d1013;
+  --paneel: #171c21;
+  --paneel2: #1f262d;
+  --rand: #3a4550;
+  --goud: #b8945a;
+  --goud-licht: #e2c48a;
+  --tekst: #e6e2d8;
+  --zwak: #9aa1a8;
+  --goed: #6cc46f;
+  --slecht: #e06258;
+  --zee: #1b2b38;
+  --achterland: #3a3f42;
+  --kop: "Palatino Linotype", "Book Antiqua", Palatino, Georgia, serif;
   font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
-  font-size: 14px;
-}
-:root[data-theme="light"] {
-  --bg: #eef1f4;
-  --paneel: #ffffff;
-  --rand: #d2d8df;
-  --tekst: #1d242c;
-  --zwak: #5d6875;
-  --goed: #23874a;
-  --slecht: #c03a31;
-  --accent: #9a6c10;
-  --zee: #d6e2ee;
-  --land: #c6ccd3;
+  font-size: 13px;
+  color-scheme: dark;
 }
 * { box-sizing: border-box; }
-html, body { margin: 0; height: 100%; }
-body { background: var(--bg); color: var(--tekst); display: grid; grid-template-rows: auto 1fr auto; }
-button { background: var(--rand); color: var(--tekst); border: 1px solid var(--rand); border-radius: 6px; padding: 6px 10px; cursor: pointer; font: inherit; }
-button:hover { border-color: var(--accent); }
-button.hoofd { background: var(--accent); color: #111; font-weight: 600; }
-button:disabled { opacity: .5; cursor: wait; }
-input, select { background: var(--bg); color: var(--tekst); border: 1px solid var(--rand); border-radius: 6px; padding: 7px 9px; font: inherit; }
-
-#topbalk { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; padding: 8px 14px; background: var(--paneel); border-bottom: 1px solid var(--rand); }
-#topbalk .land { font-weight: 700; font-size: 16px; cursor: pointer; display: flex; align-items: center; gap: 8px; }
-#topbalk .vlag { width: 18px; height: 12px; border-radius: 2px; display: inline-block; }
-#topbalk .m { cursor: help; white-space: nowrap; }
-#topbalk .m b { font-variant-numeric: tabular-nums; }
-#topbalk .knoppen { margin-left: auto; display: flex; gap: 6px; flex-wrap: wrap; }
+html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg); color: var(--tekst); }
+button { font: inherit; color: var(--tekst); background: linear-gradient(#2a333c, #1d242b); border: 1px solid var(--rand); border-radius: 3px; padding: 5px 10px; cursor: pointer; }
+button:hover { border-color: var(--goud); color: #fff; }
+button:disabled { opacity: .45; cursor: default; }
+button.hoofd { background: linear-gradient(#c9a464, #8e6c35); color: #1a1408; border-color: var(--goud-licht); font-weight: 700; }
+input { font: inherit; color: var(--tekst); background: #0f1316; border: 1px solid var(--rand); border-radius: 3px; padding: 7px 10px; }
 .goed { color: var(--goed); }
 .slecht { color: var(--slecht); }
 .zwak { color: var(--zwak); }
 
-main { display: grid; grid-template-columns: 1fr 430px; min-height: 0; }
-#kaartvak { position: relative; min-height: 0; overflow: hidden; background: var(--zee); }
-#kaart { width: 100%; height: 100%; display: block; }
-#kaart .landvorm { fill: var(--land); stroke: var(--bg); stroke-width: .5; }
-#kaart .landvorm.speelbaar { cursor: pointer; }
-#kaart .landvorm.speelbaar:hover { filter: brightness(1.25); }
-#kaart .regiovlak { stroke: var(--bg); stroke-width: .8; cursor: pointer; }
-#kaart .regiovlak:hover { filter: brightness(1.3); }
-#kaart .grens { stroke: var(--zwak); stroke-opacity: .5; stroke-width: 1; fill: none; }
-#kaart .grens.zee { stroke-dasharray: 3 4; stroke-opacity: .3; }
-#kaart .grens.front { stroke: var(--slecht); stroke-width: 2.5; stroke-opacity: .9; }
-#kaart .regio { stroke: var(--bg); stroke-width: 1.5; cursor: pointer; }
-#kaart .regio.bezet { stroke: var(--slecht); stroke-width: 2.5; stroke-dasharray: 2 2; }
-#kaart .regio.gekozen { stroke: var(--accent); stroke-width: 3; }
-#kaart .pijl { stroke: var(--accent); stroke-width: 2.5; fill: none; marker-end: url(#pijlpunt); }
-#legenda { position: absolute; left: 10px; bottom: 10px; background: color-mix(in srgb, var(--paneel) 88%, transparent); border: 1px solid var(--rand); border-radius: 8px; padding: 6px 10px; font-size: 12px; color: var(--zwak); max-width: calc(100% - 20px); }
+/* ── kaart ─────────────────────────────────────────── */
+#kaartvak { position: fixed; inset: 0; }
+#kaart { width: 100%; height: 100%; display: block; cursor: grab; }
+#kaart:active { cursor: grabbing; }
+#kaart .zee { fill: var(--zee); }
+#kaart .achterland { fill: var(--achterland); stroke: #2a2e31; stroke-width: .6; vector-effect: non-scaling-stroke; }
+#kaart .provincie { cursor: pointer; }
+#kaart .provincie:hover { filter: brightness(1.25); }
+#kaart .provincie.gekozen { stroke: #ffe08a; stroke-width: 2.5; vector-effect: non-scaling-stroke; paint-order: stroke; }
+#kaart .provgrens { fill: none; stroke: #000; stroke-opacity: .28; stroke-width: .5; vector-effect: non-scaling-stroke; }
+#kaart.ver .provgrens { stroke-opacity: .12; }
+#kaart .landgrens { fill: none; stroke: #0b0d0f; stroke-width: 1.6; stroke-opacity: .85; vector-effect: non-scaling-stroke; }
+#kaart .frontlijn { fill: none; stroke: #ff3b2f; stroke-width: 3; vector-effect: non-scaling-stroke; stroke-dasharray: 6 3; }
+#kaart .pijl { fill: none; stroke-width: 3; vector-effect: non-scaling-stroke; marker-end: url(#pijlpunt); }
+#kaart .pijl.eigen { stroke: #f2c94c; }
+#kaart .pijl.vijand { stroke: #ff6b5e; }
+#kaart .landnaam { fill: #10151a; fill-opacity: .55; font-family: var(--kop); font-weight: 700; pointer-events: none; }
+#kaart.dichtbij .landnaam { fill-opacity: .18; }
+#kaart .teller { pointer-events: none; }
+#kaart .teller rect { stroke: #0b0d0f; stroke-width: 1.5; }
+#kaart .teller text { fill: #fff; font-size: 11px; font-weight: 700; font-family: system-ui, sans-serif; }
+#kaart.ver .teller { display: none; }
 
-#paneel { background: var(--paneel); border-left: 1px solid var(--rand); display: flex; flex-direction: column; min-height: 0; }
-#tabs { display: flex; flex-wrap: wrap; gap: 2px; padding: 6px; border-bottom: 1px solid var(--rand); }
-#tabs button { padding: 4px 8px; font-size: 13px; background: transparent; border-color: transparent; }
-#tabs button.actief { background: var(--rand); border-color: var(--rand); }
-#tabs .teller { background: var(--slecht); color: #fff; border-radius: 8px; padding: 0 5px; margin-left: 4px; font-size: 11px; }
-#paneelinhoud { padding: 10px 14px 24px; overflow-y: auto; flex: 1; }
-#paneelinhoud h2 { font-size: 16px; margin: 4px 0 8px; }
-#paneelinhoud h3 { font-size: 13px; margin: 14px 0 6px; color: var(--zwak); text-transform: uppercase; letter-spacing: .04em; }
-table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
-td, th { padding: 3px 4px; border-bottom: 1px solid var(--rand); text-align: left; vertical-align: top; }
+/* ── HUD bovenaan ──────────────────────────────────── */
+#hud { position: fixed; left: 0; right: 0; top: 0; height: 62px; display: flex; align-items: stretch; z-index: 5;
+  background: linear-gradient(#262e36, #151a1f); border-bottom: 2px solid var(--goud); box-shadow: 0 3px 12px rgba(0,0,0,.6); }
+#hud .vlagknop { display: flex; align-items: center; gap: 10px; padding: 0 14px 0 8px; background: none; border: none; border-right: 1px solid var(--rand); border-radius: 0; }
+#hud .vlagkader { padding: 2px; background: linear-gradient(135deg, var(--goud-licht), #6e5226); border-radius: 2px; box-shadow: 0 0 0 1px #000; line-height: 0; }
+#hud .naamblok { text-align: left; line-height: 1.2; }
+#hud .naamblok b { font-family: var(--kop); font-size: 17px; letter-spacing: .03em; display: block; }
+#hud .naamblok span { color: var(--zwak); font-size: 11px; }
+#middelen { display: flex; align-items: center; gap: 2px; padding: 0 8px; flex: 1; overflow-x: auto; scrollbar-width: none; }
+.middel { display: flex; align-items: center; gap: 5px; padding: 4px 6px; border-radius: 3px; cursor: help; white-space: nowrap; }
+.middel:hover { background: rgba(255,255,255,.06); }
+.middel .ico { color: var(--goud-licht); flex: none; }
+.middel .w { font-weight: 700; font-variant-numeric: tabular-nums; font-size: 13px; }
+.middel .l { display: none; }
+@media (min-width: 1900px) { .middel .l { display: block; font-size: 10px; color: var(--zwak); text-transform: uppercase; letter-spacing: .05em; } }
+.middel .d { font-size: 11px; }
+#hud .tijd { display: flex; align-items: center; gap: 6px; padding: 0 10px; border-left: 1px solid var(--rand); }
+#hud .datum { font-family: var(--kop); font-size: 15px; min-width: 108px; text-align: center; }
+#hud .snelheid { display: flex; gap: 2px; }
+#hud .snelheid button { padding: 4px 7px; min-width: 30px; }
+#hud .snelheid button.actief { border-color: var(--goud); color: var(--goud-licht); background: #2b2416; }
+#hud .systeem { display: flex; align-items: center; gap: 4px; padding: 0 10px; border-left: 1px solid var(--rand); }
+
+/* ── menubalk ──────────────────────────────────────── */
+#menubalk { position: fixed; top: 64px; left: 0; right: 0; display: flex; gap: 4px; padding: 6px 10px; z-index: 4; pointer-events: none; flex-wrap: wrap; }
+#menubalk button { pointer-events: auto; display: flex; align-items: center; gap: 6px; font-family: var(--kop); font-size: 13px; letter-spacing: .02em; padding: 6px 12px;
+  background: linear-gradient(#2b343d, #191f25); box-shadow: 0 2px 6px rgba(0,0,0,.5); }
+#menubalk button.actief { border-color: var(--goud); color: var(--goud-licht); background: linear-gradient(#3a3122, #211b11); }
+#menubalk .rechts { margin-left: auto; display: flex; gap: 4px; }
+#menubalk .rechts button { font-family: system-ui, sans-serif; font-size: 12px; }
+#menubalk .badge { background: var(--slecht); color: #fff; border-radius: 8px; padding: 0 6px; font-size: 11px; font-family: system-ui; }
+
+/* ── venster (opent onder de menubalk) ─────────────── */
+#venster { position: fixed; top: 108px; left: 10px; right: 10px; max-height: calc(100vh - 190px); overflow: auto; z-index: 4;
+  background: rgba(20,25,30,.97); border: 1px solid var(--goud); border-radius: 4px; box-shadow: 0 10px 40px rgba(0,0,0,.7); padding: 12px 18px 18px; }
+#venster[hidden] { display: none; }
+#venster .vensterkop { display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid var(--rand); margin: -2px 0 10px; padding-bottom: 8px; }
+#venster .vensterkop h1 { font-family: var(--kop); font-size: 19px; margin: 0; letter-spacing: .04em; color: var(--goud-licht); display: flex; align-items: center; gap: 10px; }
+#venster .kolommen { columns: 3 360px; column-gap: 26px; }
+#venster .kolommen > * { break-inside: avoid; }
+#venster h2, #provinciekaart h3 { font-family: var(--kop); font-size: 15px; margin: 6px 0 8px; color: var(--goud-licht); letter-spacing: .03em; }
+#venster h3 { font-size: 11px; margin: 14px 0 6px; color: var(--zwak); text-transform: uppercase; letter-spacing: .08em; }
+table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; margin-bottom: 6px; }
+td, th { padding: 3px 4px; border-bottom: 1px solid #2a323a; text-align: left; vertical-align: top; }
 td.n, th.n { text-align: right; white-space: nowrap; }
-.kaartje { border: 1px solid var(--rand); border-radius: 8px; padding: 8px 10px; margin: 8px 0; }
-.kaartje .titel { font-weight: 600; }
+.kaartje { border: 1px solid var(--rand); background: var(--paneel2); border-radius: 3px; padding: 8px 10px; margin: 0 0 8px; break-inside: avoid; }
+.kaartje .titel { font-weight: 700; }
 .knoprij { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
-.balk { height: 6px; background: var(--rand); border-radius: 3px; overflow: hidden; }
-.balk > i { display: block; height: 100%; background: var(--accent); }
-.bericht { border-left: 3px solid var(--accent); padding: 4px 8px; margin: 6px 0; }
+.balk { height: 6px; background: #2a323a; border-radius: 3px; overflow: hidden; }
+.balk > i { display: block; height: 100%; background: var(--goud); }
+.bericht { border-left: 3px solid var(--goud); padding: 4px 8px; margin: 6px 0; background: var(--paneel2); }
 .chat .ik { color: var(--zwak); }
-
-#bevelvak { background: var(--paneel); border-top: 1px solid var(--rand); padding: 8px 14px; }
-#bevelform { display: flex; gap: 8px; }
-#bevel { flex: 1; }
-#wachtlijst { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; }
-#wachtlijst span { background: var(--rand); border-radius: 12px; padding: 2px 10px; font-size: 12px; }
-#wachtlijst span button { background: none; border: none; padding: 0 0 0 6px; color: var(--zwak); }
-
-#modal { position: fixed; inset: 0; background: rgba(0,0,0,.55); display: grid; place-items: center; z-index: 10; padding: 16px; }
-#modal[hidden] { display: none; }
-#modal .venster { background: var(--paneel); border: 1px solid var(--rand); border-radius: 10px; padding: 16px 18px; width: min(760px, 100%); max-height: 90vh; overflow-y: auto; }
-#tip { position: fixed; z-index: 20; background: var(--paneel); border: 1px solid var(--rand); border-radius: 8px; padding: 8px 10px; font-size: 12px; max-width: 360px; pointer-events: none; box-shadow: 0 4px 16px rgba(0,0,0,.4); }
-#tip[hidden] { display: none; }
-.landkeuze { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; margin-top: 10px; }
-.landkeuze button { text-align: left; }
-
-@media (max-width: 900px) {
-  main { grid-template-columns: 1fr; grid-template-rows: 45vh auto; }
-  #paneel { border-left: none; border-top: 1px solid var(--rand); }
-}
-
-.grafiek { margin: 0 0 12px; }
+details summary { cursor: pointer; margin-top: 4px; }
+.grafiek { margin: 0 0 12px; break-inside: avoid; }
 .grafiek figcaption { font-size: 12px; color: var(--zwak); margin-bottom: 2px; }
-.g-lijn { fill: none; stroke: var(--accent); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
-.g-punt, .g-kruispunt { fill: var(--accent); stroke: var(--paneel); stroke-width: 2; }
+.g-lijn { fill: none; stroke: var(--goud-licht); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.g-punt, .g-kruispunt { fill: var(--goud-licht); stroke: var(--paneel); stroke-width: 2; }
 .g-basis { stroke: var(--rand); stroke-width: 1; }
 .g-drempel { stroke: var(--zwak); stroke-width: 1; stroke-dasharray: 3 3; }
 .g-kruis { stroke: var(--zwak); stroke-width: 1; }
 .g-as { fill: var(--zwak); font-size: 10px; font-variant-numeric: tabular-nums; }
 .g-waarde { fill: var(--tekst); font-size: 11px; font-weight: 600; font-variant-numeric: tabular-nums; }
-.zetelbalk { position: relative; display: flex; gap: 2px; height: 14px; margin: 6px 0 10px; border-radius: 4px; overflow: hidden; }
+.zetelbalk { position: relative; display: flex; gap: 2px; height: 14px; margin: 6px 0 10px; border-radius: 3px; overflow: hidden; }
 .zetelbalk i { display: block; height: 100%; }
 .meerderheidlijn { position: absolute; left: 50.6%; top: -2px; bottom: -2px; width: 2px; background: var(--tekst); }
-details summary { cursor: pointer; margin-top: 4px; }
+
+/* ── provinciekaart linksonder ────────────────────── */
+#provinciekaart { position: fixed; left: 10px; bottom: 74px; width: 370px; max-height: calc(100vh - 220px); overflow: auto; z-index: 3;
+  background: rgba(20,25,30,.96); border: 1px solid var(--goud); border-radius: 4px; padding: 10px 14px; box-shadow: 0 8px 24px rgba(0,0,0,.6); }
+#provinciekaart[hidden] { display: none; }
+#provinciekaart h2 { font-family: var(--kop); font-size: 16px; margin: 0 0 4px; color: var(--goud-licht); display: flex; align-items: center; gap: 8px; }
+#provinciekaart .sluit { margin-left: auto; padding: 1px 7px; }
+
+/* ── meldingen rechtsboven ────────────────────────── */
+#meldingen { position: fixed; right: 10px; top: 112px; display: flex; flex-direction: column; gap: 6px; z-index: 3; max-width: 300px; }
+.melding { background: rgba(20,25,30,.95); border: 1px solid var(--rand); border-left: 4px solid var(--goud); border-radius: 3px; padding: 6px 10px; cursor: pointer; box-shadow: 0 4px 12px rgba(0,0,0,.5); }
+.melding.gevaar { border-left-color: var(--slecht); }
+.melding:hover { border-color: var(--goud); }
+
+/* ── bevelveld onderaan ───────────────────────────── */
+#bevelvak { position: fixed; left: 50%; transform: translateX(-50%); bottom: 12px; width: min(760px, calc(100% - 24px)); z-index: 3; }
+#bevelform { display: flex; gap: 6px; background: rgba(20,25,30,.95); border: 1px solid var(--goud); border-radius: 4px; padding: 6px; box-shadow: 0 6px 18px rgba(0,0,0,.6); }
+#bevel { flex: 1; }
+#wachtlijst { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; justify-content: center; }
+#wachtlijst span { background: rgba(43,36,22,.95); border: 1px solid var(--goud); border-radius: 12px; padding: 2px 10px; font-size: 12px; }
+#wachtlijst span button { background: none; border: none; padding: 0 0 0 6px; color: var(--zwak); }
+
+/* ── modal en tooltip ─────────────────────────────── */
+#modal { position: fixed; inset: 0; background: rgba(0,0,0,.6); display: grid; place-items: center; z-index: 10; padding: 16px; }
+#modal[hidden] { display: none; }
+#modal .vensterbox { background: var(--paneel); border: 1px solid var(--goud); border-radius: 4px; padding: 16px 20px; width: min(820px, 100%); max-height: 90vh; overflow-y: auto; box-shadow: 0 10px 40px rgba(0,0,0,.8); }
+#modal h2 { font-family: var(--kop); color: var(--goud-licht); margin-top: 0; }
+#modal h3 { font-size: 11px; color: var(--zwak); text-transform: uppercase; letter-spacing: .08em; margin: 14px 0 6px; }
+#tip { position: fixed; z-index: 20; background: #0f1316; border: 1px solid var(--goud); border-radius: 3px; padding: 7px 10px; font-size: 12px; max-width: 380px; pointer-events: none; white-space: pre-line; box-shadow: 0 4px 16px rgba(0,0,0,.6); }
+#tip[hidden] { display: none; }
+.landkeuze { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 8px; margin-top: 10px; }
+.landkeuze button { display: flex; align-items: center; gap: 10px; text-align: left; padding: 8px 10px; }
+.vlag { display: block; border-radius: 1px; box-shadow: 0 0 0 1px rgba(0,0,0,.6); }
+
+@media (max-width: 900px) {
+  #hud { height: auto; flex-wrap: wrap; }
+  #middelen { order: 3; flex-basis: 100%; border-top: 1px solid var(--rand); }
+  #menubalk { top: 116px; }
+  #venster { top: 160px; left: 6px; right: 6px; }
+  #venster .kolommen { columns: 1; }
+  #provinciekaart { width: calc(100% - 20px); }
+  #meldingen { display: none; }
+}

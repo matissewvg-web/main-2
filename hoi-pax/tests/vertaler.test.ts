@@ -38,7 +38,7 @@ describe("vertaler", () => {
     const cfg = verzoek.output_config as { format: { type: string; schema: unknown } };
     expect(cfg.format.type).toBe("json_schema");
     expect(cfg.format.schema).toBe(SCHEMA);
-    expect(JSON.stringify(verzoek.messages)).toContain("NL-RANDSTAD");
+    expect(JSON.stringify(verzoek.messages)).toContain("NL-NH");
   });
 
   it("de context noemt geen verborgen cijfers van andere landen", () => {

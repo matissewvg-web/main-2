@@ -5,6 +5,7 @@ import { naarSave, uitSave } from "../engine/core/save.js";
 import { dealwaarde, MAX_OVERTUIGING } from "../engine/diplomacy/diplomacy.js";
 import { berekenGevecht } from "../engine/military/war.js";
 import { resolveTurn } from "../engine/turn.js";
+import { grensPaar, HOOFDSTAD as HS } from "../scenario/provincies.js";
 import { scenario2026 } from "../scenario/2026.js";
 
 const leeg = { soort: "", post: "", wet: "", niveau: "", regio: "", van: "", naar: "", land: "", id: "", verdrag: "", getal: 0, aan: false, clausules: [] };
@@ -73,10 +74,12 @@ describe("zee en saves", () => {
   it("een landing vanaf zee kan, maar is zwaar en smal", () => {
     const s = scenario2026();
     s.oorlogen.push({ id: "t", aanvallers: ["FR"], verdedigers: ["VK"], start: 0 });
-    const g = berekenGevecht(s, { land: "FR", van: "FR-NOORD", naar: "VK-ZUID", divisies: 30 }, [])!;
+    const [fv, vn] = grensPaar(s, "FR", "VK", true);
+    const g = berekenGevecht(s, { land: "FR", van: fv, naar: vn, divisies: 30 }, [])!;
     expect(g).not.toBeNull();
     expect(g.delenAanval.some((d) => d.naam.startsWith("Landing vanaf zee"))).toBe(true);
-    expect(g.delenAanval[0]!.naam).toContain("frontbreedte 12");
+    const br = Number(/frontbreedte (\d+)/.exec(g.delenAanval[0]!.naam)![1]);
+    expect(br).toBeLessThanOrEqual(12);
   });
 
   it("een save geeft exact dezelfde wereld terug", () => {

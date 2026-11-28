@@ -142,7 +142,7 @@ export function htmlBestuur(state: WorldState, id: CountryId): string {
   if (c.parlement.length) {
     const z = zetelverdeling(c);
     const coal = coalitieZetels(c);
-    const balk = [...c.parlement].sort((a, b) => Number(b.inRegering) - Number(a.inRegering) || b.zetels - a.zetels).map((p) => `<i title="${esc(p.naam)} ${p.zetels}" style="width:${(p.zetels / 1.5).toFixed(1)}%;background:${p.inRegering ? "var(--accent)" : "var(--zwak)"};opacity:${p.inRegering ? 1 : 0.45}"></i>`).join("");
+    const balk = [...c.parlement].sort((a, b) => Number(b.inRegering) - Number(a.inRegering) || b.zetels - a.zetels).map((p) => `<i title="${esc(p.naam)} ${p.zetels}" style="width:${(p.zetels / 1.5).toFixed(1)}%;background:${p.inRegering ? "var(--goud)" : "var(--zwak)"};opacity:${p.inRegering ? 1 : 0.45}"></i>`).join("");
     parl = `<p>Coalitie <b>${coal}</b> van 150 zetels (meerderheid ${MEERDERHEID})${coal < MEERDERHEID ? ` <span class="slecht">minderheid</span>` : ""}</p>
     <div class="zetelbalk">${balk}<span class="meerderheidlijn"></span></div>
     <table><tr><th>Partij</th><th class="n">Zetels</th><th class="n">Peiling</th><th>Achterban</th><th></th></tr>

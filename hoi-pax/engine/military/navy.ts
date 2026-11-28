@@ -20,8 +20,11 @@ export const VLOOT_KOST = 1.5; // mld per vlootpunt, gespreid over de bouwtijd
 export const VLOOT_BOUWTIJD = 24; // maanden
 export const VLOOT_ONDERHOUD = 0.004; // mld per vlootpunt per maand, uit het defensiebudget
 
-export function zeegebiedVan(a: string, b: string): string | null {
-  for (const [id, z] of Object.entries(ZEEGEBIEDEN)) if (z.overtochten.some(([x, y]) => (x === a && y === b) || (x === b && y === a))) return id;
+/** Het zeegebied van een overtocht tussen twee provincies (via hun gebieden). */
+export function zeegebiedVan(a: string, b: string, state?: WorldState): string | null {
+  const ga = state?.regios[a]?.gebied ?? a;
+  const gb = state?.regios[b]?.gebied ?? b;
+  for (const [id, z] of Object.entries(ZEEGEBIEDEN)) if (z.overtochten.some(([x, y]) => (x === ga && y === gb) || (x === gb && y === ga))) return id;
   return null;
 }
 
@@ -55,7 +58,7 @@ export function overwicht(state: WorldState, id: CountryId, zone: string): numbe
 
 /** Landingsfactor: hoe zwaar een landing is, afhankelijk van het zeeoverwicht. 0 = onmogelijk. */
 export function landingsfactor(state: WorldState, id: CountryId, van: string, naar: string): { factor: number; zone: string | null; overwicht: number } {
-  const zone = zeegebiedVan(van, naar);
+  const zone = zeegebiedVan(van, naar, state);
   if (!zone) return { factor: 0.5, zone: null, overwicht: 1 };
   const o = overwicht(state, id, zone);
   const factor = o < 0.5 ? 0 : o < 1 ? 0.25 : o < 2 ? 0.5 : 0.7;

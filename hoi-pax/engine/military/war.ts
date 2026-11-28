@@ -8,37 +8,41 @@ import { MAN_PER_DIVISIE, UITRUSTING_PER_DIVISIE, vulling } from "./army.js";
 import { vijanden } from "../industry/industry.js";
 import { landingsfactor } from "./navy.js";
 
-export const BREEDTE: Record<Terrain, number> = { vlak: 36, woestijn: 30, bos: 24, berg: 18, stad: 21 };
+/** Hoeveel divisies tegelijk kunnen vechten: groeit met de grootte van de provincie, terrein knijpt af. */
+export const TERREIN_BREEDTE: Record<Terrain, number> = { vlak: 1, woestijn: 0.9, bos: 0.75, berg: 0.55, stad: 0.65 };
+export function breedte(r: Region): number {
+  return Math.round(Math.max(4, Math.min(40, Math.sqrt(Math.max(r.opp, 500)) / 12)) * TERREIN_BREEDTE[r.terrein]) || 4;
+}
 export const VERDEDIGING: Record<Terrain, number> = { vlak: 1, woestijn: 1.1, bos: 1.3, berg: 1.6, stad: 1.5 };
 export const INGEGRAVEN = 1.2;
 export const FORT_BONUS = 0.25;
 export const LANDINGSBREEDTE = 12; // zoveel divisies kunnen tegelijk aan land
 
-/** Aanvoer in een regio voor een land: infrastructuur en afstand tot de hoofdstad over eigen gebied. */
+/** Aanvoer in een provincie voor een land: infrastructuur, afstand tot de hoofdstad, en of er een
+ *  verbinding over eigen grondgebied is (afgesneden = slechte aanvoer). */
 export function aanvoer(state: WorldState, regio: RegionId, id: CountryId): number {
   const r = state.regios[regio];
   if (!r) return 0;
   const hoofdstad = Object.values(state.regios).find((x) => x.land === id && x.hoofdstad && x.kern === id);
-  let hops = 4;
+  let verbonden = false;
   if (hoofdstad) {
-    const gezien = new Map<string, number>([[hoofdstad.id, 0]]);
+    const gezien = new Set<string>([hoofdstad.id]);
     const rij = [hoofdstad.id];
-    while (rij.length) {
+    while (rij.length && !verbonden) {
       const cur = rij.shift()!;
-      const d = gezien.get(cur)!;
-      if (cur === regio) break;
+      if (cur === regio) { verbonden = true; break; }
       for (const b of state.regios[cur]!.buren) {
         const br = state.regios[b];
-        if (!br || gezien.has(b)) continue;
-        if (br.land !== id && b !== regio) continue;
-        gezien.set(b, d + 1);
+        if (!br || gezien.has(b) || (br.land !== id && b !== regio)) continue;
+        gezien.add(b);
         rij.push(b);
       }
     }
-    hops = gezien.get(regio) ?? 4;
   }
+  const km = hoofdstad ? Math.sqrt(((r.lon - hoofdstad.lon) * Math.cos(((r.lat + hoofdstad.lat) / 2) * (Math.PI / 180))) ** 2 + (r.lat - hoofdstad.lat) ** 2) * 111 : 3000;
   const olie = state.landen[id]?.tekorten.olie ?? 0;
-  const basis = Math.max(0.25, Math.min(1, r.infra / 4 + 0.25 - 0.1 * hops));
+  const afstand = Math.min(0.5, (km / 500) * 0.06);
+  const basis = Math.max(0.25, Math.min(1, r.infra / 4 + 0.25 - afstand - (verbonden ? 0 : 0.3)));
   return basis * (1 - 0.5 * olie);
 }
 
@@ -68,13 +72,17 @@ export interface Gevecht {
   delenVerdediging: { naam: string; waarde: number }[];
 }
 
-/** Hoeveel divisies een land in een frontregio heeft om te verdedigen. */
-export function verdedigers(state: WorldState, id: CountryId, orders: FrontOrder[]): number {
+/** Hoeveel divisies een land in een frontprovincie heeft: 70% gespreid over het front,
+ *  30% als reserve verdeeld over de provincies die nu worden aangevallen. */
+export function verdedigers(state: WorldState, id: CountryId, orders: FrontOrder[], regio?: RegionId): number {
   const c = state.landen[id]!;
   const inAanval = orders.filter((o) => o.land === id).reduce((s, o) => s + o.divisies, 0);
   const vrij = Math.max(0, c.leger.divisies - inAanval);
   const fronten = frontRegios(state, id).length;
-  return fronten > 0 ? vrij / fronten : vrij;
+  if (fronten === 0) return vrij;
+  const aangevallen = new Set(orders.filter((o) => state.regios[o.naar]?.land === id).map((o) => o.naar));
+  const reserve = regio && aangevallen.has(regio) ? (0.3 * vrij) / aangevallen.size : 0;
+  return (0.7 * vrij) / fronten + reserve;
 }
 
 export function berekenGevecht(state: WorldState, o: FrontOrder, orders: FrontOrder[] = state.frontorders): Gevecht | null {
@@ -87,12 +95,12 @@ export function berekenGevecht(state: WorldState, o: FrontOrder, orders: FrontOr
   const verdediger = naar.land;
   const D = state.landen[verdediger];
   if (!D || !vijanden(state, o.land, verdediger)) return null;
-  const nD = verdedigers(state, verdediger, orders);
-  const breedte = overZee ? Math.min(LANDINGSBREEDTE, BREEDTE[naar.terrein]) : BREEDTE[naar.terrein];
+  const nD = verdedigers(state, verdediger, orders, o.naar);
+  const br = overZee ? Math.min(LANDINGSBREEDTE, breedte(naar)) : breedte(naar);
   const supA = aanvoer(state, o.van, o.land);
   const supD = aanvoer(state, o.naar, verdediger);
   const delenAanval = [
-    { naam: `Divisies (${o.divisies.toFixed(0)}, frontbreedte ${breedte})`, waarde: effectief(o.divisies, breedte) },
+    { naam: `Divisies (${o.divisies.toFixed(0)}, frontbreedte ${br})`, waarde: effectief(o.divisies, br) },
     { naam: "Uitrusting", waarde: Math.min(1, vulling(A)) },
     { naam: "Organisatie", waarde: A.leger.organisatie / 100 },
     { naam: "Aanvoer", waarde: supA },
@@ -100,7 +108,7 @@ export function berekenGevecht(state: WorldState, o: FrontOrder, orders: FrontOr
     ...(overZee ? [(() => { const l = landingsfactor(state, o.land, o.van, o.naar); return { naam: `Landing vanaf zee (zeeoverwicht ${l.overwicht >= 10 ? "volledig" : l.overwicht.toFixed(1).replace(".", ",")})`, waarde: Math.max(0.01, l.factor) }; })()] : []),
   ];
   const delenVerdediging = [
-    { naam: `Divisies (${nD.toFixed(1)}, frontbreedte ${breedte})`, waarde: effectief(nD, breedte) },
+    { naam: `Divisies (${nD.toFixed(1)}, frontbreedte ${br})`, waarde: effectief(nD, br) },
     { naam: "Uitrusting", waarde: Math.min(1, vulling(D)) },
     { naam: "Organisatie", waarde: D.leger.organisatie / 100 },
     { naam: "Aanvoer", waarde: supD },

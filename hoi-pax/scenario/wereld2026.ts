@@ -2,7 +2,7 @@
 // Grondstoffen en fabrieken zijn abstracte eenheden, geijkt zodat landen zonder embargo geen tekort hebben.
 // Bekende vereenvoudiging: geen zeegrenzen, dus de VS, het VK en Japan zijn (nog) niet over land aan te vallen.
 
-import type { CountryId, Embargo, Persona, Region, Relation, Resource, Terrain, Treaty, War } from "../engine/core/types.js";
+import type { CountryId, Embargo, Persona, Relation, Terrain, Treaty, War } from "../engine/core/types.js";
 
 type R = [id: string, naam: string, kern: CountryId, hoofdstad: boolean, bevolking: number, infra: number, terrein: Terrain, gewicht: number, grondstoffen: [number, number, number], fort?: number];
 
@@ -47,20 +47,8 @@ export const REGIO_RIJEN: R[] = [
   ["IR-ZUID", "Khuzestan en de Golf", "IR", false, 35, 2, "woestijn", 0.4, [5, 70, 0]],
 ];
 
-export const GRENZEN: [string, string][] = [
-  ["VS-OOST", "VS-MW"], ["VS-MW", "VS-TX"], ["VS-MW", "VS-W"], ["VS-TX", "VS-W"], ["VS-OOST", "VS-TX"],
-  ["CN-NOORD", "CN-OOST"], ["CN-NOORD", "CN-WEST"], ["CN-OOST", "CN-WEST"],
-  ["RU-MOS", "RU-WEST"], ["RU-MOS", "RU-OERAL"], ["RU-WEST", "RU-OERAL"], ["RU-OERAL", "RU-SIB"],
-  ["UA-KYIV", "UA-WEST"], ["UA-KYIV", "UA-OOST"], ["UA-OOST", "UA-BEZET"], ["UA-KYIV", "RU-WEST"], ["UA-BEZET", "RU-WEST"],
-  ["PL-WEST", "PL-OOST"], ["PL-OOST", "UA-WEST"],
-  ["DE-NOORD", "DE-RUHR"], ["DE-NOORD", "DE-OOST"], ["DE-RUHR", "DE-ZUID"], ["DE-ZUID", "DE-OOST"], ["DE-OOST", "PL-WEST"],
-  ["FR-NOORD", "FR-PARIJS"], ["FR-PARIJS", "FR-ZUID"], ["FR-NOORD", "FR-ZUID"], ["DE-RUHR", "FR-NOORD"], ["DE-ZUID", "FR-NOORD"],
-  ["NL-RANDSTAD", "NL-OOST"], ["NL-OOST", "DE-RUHR"], ["NL-OOST", "DE-NOORD"], ["NL-RANDSTAD", "BE-VL"], ["NL-OOST", "BE-VL"],
-  ["BE-VL", "BE-WAL"], ["BE-WAL", "DE-RUHR"], ["BE-WAL", "FR-NOORD"], ["BE-VL", "FR-NOORD"],
-  ["VK-ZUID", "VK-NOORD"], ["JP-KANTO", "JP-ZUID"], ["IN-NOORD", "IN-ZUID"],
-  ["TR-WEST", "TR-ANAT"], ["IR-WEST", "IR-ZUID"], ["TR-ANAT", "IR-WEST"],
-  ["RU-SIB", "CN-NOORD"], ["CN-WEST", "IN-NOORD"],
-];
+// Landgrenzen komen nu uit de provinciekaart (gedeelde grenzen in Natural Earth).
+
 
 /** Overtochten over zee: een landing kan, maar met een zware straf. Geen vloot in deze versie. */
 export const ZEEGRENZEN: [string, string][] = [
@@ -163,14 +151,4 @@ export function startEmbargos(): Embargo[] {
 
 export function startOorlogen(): War[] {
   return [{ id: "oorlog-ru-ua", aanvallers: ["RU"], verdedigers: ["UA"], start: 0 }];
-}
-
-export function maakRegio(r: R, buren: string[], zee: string[] = []): Region {
-  const [id, naam, kern, hoofdstad, bevolking, infra, terrein, gewicht, g, fort] = r;
-  const grondstoffen: Record<Resource, number> = { staal: g[0], olie: g[1], chips: g[2] };
-  return {
-    id, naam, kern, land: id === "UA-BEZET" ? "RU" : kern, hoofdstad, bevolking, infra, terrein, gewicht,
-    bouwslots: 0, civiel: 0, militair: 0, grondstoffen, buren, zee, lon: COORD[id]?.[0] ?? 0, lat: COORD[id]?.[1] ?? 0, waarde: 0, verzet: id === "UA-BEZET" ? 30 : 0, voortgang: {},
-    fort: fort ?? 0,
-  };
 }

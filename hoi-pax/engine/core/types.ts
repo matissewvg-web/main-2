@@ -68,6 +68,8 @@ export interface Region {
   verzet: number; // 0-100, alleen bij bezetting
   fort: number; // 0-3 vestingwerken
   voortgang: Record<CountryId, number>; // aanvalsvoortgang per aanvaller, 0-100
+  gebied: string; // het grotere gebied waartoe de provincie hoort (terrein, zee-overtochten)
+  opp: number; // oppervlakte, km²
 }
 
 export interface Army {

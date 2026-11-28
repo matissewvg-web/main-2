@@ -129,7 +129,8 @@ export function context(state: WorldState, id: CountryId): string {
   return [
     lijn(`Speler: ${c.naam} (${id}), ${state.jaar}-${String(state.maand).padStart(2, "0")}.`),
     lijn(`Landen: ${Object.values(state.landen).map((x) => `${x.id}=${x.naam}`).join(", ")}.`),
-    lijn(`Eigen regio's: ${eigen.map((r) => `${r.id} (${r.naam}; grenst aan ${r.buren.join(", ")}${r.zee.length ? `; over zee ${r.zee.join(", ")}` : ""})`).join("; ")}.`),
+    lijn(`Eigen provincies (${eigen.length}): ${eigen.map((r) => `${r.id}=${r.naam}`).join(", ")}.`),
+    lijn(`Grensprovincies met buitenlandse buren: ${eigen.filter((r) => [...r.buren, ...r.zee].some((b) => state.regios[b]?.land !== id)).map((r) => `${r.id} grenst aan ${[...r.buren, ...r.zee].filter((b) => state.regios[b]?.land !== id).map((b) => `${b} (${state.regios[b]!.naam}, ${state.regios[b]!.land})`).join(", ")}`).join("; ") || "geen"}.`),
     lijn(`Vijandelijke regio's aan het front: ${vijandRegios.map((r) => `${r.id} (${r.naam}, van ${r.land})`).join("; ") || "geen"}.`),
     lijn(`Huidige tarieven (%): ${TAXES.map((t) => `${t} ${(c.belasting[t] * 100).toFixed(1)}`).join(", ")}.`),
     lijn(`Huidige uitgaven (% bbp): ${SPENDING.map((p) => `${p} ${(c.uitgave[p] * 100).toFixed(1)}`).join(", ")}.`),

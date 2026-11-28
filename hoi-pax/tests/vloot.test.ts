@@ -3,6 +3,7 @@ import { markt } from "../engine/industry/industry.js";
 import { geblokkeerd, landingsfactor, overwicht, vlootIn } from "../engine/military/navy.js";
 import { validate } from "../engine/orders/orders.js";
 import { resolveTurn } from "../engine/turn.js";
+import { grensPaar, HOOFDSTAD as HS } from "../scenario/provincies.js";
 import { scenario2026 } from "../scenario/2026.js";
 
 function oorlog(a: string, d: string) {
@@ -14,17 +15,19 @@ function oorlog(a: string, d: string) {
 describe("vloot en zeeoverwicht", () => {
   it("vloot concentreren in één zee geeft overwicht en een lichtere landing", () => {
     let s = oorlog("FR", "VK");
-    const voor = landingsfactor(s, "FR", "FR-NOORD", "VK-ZUID");
+    const [fv, vn] = grensPaar(s, "FR", "VK", true);
+    const voor = landingsfactor(s, "FR", fv, vn);
     expect(voor.overwicht).toBeLessThan(1);
     s = resolveTurn(s, { FR: [{ type: "vloot_verdeel", zone: "noordzee", gewicht: 10 }] }).state;
-    const na = landingsfactor(s, "FR", "FR-NOORD", "VK-ZUID");
+    const na = landingsfactor(s, "FR", fv, vn);
     expect(na.overwicht).toBeGreaterThan(voor.overwicht);
     expect(na.factor).toBeGreaterThan(voor.factor);
   });
 
   it("zonder zeeoverwicht weigert de engine een landing, met de reden", () => {
     const s = oorlog("NL", "VK");
-    const chk = validate(s, "NL", { type: "aanval", van: "NL-RANDSTAD", naar: "VK-ZUID", divisies: 4 });
+    const [nv, vz] = grensPaar(s, "NL", "VK", true);
+    const chk = validate(s, "NL", { type: "aanval", van: nv, naar: vz, divisies: 4 });
     expect(chk.ok).toBe(false);
     expect(chk.redenen.join(" ")).toMatch(/zeeoverwicht/);
   });
