@@ -29,6 +29,7 @@ export type ExtraOrder =
   | { type: "besluit"; id: string }
   | { type: "frontplan"; tegen: CountryId; divisies: number; doel?: RegionId }
   | { type: "frontplan_stop"; tegen: CountryId }
+  | { type: "verklaring"; soort: Verklaringsoort; doel?: CountryId; tekst: string }
   | { type: "kies"; situatie: string; optie: string }
   | { type: "inlichtingen"; doel: CountryId; bedrag: number }
   | { type: "benoem"; post: Post; kandidaat: number }
@@ -43,7 +44,11 @@ export type ExtraOrder =
   | { type: "vloot_verdeel"; zone: string; gewicht: number }
   | { type: "gesprek"; met: CountryId; overtuiging: number; samenvatting: string };
 
-export const EXTRA_TYPES = new Set(["bouw", "rekruteer", "demobiliseer", "oorlog", "aanval", "stop_aanval", "embargo", "voorstel", "verbreek", "besluit", "kies", "inlichtingen", "gesprek", "vloot_bouw", "vloot_verdeel", "benoem", "ontsla", "rente", "rente_regel", "project", "project_versnel", "project_stop", "coalitie", "frontplan", "frontplan_stop"]);
+export const EXTRA_TYPES = new Set(["bouw", "rekruteer", "demobiliseer", "oorlog", "aanval", "stop_aanval", "embargo", "voorstel", "verbreek", "besluit", "kies", "inlichtingen", "gesprek", "vloot_bouw", "vloot_verdeel", "benoem", "ontsla", "rente", "rente_regel", "project", "project_versnel", "project_stop", "coalitie", "frontplan", "frontplan_stop", "verklaring"]);
+
+/** Openbare regeringsverklaringen: woorden met een (kleine) diplomatieke rekening. */
+export type Verklaringsoort = "neutraliteit" | "steun" | "veroordeling" | "vrede" | "handel";
+export const VERKLARING_KOST: Record<Verklaringsoort, number> = { neutraliteit: 4, steun: 2, veroordeling: 2, vrede: 1, handel: 1 };
 
 const nl1 = (x: number) => x.toFixed(1).replace(".", ",");
 
@@ -135,6 +140,15 @@ export function validateExtra(state: WorldState, id: CountryId, o: ExtraOrder): 
       const vrij = vrijVoorPlan(state, id, o.tegen);
       if (!(o.divisies >= 1) || o.divisies > vrij) r.push(`Je hebt ${nl1(vrij)} divisies vrij voor dit front.`);
       if (o.doel && (!doel || doel.land !== o.tegen)) r.push("Het speerpunt moet een provincie van de vijand zijn.");
+      break;
+    }
+    case "verklaring": {
+      const doelnaam = o.doel ? naam(o.doel) : "";
+      omschrijving = { neutraliteit: "verklaring van neutraliteit", steun: `verklaring van steun aan ${doelnaam}`, veroordeling: `verklaring: veroordeling van ${doelnaam}`, vrede: "oproep tot vrede", handel: "verklaring: open voor handel met iedereen" }[o.soort] ?? "verklaring";
+      if (!(o.soort in VERKLARING_KOST)) { r.push("Onbekende soort verklaring."); break; }
+      if ((o.soort === "steun" || o.soort === "veroordeling") && (!o.doel || !bestaat(o.doel) || o.doel === id)) r.push("Voor wie of tegen wie is de verklaring?");
+      if (o.soort === "neutraliteit" && state.oorlogen.some((w) => w.aanvallers.includes(id) || w.verdedigers.includes(id))) r.push("Je bent zelf in oorlog: neutraliteit is dan niet geloofwaardig. Sluit eerst vrede.");
+      kost = VERKLARING_KOST[o.soort];
       break;
     }
     case "frontplan_stop":
@@ -313,6 +327,36 @@ export function applyExtra(tx: Tx, id: CountryId, o: ExtraOrder, oorzaak: string
       voerPlannenUit(s);
       const aanvallen = s.frontorders.filter((f) => f.plan && f.land === id && s.regios[f.naar]?.land === o.tegen);
       tx.event(id, `Frontplan tegen ${s.landen[o.tegen]!.naam}: ${o.divisies} divisies, aanvallen op ${aanvallen.map((f) => s.regios[f.naar]!.naam).join(", ") || "nog geen geschikt doel"}.`);
+      break;
+    }
+    case "verklaring": {
+      const bondgenoten = s.verdragen.filter((t) => (t.type === "alliantie" || t.type === "garantie") && (t.a === id || t.b === id)).map((t) => (t.a === id ? t.b : t.a));
+      const vijandenVan = (x: CountryId) => [...new Set(s.oorlogen.flatMap((w) => (w.aanvallers.includes(x) ? w.verdedigers : w.verdedigers.includes(x) ? w.aanvallers : [])))];
+      const bekend = Object.keys(c.relaties).filter((x) => s.landen[x]);
+      if (o.soort === "neutraliteit") {
+        // Minder dreiging voor iedereen, maar bondgenoten voelen zich in de steek gelaten.
+        for (const x of bekend) tx.add(x, `angst.${id}`, -5, `${c.naam} verklaart zich neutraal`, "diplomatie");
+        for (const b of bondgenoten) { tx.add(b, `vertrouwen.${id}`, -8, `${c.naam} kiest voor neutraliteit`, "diplomatie"); onthoud(tx, b, id, "Verklaarde zich neutraal terwijl we bondgenoten zijn", -4); }
+        for (const e of s.embargos.filter((x) => x.van === id)) tx.add(e.tegen, `vertrouwen.${id}`, 4, `${c.naam} verklaart zich neutraal`, "diplomatie");
+        tx.add(id, "factie.nationalisten", -2, "Neutraliteit: geen kant kiezen", "diplomatie");
+        tx.add(id, "factie.bedrijfsleven", 2, "Neutraliteit: handel met iedereen", "diplomatie");
+      } else if (o.soort === "steun" && o.doel) {
+        tx.add(o.doel, `vertrouwen.${id}`, 6, `${c.naam} spreekt steun uit`, "diplomatie");
+        onthoud(tx, o.doel, id, "Sprak openlijk steun voor ons uit", 4);
+        for (const v of vijandenVan(o.doel)) tx.add(v, `vertrouwen.${id}`, -6, `${c.naam} steunt ${s.landen[o.doel]!.naam}`, "diplomatie");
+      } else if (o.soort === "veroordeling" && o.doel) {
+        tx.add(o.doel, `vertrouwen.${id}`, -10, `${c.naam} veroordeelt ons`, "diplomatie");
+        onthoud(tx, o.doel, id, "Veroordeelde ons openlijk", -6);
+        for (const v of vijandenVan(o.doel)) tx.add(v, `vertrouwen.${id}`, 4, `${c.naam} veroordeelt ${s.landen[o.doel]!.naam}`, "diplomatie");
+      } else if (o.soort === "vrede") {
+        for (const w of s.oorlogen) for (const x of [...w.aanvallers, ...w.verdedigers]) if (x !== id) tx.add(x, `vertrouwen.${id}`, 1, `${c.naam} roept op tot vrede`, "diplomatie");
+        tx.add(id, "reputatie", 1, "Oproep tot vrede", "diplomatie");
+      } else if (o.soort === "handel") {
+        for (const x of bekend) if (!s.embargos.some((e) => e.van === id && e.tegen === x)) tx.add(x, `vertrouwen.${id}`, 1, `${c.naam} wil met iedereen handelen`, "diplomatie");
+        tx.add(id, "factie.bedrijfsleven", 2, "Open voor handel", "diplomatie");
+      }
+      tx.event(id, `Regeringsverklaring: ${o.tekst}`);
+      for (const x of [...new Set([...bondgenoten, ...(o.doel ? [o.doel] : [])])]) tx.event(x, `${c.naam}: ${o.tekst}`);
       break;
     }
     case "frontplan_stop":

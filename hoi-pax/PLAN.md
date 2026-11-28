@@ -10,7 +10,7 @@
 
 ## Status
 
-**De basis van alle systemen staat** (`engine/`, `scenario/`, `tests/`, `tools/`, `web/`). 79 tests slagen; `npm run balans` geeft geen NaN of oneindige waarden. Speelbaar in de browser (`npm run web`) en in de terminal (`npm run speel`).
+**De basis van alle systemen staat** (`engine/`, `scenario/`, `tests/`, `tools/`, `web/`). 84 tests slagen; `npm run balans` geeft geen NaN of oneindige waarden. Speelbaar in de browser (`npm run web`) en in de terminal (`npm run speel`).
 
 | Systeem | Wat er is | Nog niet |
 |---|---|---|
@@ -24,7 +24,7 @@
 | Industrie | Staal, olie, chips; wereldmarkt waar embargo's en oorlog de aanvoer afknijpen; bouwprojecten (civiel, militair, infra) | Productielijnen per model |
 | Leger en oorlog | Mankracht uit dienstplicht, soldij uit het defensiebudget, productie, organisatie, ervaring; gevechten als krachtverhouding met frontbreedte, terrein, forten en aanvoer; bezetting, verzet, capitulatie; HoI4-achtige frontplannen: divisies per front toewijzen, optioneel een speerpunt, de engine kiest elke maand de zwakste punten en schuift mee met het front | Luchtmacht, divisietemplates |
 | Vloot | Vlootsterkte per land, verdeeld over 7 zeegebieden; zeeoverwicht bepaalt of en hoe zwaar een landing is; blokkade halveert de import; zeeslagen als krachtverhouding; nieuwe schepen in 24 maanden | Losse vlootorders per zee-overtocht |
-| Diplomatie | Met elk land praten, ook zonder AI: de engine leest een voorstel uit je zin (handelsverdrag, alliantie, bescherming, geld, embargo, vrede), antwoordt volgens de dealwaarde en zet een akkoord meteen klaar voor doorrekening; toon telt een beetje mee, dreigen kost. Relaties, reputatie, verdragen, embargo's, oorlogsverklaring met bondgenoten, vrede met regio's en herstelbetaling; geheugen per land | Groepschats, conferenties |
+| Diplomatie | Adviseur: van een ruw idee naar een professionele regeringsverklaring plus een plan (verklaring als bevel met diplomatieke gevolgen: neutraliteit, steun, veroordeling, vrede, handel; embargo's opheffen of instellen; optioneel verdragen verbreken; vredes- en handelsvoorstellen), met waarschuwingen over de prijs; met AI-server kan Claude de tekst verder verfijnen. ✦-knop in elke chat. Met elk land praten, ook zonder AI: de engine leest een voorstel uit je zin (handelsverdrag, alliantie, bescherming, geld, embargo, vrede), antwoordt volgens de dealwaarde en zet een akkoord meteen klaar voor doorrekening; toon telt een beetje mee, dreigen kost. Relaties, reputatie, verdragen, embargo's, oorlogsverklaring met bondgenoten, vrede met regio's en herstelbetaling; geheugen per land | Groepschats, conferenties |
 | AI-leiders | 8 grootmachten met doelen, rode lijnen en stijl; zien de wereld via hun inlichtingen; handelen elke 3 maanden (of direct bij dreiging) via dezelfde bevelen; sturen berichten; gesprekken verschuiven een deal hoogstens 3 punten; vallen terug op regels zonder API | Niet getest tegen het echte model (geen sleutel in deze omgeving) |
 | Inlichtingen | Schattingen als bandbreedte, smaller met investering | Spionage, desinformatie |
 | Kranten | Nationaal (propaganda bij staatsmedia), buitenland, rivaal | Effect van artikels op opinie |

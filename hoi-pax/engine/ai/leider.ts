@@ -186,3 +186,19 @@ export function heeftIetsTeDoen(state: WorldState, id: CountryId): boolean {
   const c = state.landen[id]!;
   return state.beurt % 3 === 0 || Object.keys(state.landen).some((x) => vijanden(state, id, x)) || Object.values(c.relaties).some((r) => r.angst > 70) || c.metrics.stabiliteit < 35;
 }
+
+const POLIJST_SCHEMA = {
+  type: "object",
+  additionalProperties: false,
+  required: ["verklaring"],
+  properties: { verklaring: { type: "string", description: "De herschreven verklaring, in het Nederlands" } },
+};
+
+/** Laat het model de verklaring van de adviseur mooier formuleren. De inhoud en het plan veranderen niet. */
+export async function polijst(client: Client, state: WorldState, speler: CountryId, ruw: string, concept: string): Promise<string> {
+  const c = state.landen[speler]!;
+  const system = "Je bent speechschrijver van een regering in een strategiespel dat in 2026 speelt. Herschrijf de conceptverklaring tot een korte, professionele, diplomatieke tekst in het Nederlands (hoogstens 120 woorden). Voeg geen nieuwe beloftes, maatregelen of feiten toe die niet in het concept of de bedoeling van de speler staan. Houd de kop en de ondertekening.";
+  const user = `Land: ${c.naam} (${c.regering}). Datum: maand ${state.maand} van ${state.jaar}.\nWat de speler bedoelde: ${ruw}\n\nConcept:\n${concept}`;
+  const json = (await vraagJson(client, system, user, POLIJST_SCHEMA)) as { verklaring?: string };
+  return String(json.verklaring ?? concept);
+}

@@ -147,6 +147,43 @@ export function htmlFronten(state: WorldState, id: CountryId): string {
   return `<h2>Fronten</h2>${kaarten}`;
 }
 
+/** De adviseur: ruw idee → professionele verklaring + plan met acties en diplomatie. */
+export function htmlAdviseur(state: WorldState, speler: CountryId, invoer: string, advies: import("../engine/gesprek/adviseur.js").Advies | null, bezigMetAi: boolean): string {
+  const voorbeeld = [
+    "ik verklaar absolute neutraliteit en heb niks te maken met oorlog of sancties",
+    "wij steunen Oekraïne en veroordelen Rusland",
+    "we willen vrede en bieden bemiddeling aan",
+    "open voor handel met China en Brazilië",
+  ];
+  const stap = (p: import("../engine/gesprek/adviseur.js").Planstap, i: number) => {
+    const v = validate(state, speler, p.order);
+    return `<div class="actie"><span class="nr">${i + 1}</span><div><b>${esc(v.omschrijving.charAt(0).toUpperCase() + v.omschrijving.slice(1))}</b>${p.optioneel ? ` <span class="label-optie">optioneel</span>` : ""}<br><span class="zwak">${esc(p.waarom)} · ${nl(v.kostPK)} PK${v.ok ? "" : ` · <span class="slecht">${esc(v.redenen.join(" "))}</span>`}</span></div>${v.ok ? `<button data-planstap="${i}">Doorrekenen</button>` : ""}</div>`;
+  };
+  const kern = advies?.plan.map((p, i) => [p, i] as const).filter(([p]) => !p.optioneel) ?? [];
+  const optie = advies?.plan.map((p, i) => [p, i] as const).filter(([p]) => p.optioneel) ?? [];
+  const pkKern = kern.reduce((s, [p]) => s + validate(state, speler, p.order).kostPK, 0);
+  const pkNu = state.landen[speler]!.metrics.politiekKapitaal;
+  const plan = kern.map(([p, i]) => stap(p, i)).join("")
+    + (pkKern > pkNu ? `<p class="slecht">⚠ Het hele plan kost ${nl(pkKern)} politiek kapitaal; je hebt er ${nl(pkNu)}. Doe het in delen over een paar maanden, te beginnen met de verklaring.</p>` : kern.length ? `<p class="zwak">Totaal ${nl(pkKern)} van ${nl(pkNu)} politiek kapitaal.</p>` : "")
+    + (optie.length ? `<details class="kaartje"><summary>${optie.length} optionele stap${optie.length === 1 ? "" : "pen"} (hoge prijs, niet nodig voor de verklaring)</summary>${optie.map(([p, i]) => stap(p, i)).join("")}</details>` : "");
+  return `<div class="breed"><p class="zwak">Schrijf in je eigen woorden wat je wilt. De adviseur maakt er een nette regeringsverklaring van, en zet de acties en diplomatie klaar die erbij horen. Alles wordt eerst doorgerekend.</p>
+    <form data-adviseur class="chatinvoer"><input name="tekst" value="${esc(invoer)}" placeholder="Bv. 'ik verklaar absolute neutraliteit en heb niks te maken met oorlog of sancties'" autocomplete="off"><button>✦ Adviseer</button></form>
+    ${!advies ? `<div class="knoprij">${voorbeeld.map((v) => `<button class="idee" data-voorbeeld="${esc(v)}">✦ ${esc(v)}</button>`).join("")}</div>` : ""}
+    ${advies ? `
+      ${advies.herkend.length ? `<p>Herkend: ${advies.herkend.map((h) => `<span class="chip">${esc(h)}</span>`).join(" ")}</p>` : `<p class="zwak">Geen bekend thema herkend: alleen de tekst is netjes gemaakt. Probeer woorden als neutraliteit, steun, veroordeel, vrede, handel of sancties.</p>`}
+      <h3>Verklaring</h3>
+      <div class="verklaring">${esc(advies.verklaring).replace(/\n/g, "<br>")}</div>
+      <div class="knoprij">
+        <button data-adv="kopieer">Kopiëren</button>
+        <button data-adv="ai" ${bezigMetAi ? "disabled" : ""}>${bezigMetAi ? "Bezig…" : "✦ Mooier met AI"}</button>
+        <select id="adv-aan"><option value="">Stuur als bericht aan…</option>${Object.values(state.landen).filter((l) => l.id !== speler).sort((a, b) => a.naam.localeCompare(b.naam, "nl")).map((l) => `<option value="${l.id}">${esc(l.naam)}</option>`).join("")}</select>
+        <button data-adv="stuur">Stuur</button>
+      </div>
+      ${advies.let_op.map((w) => `<p class="slecht">⚠ ${esc(w)}</p>`).join("")}
+      <h3>Plan</h3>${plan || `<p class="zwak">Geen acties nodig: dit is alleen een tekst.</p>`}
+      ${advies.plan.length ? `<div class="knoprij"><button class="hoofd" data-adv="alles">Alle niet-optionele stappen doorrekenen</button></div>` : ""}` : ""}</div>`;
+}
+
 export interface Actielog { beurt: number; jaar: number; maand: number; acties: string[]; gevolgen: string[] }
 
 /** Pax Historia-achtig overzicht van al je acties: deze maand en wat er eerder van terechtkwam. */
@@ -289,7 +326,7 @@ export type Chatregel = { rol: "speler" | "leider"; tekst: string; wie?: string 
 /** Een chatdraad met tekstballonnen en een invoerveld. */
 export function htmlDraad(regels: Chatregel[], form: string, placeholder: string, ander: string): string {
   const ballonnen = regels.map((g) => `<div class="ballon ${g.rol === "speler" ? "ik" : "zij"}"><span class="wie">${esc(g.rol === "speler" ? "Jij" : g.wie ?? ander)}</span>${esc(g.tekst)}</div>`).join("");
-  return `<div class="draad">${ballonnen}</div><form ${form} class="chatinvoer"><input name="tekst" placeholder="${esc(placeholder)}" autocomplete="off"><button>Stuur</button></form>`;
+  return `<div class="draad">${ballonnen}</div><form ${form} class="chatinvoer"><input name="tekst" placeholder="${esc(placeholder)}" autocomplete="off"><button type="button" data-polijst title="Maak je bericht professioneel">✦</button><button>Stuur</button></form>`;
 }
 
 export function htmlBesluiten(state: WorldState, speler: CountryId, sitChat: Record<string, Chatregel[]>, kabinet: Chatregel[]): string {
@@ -324,6 +361,17 @@ export function htmlQuote(state: WorldState, speler: CountryId, o: Order, q: Quo
   if (o.type === "frontplan") {
     const a = planAanvallen(state, { land: speler, tegen: o.tegen, divisies: o.divisies, ...(o.doel ? { doel: o.doel } : {}) });
     extra = `<h3>Wat het plan deze maand doet</h3>${a.length ? `<table><tr><th>Van</th><th>Naar</th><th class="n">Div</th><th class="n">Verh.</th></tr>${a.map((x) => `<tr><td>${esc(state.regios[x.van]!.naam)}</td><td>${esc(state.regios[x.naar]!.naam)}</td><td class="n">${x.divisies}</td><td class="n">${kl(x.verhouding - 1, nl(x.verhouding, 2))}</td></tr>`).join("")}</table><p class="zwak">Boven 1 schuift het front op; daaronder kost het alleen mensen. Elke maand kiest het plan opnieuw.</p>` : `<p class="slecht">Geen geschikt doel langs het front.</p>`}`;
+  }
+  if (o.type === "verklaring") {
+    const bond = state.verdragen.filter((t) => (t.type === "alliantie" || t.type === "garantie") && (t.a === speler || t.b === speler)).length;
+    const regels: string[] = {
+      neutraliteit: [`Alle landen die je kennen: angst voor jou −5`, `Bondgenoten (${bond}): vertrouwen −8`, `Landen waartegen jij een embargo hebt: vertrouwen +4`, "Bedrijfsleven +2, nationalisten −2"],
+      steun: [`${state.landen[o.doel ?? ""]?.naam ?? "?"}: vertrouwen +6 en onthoudt het`, "Wie met hen in oorlog is: vertrouwen −6"],
+      veroordeling: [`${state.landen[o.doel ?? ""]?.naam ?? "?"}: vertrouwen −10 en onthoudt het`, "Hun tegenstanders in oorlog: vertrouwen +4"],
+      vrede: ["Landen in oorlog: vertrouwen +1", "Reputatie +1"],
+      handel: ["Landen zonder embargo van jou: vertrouwen +1", "Bedrijfsleven +2"],
+    }[o.soort] ?? [];
+    extra = `<h3>Diplomatieke gevolgen</h3><ul>${regels.map((r) => `<li>${esc(r)}</li>`).join("")}</ul><div class="verklaring">${esc(o.tekst)}</div>`;
   }
   if (o.type === "voorstel") {
     const d = dealwaarde(state, speler, o.aan, o.clausules as Clausule[]);

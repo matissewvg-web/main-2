@@ -4,7 +4,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import Anthropic from "@anthropic-ai/sdk";
 import { defineConfig, type Plugin } from "vite";
-import { praat } from "./engine/ai/leider.js";
+import { praat, polijst } from "./engine/ai/leider.js";
 import { speelBeurt } from "./engine/ai/sessie.js";
 import { vertaal } from "./engine/ai/vertaler.js";
 
@@ -36,6 +36,7 @@ function aiServer(): Plugin {
           const b = await lees(req);
           if (req.url === "/api/vertaal") return stuur(res, 200, await vertaal(api(), b.state as never, String(b.speler), String(b.tekst)));
           if (req.url === "/api/praat") return stuur(res, 200, await praat(api(), b.state as never, String(b.leider), String(b.speler), String(b.tekst), (b.geschiedenis ?? []) as never, b.voorstel as never));
+          if (req.url === "/api/polijst") return stuur(res, 200, { verklaring: await polijst(api(), b.state as never, String(b.speler), String(b.ruw), String(b.concept)) });
           if (req.url === "/api/beurt") return stuur(res, 200, await speelBeurt(b.state as never, (b.orders ?? []) as never, api()));
           return stuur(res, 404, { fout: "onbekend" });
         } catch (e) {

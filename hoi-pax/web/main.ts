@@ -14,6 +14,7 @@ import { quote } from "../engine/feedback/quote.js";
 import { BOUW, vijanden } from "../engine/industry/industry.js";
 import { dealwaarde, MAX_OVERTUIGING, type Clausule } from "../engine/diplomacy/diplomacy.js";
 import { BESLUITEN, besluitStatus } from "../engine/events/situations.js";
+import { adviseer, type Advies } from "../engine/gesprek/adviseur.js";
 import { antwoordOffline, besluitUitTekst, bevestigKeuze, kiesUitTekst, situatieAfzender, vraagVerduidelijking } from "../engine/gesprek/chat.js";
 import { dossier } from "../engine/intel/intel.js";
 import { berekenGevecht, breedte, verdedigers } from "../engine/military/war.js";
@@ -51,7 +52,43 @@ const sitChat: Record<string, W.Chatregel[]> = {};
 const kabinetChat: W.Chatregel[] = [];
 const SECRETARIS = "Secretaris van de ministerraad";
 const actieLog: W.Actielog[] = [];
-const DOCK_TITEL: Record<string, string> = { acties: "Acties", chats: "Gesprekken" };
+const DOCK_TITEL: Record<string, string> = { acties: "Acties", chats: "Gesprekken", adviseur: "Adviseur" };
+let adviesInvoer = "";
+let advies: Advies | null = null;
+let adviesAi = false;
+
+function adviseerNu(tekst: string) {
+  adviesInvoer = tekst;
+  advies = adviseer(state, speler, tekst);
+  menu = "adviseur";
+  alles();
+}
+
+async function adviesActie(a: string) {
+  if (!advies) return;
+  if (a === "kopieer") {
+    try { await navigator.clipboard.writeText(advies.verklaring); } catch { /* geen klembord: de tekst staat er om te selecteren */ }
+  } else if (a === "ai") {
+    adviesAi = true;
+    venster();
+    try {
+      const r = await post<{ verklaring: string }>("/api/polijst", { state, speler, ruw: adviesInvoer, concept: advies.verklaring });
+      advies = { ...advies, verklaring: r.verklaring, kern: r.verklaring.split("\n").filter((x) => x && !x.startsWith("Verklaring van") && !x.startsWith("Namens")).slice(1).join(" ") || advies.kern };
+    } catch (e) {
+      alert(`Zonder AI-server blijft de verklaring van de adviseur staan. (${(e as Error).message})`);
+    }
+    adviesAi = false;
+    venster();
+  } else if (a === "stuur") {
+    const aan = $<HTMLSelectElement>("#adv-aan")?.value;
+    if (!aan) return alert("Kies eerst een land.");
+    await praatMet(aan, advies.kern);
+  } else if (a === "alles") {
+    for (const p of advies.plan.filter((x) => !x.optioneel && validate(state, speler, x.order).ok)) await toonQuote(p.order);
+    menu = "acties";
+    alles();
+  }
+}
 
 /** Ideeën voor acties uit de toestand (de "brainstorm"-knop van Pax Historia, maar zonder AI). */
 function ideeen(): { tekst: string; cmd: string }[] {
@@ -75,6 +112,7 @@ function dock() {
   const n = pending.length;
   const gesprekken = Object.keys(chat).length;
   $("#dock").innerHTML = `<button data-menu="acties" class="${menu === "acties" ? "actief" : ""}" title="Acties deze maand"><svg viewBox="0 0 24 24" width="22" height="22"><path d="M13 2 4 14h7l-1 8 9-12h-7z" fill="currentColor"/></svg>${n ? `<span class="badge">${n}</span>` : ""}</button>
+    <button data-menu="adviseur" class="${menu === "adviseur" ? "actief" : ""}" title="Adviseur: maak ideeën en berichten professioneel"><svg viewBox="0 0 24 24" width="22" height="22"><path d="M12 2l2.2 6.3L20.5 10l-6.3 2.2L12 18.5l-2.2-6.3L3.5 10l6.3-1.7z M19 15l1 2.5 2.5 1-2.5 1L19 22l-1-2.5-2.5-1 2.5-1z" fill="currentColor"/></svg></button>
     <button data-menu="chats" class="${menu === "chats" ? "actief" : ""}" title="Gesprekken en groepschats"><svg viewBox="0 0 24 24" width="22" height="22"><path d="M4 4h16v11H8l-4 4z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>${gesprekken ? `<span class="badge">${gesprekken}</span>` : ""}</button>`;
 }
 
@@ -249,6 +287,7 @@ function venster() {
     diplomatie: () => W.htmlDiplomatie(state, speler, chat),
     besluiten: () => W.htmlBesluiten(state, speler, sitChat, kabinetChat),
     acties: () => W.htmlActies(state, speler, pending, actieLog, ideeen()),
+    adviseur: () => W.htmlAdviseur(state, speler, adviesInvoer, advies, adviesAi),
     chats: () => W.htmlChats(state, speler, chat),
     krant: () => W.htmlKrant(krant),
     grafieken: () => (state.geschiedenis.length >= 2 ? REEKSEN.map((r) => grafiekSvg(state.geschiedenis.slice(-120), r)).join("") : `<p class="zwak">Speel eerst een paar maanden; dan verschijnen hier je cijfers door de tijd.</p>`),
@@ -532,9 +571,19 @@ async function kabinetZeg(tekst: string) {
 // ── gebeurtenissen ───────────────────────────────────────────────────────
 document.addEventListener("click", (e) => {
   const t = e.target as HTMLElement;
-  const knop = t.closest<HTMLElement>("[data-cmd],[data-menu],[data-actie],[data-schrap],[data-kies],[data-land],[data-dossier],[data-snel],[data-pin]");
+  const knop = t.closest<HTMLElement>("[data-cmd],[data-menu],[data-actie],[data-schrap],[data-kies],[data-land],[data-dossier],[data-snel],[data-pin],[data-adv],[data-planstap],[data-voorbeeld],[data-polijst]");
   if (!knop) {
     if (pinlijstOpen && !t.closest("#pinlijst")) { pinlijstOpen = false; hud(); }
+    return;
+  }
+  if (knop.dataset.adv) { e.preventDefault(); void adviesActie(knop.dataset.adv); return; }
+  if (knop.dataset.planstap !== undefined) { e.preventDefault(); const p = advies?.plan[Number(knop.dataset.planstap)]; if (p) void toonQuote(p.order); return; }
+  if (knop.dataset.voorbeeld) { e.preventDefault(); adviseerNu(knop.dataset.voorbeeld); return; }
+  if (knop.dataset.polijst !== undefined) {
+    // ✦ in een chat: het bericht professioneel maken, ter plekke in het invoerveld.
+    e.preventDefault();
+    const inp = knop.closest("form")?.querySelector<HTMLInputElement>("input[name=tekst]");
+    if (inp?.value.trim()) { inp.value = adviseer(state, speler, inp.value).kern; inp.focus(); }
     return;
   }
   if (knop.dataset.pin) {
@@ -595,6 +644,9 @@ document.addEventListener("submit", (e) => {
     const inp = $<HTMLInputElement>("#bevel");
     const tekst = inp.value.trim();
     if (tekst) { inp.value = ""; void bevel(tekst); }
+  } else if (f.dataset.adviseur !== undefined) {
+    const tekst = (new FormData(f).get("tekst") ?? "").toString().trim();
+    if (tekst) adviseerNu(tekst);
   } else if (f.dataset.front) {
     const d = new FormData(f);
     const doel = (d.get("doel") ?? "").toString();
@@ -654,6 +706,7 @@ function uitleg() {
       <li><b>Bovenaan staat je land.</b> Beweeg over een getal: je ziet waarom het vorige maand veranderde, per oorzaak.</li>
       <li><b>De menubalk opent vensters</b> over de kaart: Politiek (kabinet, parlement), Economie (projecten, centrale bank), Begroting, Leger, Diplomatie, Ministerraad (crises en besluiten).</li>
       <li><b>Alles gaat via gesprekken.</b> Crises verschijnen in de <b>Ministerraad</b> als bericht: antwoord in je eigen woorden ("geef ze hun loonsverhoging", "stuur de politie"). Klik een land en praat met de regering ("handelsverdrag?", "wij betalen 5 miljard voor een alliantie"): zij antwoorden volgens hun eigen belang, en een akkoord wordt meteen doorgerekend.</li>
+      <li><b>De adviseur</b> (✦ linksonder) maakt van een ruw idee ("ik verklaar absolute neutraliteit") een nette regeringsverklaring en zet de acties en diplomatie klaar die erbij horen. In elke chat maakt de ✦-knop je bericht professioneel.</li>
       <li><b>Korte bevelen</b> typ je onderaan: <code>belasting btw 23</code>, <code>project woningbouw</code>, <code>benoem financien 2</code>. Met een API-sleutel kun je daar ook gewoon schrijven wat je wilt.</li>
       <li><b>Elk bevel wordt eerst doorgerekend.</b> Je ziet de kost, de stemming in het parlement, en wat het na 1, 3 en 12 maanden doet tegenover niets doen. Pas na Bevestigen gaat het door.</li>
       <li><b>Geen dobbelsteen.</b> Alles volgt uit de toestand. Wat je niet kent, is wat andere landen van plan zijn en hun echte cijfers (je ziet ze als bandbreedte).</li>
