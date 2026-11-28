@@ -116,65 +116,199 @@ function tint(hex: string, id: string): string {
 
 export const zicht = { k: 0, x: 0, y: 0 };
 
-let gebouwd: { svg: SVGSVGElement; b: number; h: number; pad: GeoPath; proj: ReturnType<typeof geoNaturalEarth1> } | null = null;
-const provPaden = new Map<string, SVGPathElement>();
-let laag: Record<string, SVGGElement> = {};
+// ── Tekenen op canvas ────────────────────────────────────────────────────
+// Provincies, grenzen, kust en frontlijnen staan op een <canvas>: één tekenopdracht per vorm,
+// elk beeldje opnieuw, zonder duizenden DOM-elementen. Labels, pijlen en tellers (weinig
+// elementen) blijven als SVG erboven. Klikken en hover zoeken de provincie via een raster.
 
-let frame = 0;
-let stilTimer: ReturnType<typeof setTimeout> | null = null;
-let vorigeTellerK = 0;
-/** Het zicht waarmee de vectorkaart het laatst echt is getekend. */
-const gerenderd = { k: 1, x: 0, y: 0 };
-
-/** Tekent de vectorkaart scherp op het huidige zicht (duur: alle provincies opnieuw). */
-function pasToeNu(svg: SVGSVGElement) {
-  begrens();
-  if (frame) cancelAnimationFrame(frame);
-  frame = 0;
-  svg.style.transform = "";
-  gerenderd.k = zicht.k;
-  gerenderd.x = zicht.x;
-  gerenderd.y = zicht.y;
-  svg.querySelector("#zoomlaag")?.setAttribute("transform", `translate(${zicht.x},${zicht.y}) scale(${zicht.k})`);
-  const k = zicht.k || 1;
-  if (k !== vorigeTellerK) {
-    vorigeTellerK = k;
-    svg.querySelectorAll<SVGElement>(".schaalvast").forEach((g) => {
-      g.setAttribute("transform", `translate(${g.dataset.x},${g.dataset.y}) scale(${1 / k})`);
-    });
-  }
-  // Klassen alleen wisselen als de drempel wordt gepasseerd: dat herstijlt alle 1471 paden.
-  const ver = k < 2.2;
-  const dichtbij = k >= 5;
-  if (svg.classList.contains("ver") !== ver) svg.classList.toggle("ver", ver);
-  if (svg.classList.contains("dichtbij") !== dichtbij) svg.classList.toggle("dichtbij", dichtbij);
+interface Bouw {
+  svg: SVGSVGElement;
+  canvas: HTMLCanvasElement;
+  ctx: CanvasRenderingContext2D;
+  b: number;
+  h: number;
+  dpr: number;
+  proj: ReturnType<typeof geoNaturalEarth1>;
+  pad: GeoPath;
+  paden: Map<string, Path2D>;
+  kaders: Map<string, [number, number, number, number]>;
+  raster: Map<string, string[]>;
+  achter: Path2D;
+  provgrens: Path2D;
+  kust: Path2D;
+  zee: CanvasGradient;
+  zoom: SVGGElement;
+  laag: Record<string, SVGGElement>;
 }
+
+interface Teken {
+  state: WorldState;
+  speler: CountryId;
+  gekozen: RegionId | null;
+  vulling: Map<string, string | CanvasPattern>;
+  patronen: CanvasPattern[];
+  landgrens: Path2D;
+  front: Path2D;
+  eigen: Path2D;
+}
+
+let B: Bouw | null = null;
+let T: Teken | null = null;
+let handlers: KaartHandlers | null = null;
+let hover: string | null = null;
+let beweegt = false;
+let stilTimer: ReturnType<typeof setTimeout> | null = null;
+let frame = 0;
+let vorigeTellerK = 0;
+const CEL = 40;
+const toets = document.createElement("canvas").getContext("2d")!;
+
+const NIET_GETEKEND = new Set<string>();
 
 /** De wereld vult altijd het scherm: niet verder uitzoomen dan de kaart, niet de oceaan in slepen. */
 function begrens() {
-  if (!gebouwd) return;
+  if (!B) return;
   zicht.k = Math.max(1, Math.min(40, zicht.k));
-  zicht.x = Math.min(0, Math.max(gebouwd.b * (1 - zicht.k), zicht.x));
-  zicht.y = Math.min(0, Math.max(gebouwd.h * (1 - zicht.k), zicht.y));
+  zicht.x = Math.min(0, Math.max(B.b * (1 - zicht.k), zicht.x));
+  zicht.y = Math.min(0, Math.max(B.h * (1 - zicht.k), zicht.y));
 }
 
-/** Tijdens slepen en zoomen schuift en schaalt de browser de al getekende kaart als één afbeelding
- *  (goedkoop, via de GPU). Zodra je even stilstaat, wordt hij scherp opnieuw getekend. */
-function pasToe(svg: SVGSVGElement) {
+/** Tekenbuffer: de hele scène (zonder hover/selectie) op het zicht van het laatste stilstaan,
+ *  met een rand rondom. Tijdens bewegen wordt alleen deze afbeelding verschoven en geschaald. */
+const RAND = 0.35;
+const buffer = { doek: document.createElement("canvas"), k: 0, x: 0, y: 0, m: 0, vuil: true };
+
+function tekenScene(ctx: CanvasRenderingContext2D, k: number, x: number, y: number, x0: number, y0: number, x1: number, y1: number) {
+  if (!B || !T) return;
+  ctx.lineJoin = "round";
+  ctx.lineCap = "round";
+  const lw = 1 / k;
+  ctx.strokeStyle = "rgba(63,107,134,.35)";
+  ctx.lineWidth = 7 * lw;
+  ctx.stroke(B.kust);
+  ctx.fillStyle = "#3a3f42";
+  ctx.fill(B.achter);
+  for (const p of T.patronen) p.setTransform(new DOMMatrix().scale(1 / k));
+  for (const [id, pad] of B.paden) {
+    const kd = B.kaders.get(id)!;
+    if (kd[2] < x0 || kd[0] > x1 || kd[3] < y0 || kd[1] > y1) continue;
+    const v = T.vulling.get(id);
+    if (!v) continue;
+    ctx.fillStyle = v;
+    ctx.fill(pad);
+  }
+  if (k >= 1.6) {
+    ctx.strokeStyle = `rgba(0,0,0,${k < 2.2 ? 0.12 : 0.22})`;
+    ctx.lineWidth = 0.5 * lw;
+    ctx.stroke(B.provgrens);
+  }
+  ctx.strokeStyle = "rgba(20,24,28,.8)";
+  ctx.lineWidth = 1.8 * lw;
+  ctx.stroke(T.landgrens);
+  ctx.strokeStyle = "rgba(255,224,138,.55)";
+  ctx.lineWidth = 1.6 * lw;
+  ctx.stroke(T.eigen);
+  ctx.strokeStyle = "rgba(255,60,40,.35)";
+  ctx.lineWidth = 9 * lw;
+  ctx.stroke(T.front);
+  ctx.strokeStyle = "#ff4a3d";
+  ctx.lineWidth = 3 * lw;
+  ctx.stroke(T.front);
+  void x; void y;
+}
+
+function vulBuffer() {
+  if (!B) return;
+  const { dpr, b, h } = B;
+  const m = Math.round(Math.max(b, h) * RAND);
+  const d = buffer.doek;
+  const bw = Math.round((b + 2 * m) * dpr);
+  const bh = Math.round((h + 2 * m) * dpr);
+  if (d.width !== bw || d.height !== bh) { d.width = bw; d.height = bh; }
+  const ctx = d.getContext("2d", { alpha: false })!;
+  const { k, x, y } = zicht;
+  ctx.setTransform(dpr, 0, 0, dpr, dpr * m, dpr * m);
+  ctx.fillStyle = B.zee;
+  ctx.fillRect(-m, -m, b + 2 * m, h + 2 * m);
+  ctx.setTransform(dpr * k, 0, 0, dpr * k, dpr * (x + m), dpr * (y + m));
+  tekenScene(ctx, k, x, y, (-x - m) / k, (-y - m) / k, (b + m - x) / k, (h + m - y) / k);
+  Object.assign(buffer, { k, x, y, m, vuil: false });
+}
+
+/** Eén beeldje: buffer (zo nodig vernieuwd) op het scherm, daarover hover en selectie. */
+function teken() {
+  frame = 0;
+  if (!B || !T) return;
   begrens();
-  if (!svg.classList.contains("beweegt")) svg.classList.add("beweegt");
+  const { ctx, dpr, b, h } = B;
+  const { k, x, y } = zicht;
+  const s = buffer.k ? k / buffer.k : 1;
+  // Buiten de rand geschoven of te ver gezoomd: ook tijdens bewegen even opnieuw.
+  const dx = x - buffer.x * s, dy = y - buffer.y * s;
+  const buiten = s < 0.7 || s > 1.6 || Math.abs((x - buffer.x * s)) > buffer.m * s || Math.abs(dy) > buffer.m * s;
+  const scherp = !beweegt && (buffer.k !== k || buffer.x !== x || buffer.y !== y);
+  if (buffer.vuil || scherp || buiten) vulBuffer();
+  const s2 = k / buffer.k;
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.fillStyle = B.zee;
+  ctx.fillRect(0, 0, b * dpr, h * dpr);
+  ctx.setTransform(s2, 0, 0, s2, dpr * (x - buffer.x * s2 - buffer.m * s2), dpr * (y - buffer.y * s2 - buffer.m * s2));
+  ctx.imageSmoothingEnabled = true;
+  ctx.drawImage(buffer.doek, 0, 0);
+  void dx;
+  ctx.setTransform(dpr * k, 0, 0, dpr * k, dpr * x, dpr * y);
+  const lw = 1 / k;
+  if (hover && hover !== T.gekozen && B.paden.get(hover)) {
+    ctx.strokeStyle = "rgba(255,255,255,.75)";
+    ctx.lineWidth = 1.4 * lw;
+    ctx.stroke(B.paden.get(hover)!);
+  }
+  if (T.gekozen && B.paden.get(T.gekozen)) {
+    ctx.strokeStyle = "#ffe08a";
+    ctx.lineWidth = 2.5 * lw;
+    ctx.stroke(B.paden.get(T.gekozen)!);
+  }
+  // SVG-laag: één transform voor alles, tellers houden hun schermgrootte.
+  B.zoom.setAttribute("transform", `translate(${x},${y}) scale(${k})`);
+  if (k !== vorigeTellerK && !beweegt) {
+    vorigeTellerK = k;
+    B.svg.querySelectorAll<SVGElement>(".schaalvast").forEach((g) => g.setAttribute("transform", `translate(${g.dataset.x},${g.dataset.y}) scale(${1 / k})`));
+  }
+  const ver = k < 2.2;
+  const dichtbij = k >= 5;
+  if (B.svg.classList.contains("ver") !== ver) B.svg.classList.toggle("ver", ver);
+  if (B.svg.classList.contains("dichtbij") !== dichtbij) B.svg.classList.toggle("dichtbij", dichtbij);
+}
+
+function vraagTekening() {
+  if (!frame) frame = requestAnimationFrame(teken);
+}
+
+/** Tijdens slepen/zoomen: elk beeldje tekenen zonder fijne lijnen; na even stilstaan alles. */
+function beweeg() {
+  begrens();
+  beweegt = true;
   if (stilTimer) clearTimeout(stilTimer);
-  stilTimer = setTimeout(() => { svg.classList.remove("beweegt"); pasToeNu(svg); }, 140);
-  if (frame) return;
-  frame = requestAnimationFrame(() => {
-    frame = 0;
-    const s = zicht.k / gerenderd.k;
-    svg.style.transform = `translate(${zicht.x - gerenderd.x * s}px, ${zicht.y - gerenderd.y * s}px) scale(${s})`;
-  });
+  stilTimer = setTimeout(() => { beweegt = false; vraagTekening(); }, 120);
+  vraagTekening();
+}
+
+/** Welke provincie ligt onder dit schermpunt. */
+function provincieOp(px: number, py: number): string | null {
+  if (!B) return null;
+  const mx = (px - zicht.x) / zicht.k;
+  const my = (py - zicht.y) / zicht.k;
+  const kandidaten = B.raster.get(`${Math.floor(mx / CEL)},${Math.floor(my / CEL)}`) ?? [];
+  for (const id of kandidaten) {
+    const kd = B.kaders.get(id)!;
+    if (mx < kd[0] || mx > kd[2] || my < kd[1] || my > kd[3]) continue;
+    if (toets.isPointInPath(B.paden.get(id)!, mx, my)) return id;
+  }
+  return null;
 }
 
 let gekoppeld = false;
-function koppelZoom(svg: SVGSVGElement) {
+function koppel(svg: SVGSVGElement) {
   if (gekoppeld) return;
   gekoppeld = true;
   svg.addEventListener("wheel", (e) => {
@@ -186,137 +320,175 @@ function koppelZoom(svg: SVGSVGElement) {
     zicht.x = px - ((px - zicht.x) * k) / zicht.k;
     zicht.y = py - ((py - zicht.y) * k) / zicht.k;
     zicht.k = k;
-    pasToe(svg);
+    beweeg();
   }, { passive: false });
+  // Slepen alleen als je op de kaart zelf begint; vensters en knoppen erboven staan los van de kaart.
   let sleep: { x: number; y: number; bewogen: boolean } | null = null;
-  // Alleen slepen als je op de kaart zelf begint; knoppen en vensters erboven blijven los van de kaart.
   svg.addEventListener("pointerdown", (e) => { if (e.button === 0) sleep = { x: e.clientX - zicht.x, y: e.clientY - zicht.y, bewogen: false }; });
   addEventListener("pointermove", (e) => {
-    if (!sleep || !e.buttons) return;
-    const nx = e.clientX - sleep.x;
-    const ny = e.clientY - sleep.y;
-    if (Math.abs(nx - zicht.x) + Math.abs(ny - zicht.y) > 2) sleep.bewogen = true;
-    zicht.x = nx;
-    zicht.y = ny;
-    pasToe(svg);
+    if (sleep && e.buttons) {
+      const nx = e.clientX - sleep.x;
+      const ny = e.clientY - sleep.y;
+      if (Math.abs(nx - zicht.x) + Math.abs(ny - zicht.y) > 2) sleep.bewogen = true;
+      zicht.x = nx;
+      zicht.y = ny;
+      if (sleep.bewogen) { handlers?.tip(null); beweeg(); }
+      return;
+    }
+    if (e.target !== svg || beweegt) return;
+    const r = svg.getBoundingClientRect();
+    const id = provincieOp(e.clientX - r.left, e.clientY - r.top);
+    if (id !== hover) { hover = id; vraagTekening(); }
+    handlers?.tip(id, e.clientX, e.clientY);
+    svg.style.cursor = id ? "pointer" : "grab";
   });
+  svg.addEventListener("mouseleave", () => { if (hover) { hover = null; vraagTekening(); } handlers?.tip(null); });
   addEventListener("pointerup", () => { setTimeout(() => { sleep = null; }, 0); });
   addEventListener("pointercancel", () => { sleep = null; });
   addEventListener("blur", () => { sleep = null; });
-  svg.addEventListener("click", (e) => { if (sleep?.bewogen) e.stopPropagation(); }, true);
+  svg.addEventListener("click", (e) => {
+    if (sleep?.bewogen) return;
+    const r = svg.getBoundingClientRect();
+    const id = provincieOp(e.clientX - r.left, e.clientY - r.top);
+    if (id) handlers?.opRegio(id);
+  });
 }
 
 /** Zoom naar een punt (lon/lat) op een zoomniveau. */
 export function zoomNaar(lon: number, lat: number, k: number) {
-  if (!gebouwd) return;
-  const [x, y] = gebouwd.proj([lon, lat]) ?? [0, 0];
+  if (!B) return;
+  const [x, y] = B.proj([lon, lat]) ?? [0, 0];
   zicht.k = k;
-  zicht.x = gebouwd.b / 2 - x * k;
-  zicht.y = gebouwd.h / 2 - y * k;
-  pasToeNu(gebouwd.svg);
+  zicht.x = B.b / 2 - x * k;
+  zicht.y = B.h / 2 - y * k;
+  begrens();
+  vraagTekening();
 }
 
-
-function bouw(svg: SVGSVGElement, h: KaartHandlers) {
+function bouw(svg: SVGSVGElement) {
   const b = svg.clientWidth || 1200;
   const hg = svg.clientHeight || 700;
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
   // Passend op het land (zonder Antarctica), niet op de hele bol: minder lege oceaan.
   const proj = geoNaturalEarth1().fitExtent([[0, 0], [b, hg]], { type: "MultiPoint", coordinates: [[-168, 72], [190, 72], [-168, -50], [190, -50], [0, 80], [0, -55]] });
   const pad = geoPath(proj);
+  let canvas = document.getElementById("kaartdoek") as HTMLCanvasElement | null;
+  if (!canvas) {
+    canvas = document.createElement("canvas");
+    canvas.id = "kaartdoek";
+    svg.parentElement!.insertBefore(canvas, svg);
+  }
+  canvas.width = Math.round(b * dpr);
+  canvas.height = Math.round(hg * dpr);
+  canvas.style.width = `${b}px`;
+  canvas.style.height = `${hg}px`;
+  const ctx = canvas.getContext("2d", { alpha: false })!;
+  const zee = ctx.createRadialGradient(b * 0.5, hg * 0.45, 0, b * 0.5, hg * 0.45, Math.max(b, hg) * 0.75);
+  zee.addColorStop(0, "#24405a");
+  zee.addColorStop(1, "#101c27");
+
+  const paden = new Map<string, Path2D>();
+  const kaders = new Map<string, [number, number, number, number]>();
+  const raster = new Map<string, string[]>();
+  for (const f of provincies.features) {
+    const id = String(f.id);
+    const d = pad(f as Feature);
+    if (!d) continue;
+    paden.set(id, new Path2D(d));
+    const [[a0, b0], [a1, b1]] = pad.bounds(f as Feature);
+    kaders.set(id, [a0, b0, a1, b1]);
+    for (let cx = Math.floor(a0 / CEL); cx <= Math.floor(a1 / CEL); cx++) {
+      for (let cy = Math.floor(b0 / CEL); cy <= Math.floor(b1 / CEL); cy++) {
+        const s = `${cx},${cy}`;
+        (raster.get(s) ?? raster.set(s, []).get(s)!).push(id);
+      }
+    }
+  }
+  // Kleine provincies eerst testen: een eiland binnen het kader van een groot land wint.
+  for (const lijst of raster.values()) lijst.sort((p, q) => { const a = kaders.get(p)!; const c = kaders.get(q)!; return (a[2] - a[0]) * (a[3] - a[1]) - (c[2] - c[0]) * (c[3] - c[1]); });
+
+  const achter = new Path2D();
+  for (const f of achtergrond.features) {
+    if (f.id === undefined || SPEL_ISO.has(String(f.id))) continue;
+    const d = pad(f as Feature);
+    if (d) achter.addPath(new Path2D(d));
+  }
+  const provgrens = new Path2D(pad(mesh(ptopo, pobj, (a, b2) => a !== b2)) ?? "");
+  const kust = new Path2D(pad(mesh(wtopo, wtopo.objects.countries as GeometryCollection, (a, b2) => a === b2)) ?? "");
+  kust.addPath(new Path2D(pad(mesh(ptopo, pobj, (a, b2) => a === b2)) ?? ""));
+
   svg.replaceChildren();
   svg.setAttribute("viewBox", `0 0 ${b} ${hg}`);
   const defs = el("defs");
   const marker = el("marker", { id: "pijlpunt", viewBox: "0 0 10 10", refX: 7, refY: 5, markerWidth: 4, markerHeight: 4, orient: "auto-start-reverse" });
   marker.appendChild(el("path", { d: "M0,0 L10,5 L0,10 z", fill: "#f2c94c" }));
   defs.appendChild(marker);
-  // Oceaan met diepteverloop.
-  const verloop = el("radialGradient", { id: "zeeverloop", cx: "50%", cy: "45%", r: "75%" });
-  verloop.appendChild(el("stop", { offset: "0%", "stop-color": "#24405a" }));
-  verloop.appendChild(el("stop", { offset: "100%", "stop-color": "#101c27" }));
-  defs.appendChild(verloop);
   svg.appendChild(defs);
-  svg.appendChild(el("rect", { x: -5000, y: -5000, width: 20000, height: 20000, class: "zee" }));
   const zoom = el("g", { id: "zoomlaag" }) as SVGGElement;
   svg.appendChild(zoom);
-  laag = {};
-  for (const naam of ["kust", "achter", "prov", "grens", "landgrens", "front", "pijl", "label", "teller"]) {
+  const laag: Record<string, SVGGElement> = {};
+  for (const naam of ["pijl", "label", "teller"]) {
     laag[naam] = el("g", { class: `laag-${naam}` }) as SVGGElement;
     zoom.appendChild(laag[naam]!);
   }
-  for (const f of achtergrond.features) {
-    if (f.id === undefined || SPEL_ISO.has(String(f.id))) continue;
-    const d = pad(f as Feature);
-    if (d) laag.achter!.appendChild(el("path", { d, class: "achterland" }));
-  }
-  provPaden.clear();
-  for (const f of provincies.features) {
-    const id = String(f.id);
-    const d = pad(f as Feature);
-    if (!d) continue;
-    const p = el("path", { d, class: "provincie" }) as SVGPathElement;
-    p.dataset.id = id;
-    p.addEventListener("click", () => h.opRegio(id));
-    p.addEventListener("mousemove", (e) => h.tip(id, e.clientX, e.clientY));
-    p.addEventListener("mouseleave", () => h.tip(null));
-    laag.prov!.appendChild(p);
-    provPaden.set(id, p);
-  }
-  laag.grens!.appendChild(el("path", { d: pad(mesh(ptopo, pobj, (a, b2) => a !== b2)) ?? "", class: "provgrens" }));
-  // Ondiep water: een zachte rand langs alle kusten (buitengrenzen van land).
-  laag.kust!.appendChild(el("path", { d: pad(mesh(wtopo, wtopo.objects.countries as GeometryCollection, (a, b2) => a === b2)) ?? "", class: "kust" }));
-  laag.kust!.appendChild(el("path", { d: pad(mesh(ptopo, pobj, (a, b2) => a === b2)) ?? "", class: "kust" }));
-  // Geen SVG-ruisfilter meer op de lagen: dat werd bij elk beeldje opnieuw berekend over alle
-  // provincies. De papiertextuur komt nu van een vaste laag boven de kaart (#textuur).
-  gebouwd = { svg, b, h: hg, pad, proj };
-  koppelZoom(svg);
+  B = { svg, canvas, ctx, b, h: hg, dpr, proj, pad, paden, kaders, raster, achter, provgrens, kust, zee, zoom, laag };
+  buffer.vuil = true;
+  koppel(svg);
 }
 
-let getekend: { state: WorldState; speler: CountryId; gekozen: RegionId | null } | null = null;
+/** Streeppatroon voor bezet gebied, in de kleur van de bezetter. */
+function streep(ctx: CanvasRenderingContext2D, kleur: string): CanvasPattern {
+  const c = document.createElement("canvas");
+  c.width = c.height = 6;
+  const g = c.getContext("2d")!;
+  g.fillStyle = kleur;
+  g.fillRect(0, 0, 6, 6);
+  g.strokeStyle = "rgba(0,0,0,.35)";
+  g.lineWidth = 1.6;
+  g.beginPath();
+  g.moveTo(-1, 7); g.lineTo(7, -1);
+  g.stroke();
+  return ctx.createPattern(c, "repeat")!;
+}
 
 export function tekenKaart(svg: SVGSVGElement, state: WorldState, speler: CountryId, gekozen: RegionId | null, h: KaartHandlers): void {
+  handlers = h;
   const b = svg.clientWidth || 1200;
   const hg = svg.clientHeight || 700;
-  const opnieuw = !gebouwd || gebouwd.svg !== svg || gebouwd.b !== b || gebouwd.h !== hg;
-  // Dezelfde wereld: niets hertekenen (menu's en knoppen raken de kaart dan niet). Alleen de selectie.
-  if (!opnieuw && getekend && getekend.state === state && getekend.speler === speler) {
-    if (getekend.gekozen !== gekozen) {
-      if (getekend.gekozen) provPaden.get(getekend.gekozen)?.classList.remove("gekozen");
-      if (gekozen) provPaden.get(gekozen)?.classList.add("gekozen");
-      getekend.gekozen = gekozen;
-    }
+  const opnieuw = !B || B.svg !== svg || B.b !== b || B.h !== hg;
+  // Dezelfde wereld: alleen de selectie (menu's en knoppen raken de kaart dan niet).
+  if (!opnieuw && T && T.state === state && T.speler === speler) {
+    if (T.gekozen !== gekozen) { T.gekozen = gekozen; vraagTekening(); }
     return;
   }
-  getekend = { state, speler, gekozen };
   if (opnieuw) {
-    bouw(svg, h);
+    bouw(svg);
     if (zicht.k === 0) {
       const hs = Object.values(state.regios).find((r) => r.kern === speler && r.hoofdstad);
       zoomNaar(hs?.lon ?? 10, hs?.lat ?? 50, 5);
     }
   }
   stelKleurenIn(state);
-  const { pad, proj } = gebouwd!;
+  const { pad, proj, ctx, laag } = B!;
   const eigenaar = (id: string) => state.regios[id]?.land ?? "";
 
-  for (const [id, p] of provPaden) {
+  const vulling = new Map<string, string | CanvasPattern>();
+  const patronen = new Map<string, CanvasPattern>();
+  for (const id of B!.paden.keys()) {
     const r = state.regios[id];
-    if (!r) continue;
-    p.style.fill = r.land !== r.kern ? `url(#bezet-${r.land})` : tint(kleurVan(r.land), id);
-    p.classList.toggle("eigen", r.land === speler);
-    p.classList.toggle("gekozen", id === gekozen);
+    if (!r) { NIET_GETEKEND.add(id); continue; }
+    if (r.land !== r.kern) {
+      let p = patronen.get(r.land);
+      if (!p) { p = streep(ctx, kleurVan(r.land)); patronen.set(r.land, p); }
+      vulling.set(id, p);
+    } else vulling.set(id, tint(kleurVan(r.land), id));
   }
-  const defs = svg.querySelector("defs")!;
-  defs.querySelectorAll("pattern").forEach((x) => x.remove());
-  for (const bez of new Set(Object.values(state.regios).filter((r) => r.land !== r.kern).map((r) => r.land))) {
-    const pat = el("pattern", { id: `bezet-${bez}`, width: 4, height: 4, patternUnits: "userSpaceOnUse", patternTransform: "rotate(45)" });
-    pat.appendChild(el("rect", { width: 4, height: 4, fill: kleurVan(bez) }));
-    pat.appendChild(el("line", { x1: 0, y1: 0, x2: 0, y2: 4, stroke: "#000", "stroke-opacity": 0.35, "stroke-width": 1.6 }));
-    defs.appendChild(pat);
-  }
-
-  laag.landgrens!.replaceChildren(el("path", { d: pad(mesh(ptopo, pobj, (a, b2) => a === b2 || eigenaar(String(a.id)) !== eigenaar(String(b2.id)))) ?? "", class: "landgrens" }));
-  const frontD = pad(mesh(ptopo, pobj, (a, b2) => a !== b2 && vijanden(state, eigenaar(String(a.id)), eigenaar(String(b2.id))))) ?? "";
-  laag.front!.replaceChildren(el("path", { d: frontD, class: "frontgloed" }), el("path", { d: frontD, class: "frontlijn" }));
+  const landgrens = new Path2D(pad(mesh(ptopo, pobj, (a, b2) => a === b2 || eigenaar(String(a.id)) !== eigenaar(String(b2.id)))) ?? "");
+  const front = new Path2D(pad(mesh(ptopo, pobj, (a, b2) => a !== b2 && vijanden(state, eigenaar(String(a.id)), eigenaar(String(b2.id))))) ?? "");
+  // Rand van het eigen land: zachte gouden lijn, zodat je jezelf altijd terugvindt.
+  const eigen = new Path2D(pad(mesh(ptopo, pobj, (a, b2) => (eigenaar(String(a.id)) === speler) !== (eigenaar(String(b2.id)) === speler) || (a === b2 && eigenaar(String(a.id)) === speler))) ?? "");
+  T = { state, speler, gekozen, vulling, patronen: [...patronen.values()], landgrens, front, eigen };
+  buffer.vuil = true;
 
   laag.pijl!.replaceChildren();
   const xy = (id: string): [number, number] => {
@@ -375,5 +547,5 @@ export function tekenKaart(svg: SVGSVGElement, state: WorldState, speler: Countr
     laag.teller!.appendChild(g);
   }
   vorigeTellerK = 0;
-  pasToeNu(svg);
+  vraagTekening();
 }

@@ -723,11 +723,25 @@ function eersteKeer(): boolean {
 // ── start ────────────────────────────────────────────────────────────────
 function kiesLand() {
   const opgeslagen = haalOp();
+  const landknop = (c: WorldState["landen"][string]) => `<button data-start="${c.id}" data-naam="${W.esc(c.naam.toLowerCase())}">${vlag(c.id, 36)}<span><b>${W.esc(c.naam)}</b><br><span class="zwak">${W.esc(c.regering)} · bbp ${W.mld(bbpTotaal(c))}</span></span><span class="favoriet ${favorieten.includes(c.id) ? "aan" : ""}" data-favoriet="${c.id}" title="${favorieten.includes(c.id) ? "Losmaken" : "Vastpinnen bovenaan"}">📌</span></button>`;
   modal(`<h2>Grootmacht · januari 2026</h2>
     <p>De engine rekent, zonder dobbelsteen. Elk bevel wordt vooraf doorgerekend: je ziet wat het na 1, 3 en 12 maanden doet en waarom.</p>
     ${opgeslagen ? `<p><button class="hoofd" data-start="verder">Verder met ${W.esc(opgeslagen.landen[opgeslagen.speler ?? ""]?.naam ?? "opgeslagen spel")} (${MAANDEN[opgeslagen.maand - 1]} ${opgeslagen.jaar})</button></p>` : ""}
     <h3>Kies een land</h3><input id="landzoek" placeholder="Zoek een land…" autocomplete="off" style="width:100%;margin-bottom:8px">
-    ${[["Uitgewerkte landen", false], ["Rest van de wereld (slapen tot je contact maakt; spelen kan ook)", true]].map(([kop, slaper]) => `<h3 class="zwak">${kop}</h3><div class="landkeuze">${Object.values(state.landen).filter((c) => !!c.slaper === slaper).sort((a, b) => bbpTotaal(b) - bbpTotaal(a)).map((c) => `<button data-start="${c.id}" data-naam="${W.esc(c.naam.toLowerCase())}">${vlag(c.id, 36)}<span><b>${W.esc(c.naam)}</b><br><span class="zwak">${W.esc(c.regering)} · bbp ${W.mld(bbpTotaal(c))}</span></span></button>`).join("")}</div>`).join("")}`);
+    ${favorieten.length ? `<h3 class="zwak">📌 Vastgepind</h3><div class="landkeuze">${favorieten.filter((id) => state.landen[id]).map((id) => landknop(state.landen[id]!)).join("")}</div>` : ""}
+    ${[["Uitgewerkte landen", false], ["Rest van de wereld (slapen tot je contact maakt; spelen kan ook)", true]].map(([kop, slaper]) => `<h3 class="zwak">${kop}</h3><div class="landkeuze">${Object.values(state.landen).filter((c) => !!c.slaper === slaper && !favorieten.includes(c.id)).sort((a, b) => bbpTotaal(b) - bbpTotaal(a)).map(landknop).join("")}</div>`).join("")}`);
+  // Punaise op een landkaart: vastpinnen of losmaken, zonder het spel te starten.
+  $("#modal").querySelectorAll<HTMLElement>("[data-favoriet]").forEach((x) => x.addEventListener("click", (e) => {
+    e.stopPropagation();
+    e.preventDefault();
+    const id = x.dataset.favoriet!;
+    favorieten = favorieten.includes(id) ? favorieten.filter((f) => f !== id) : [...favorieten, id];
+    try { localStorage.setItem(FAVORIETEN, JSON.stringify(favorieten)); } catch { /* geen opslag */ }
+    const zoek = $<HTMLInputElement>("#landzoek")?.value ?? "";
+    kiesLand();
+    const z = $<HTMLInputElement>("#landzoek");
+    if (z && zoek) { z.value = zoek; z.dispatchEvent(new Event("input")); }
+  }));
   $<HTMLInputElement>("#landzoek")?.addEventListener("input", (e) => {
     const q = (e.target as HTMLInputElement).value.trim().toLowerCase();
     $("#modal").querySelectorAll<HTMLElement>("[data-naam]").forEach((b) => { b.hidden = !!q && !b.dataset.naam!.includes(q); });
@@ -744,6 +758,12 @@ function kiesLand() {
     if (eersteKeer()) uitleg();
   }));
 }
+
+// Vastgepinde landen in het startscherm (standaard België).
+const FAVORIETEN = "grootmacht-favorieten";
+let favorieten: string[] = (() => {
+  try { const f = JSON.parse(localStorage.getItem(FAVORIETEN) ?? "null"); return Array.isArray(f) ? f.map(String) : ["BE"]; } catch { return ["BE"]; }
+})();
 
 // De kaart staat al achter het startscherm.
 kaart();

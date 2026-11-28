@@ -42,7 +42,8 @@ input:focus { border-color: var(--lijn); box-shadow: 0 0 0 3px rgba(226,196,138,
 /* ── kaart ─────────────────────────────────────────── */
 #kaartvak { position: fixed; inset: 0; }
 #kaartvak { background: #101c27; overflow: hidden; }
-#kaart { width: 100%; height: 100%; display: block; cursor: grab; transform-origin: 0 0; will-change: transform; }
+#kaartdoek { position: absolute; inset: 0; display: block; }
+#kaart { position: absolute; inset: 0; width: 100%; height: 100%; display: block; cursor: grab; }
 #kaart:active { cursor: grabbing; }
 #kaart .zee { fill: url(#zeeverloop); }
 #textuur { position: fixed; inset: 0; pointer-events: none; z-index: 1; background-image: var(--korrel); background-size: 160px; opacity: .8; }
@@ -251,3 +252,9 @@ code { background: rgba(255,255,255,.08); border-radius: 6px; padding: 1px 6px; 
 .label-optie { font-size: 11px; color: var(--zwak); border: 1px dashed var(--rand); border-radius: 999px; padding: 0 6px; }
 .chatinvoer [data-polijst] { padding: 0 12px; color: var(--goud-licht); }
 #adv-aan { max-width: 220px; }
+#kaart * { pointer-events: none; }
+.landkeuze button { position: relative; }
+.favoriet { position: absolute; top: 6px; right: 8px; font-size: 13px; opacity: .18; filter: grayscale(1); transition: opacity .15s; }
+.landkeuze button:hover .favoriet { opacity: .6; }
+.favoriet.aan { opacity: 1; filter: none; }
+.favoriet:hover { opacity: 1 !important; }
