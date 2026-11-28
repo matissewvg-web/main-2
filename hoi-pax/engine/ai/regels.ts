@@ -7,6 +7,9 @@ import type { CountryId, FactionId, WorldState } from "../core/types.js";
 import { berekenBegroting } from "../economy/budget.js";
 import { validate, type Order } from "../orders/orders.js";
 import { ONRUST_MIN_INVLOED } from "../politics/stability.js";
+import { vijanden } from "../industry/industry.js";
+import { inOorlog, MAN_PER_DIVISIE, vulling } from "../military/army.js";
+import { berekenGevecht, frontRegios } from "../military/war.js";
 
 const RESERVE_PK = 5;
 
@@ -67,6 +70,36 @@ export function regelOrders(state: WorldState, id: CountryId): Order[] {
     const p = probeer(state, id, [{ type: "uitgave", post: "sociaal", pctBbp: c.uitgave.sociaal + 0.002 }], uitgegeven);
     if (p) orders.push(p.order);
   }
+  return [...orders, ...oorlogsOrders(state, id)];
+}
+
+/** Oorlog volgens regels: val aan waar de verhouding het best is, alleen als die boven 1,1 ligt. */
+export function oorlogsOrders(state: WorldState, id: CountryId): Order[] {
+  const c = state.landen[id]!;
+  if (!inOorlog(state, id)) return [];
+  const inzet = Math.floor(c.leger.divisies * 0.5);
+  let beste: { van: string; naar: string; verhouding: number } | null = null;
+  const zonderEigen = state.frontorders.filter((f) => f.land !== id);
+  for (const r of frontRegios(state, id).sort((a, b) => a.id.localeCompare(b.id))) {
+    for (const b of r.buren) {
+      const br = state.regios[b];
+      if (!br || !vijanden(state, id, br.land)) continue;
+      const o = { land: id, van: r.id, naar: b, divisies: inzet };
+      const g = berekenGevecht(state, o, [...zonderEigen, o]);
+      if (g && (!beste || g.verhouding > beste.verhouding)) beste = { van: r.id, naar: b, verhouding: g.verhouding };
+    }
+  }
+  const huidig = state.frontorders.filter((f) => f.land === id);
+  const orders: Order[] = [];
+  if (beste && beste.verhouding > 1.1 && inzet > 0) {
+    for (const h of huidig) if (h.naar !== beste.naar) orders.push({ type: "stop_aanval", naar: h.naar });
+    if (!huidig.some((h) => h.naar === beste!.naar && h.divisies === inzet)) orders.push({ type: "aanval", van: beste.van, naar: beste.naar, divisies: inzet });
+  } else {
+    for (const h of huidig) orders.push({ type: "stop_aanval", naar: h.naar });
+  }
+  // Aanvullen: nieuwe divisies als er mensen en uitrusting zijn.
+  const kan = Math.min(5, Math.floor(c.leger.mankracht / MAN_PER_DIVISIE));
+  if (kan > 0 && vulling(c) > 0.95 && c.metrics.kas > kan) orders.push({ type: "rekruteer", aantal: kan });
   return orders;
 }
 

@@ -5,9 +5,11 @@ import { bbpTotaal, type Tx } from "../core/ledger.js";
 import { LAWS, type Country, type CountryId, type LawKind, type SpendKind, type TaxKind, type WorldState } from "../core/types.js";
 import { leen } from "../economy/budget.js";
 import { nieuweRente, rating } from "../economy/credit.js";
+import { applyExtra, EXTRA_TYPES, validateExtra, type ExtraOrder } from "./extra.js";
 import { LAW_LABEL, lawIndex, SPEND_LIMIT_DEFENSIE, SPEND_LIMIT_OTHER, TAX_LIMITS } from "../policy.js";
 
 export type Order =
+  | ExtraOrder
   | { type: "belasting"; soort: TaxKind; tarief: number }
   | { type: "uitgave"; post: SpendKind; pctBbp: number }
   | { type: "obligaties"; bedrag: number }
@@ -38,7 +40,14 @@ export function validate(state: WorldState, id: CountryId, o: Order, reedsUitgeg
   let alternatief: string | undefined;
   const y = bbpTotaal(c);
 
-  switch (o.type) {
+  if (EXTRA_TYPES.has(o.type)) {
+    const e = validateExtra(state, id, o as ExtraOrder);
+    r.push(...e.redenen);
+    kost = e.kostPK;
+    vertraging = e.vertraging;
+    omschrijving = e.omschrijving;
+    alternatief = e.alternatief;
+  } else switch (o.type) {
     case "belasting": {
       const max = TAX_LIMITS[o.soort];
       if (!(o.tarief >= 0 && o.tarief <= max)) r.push(`Tarief moet tussen 0% en ${pct(max)} liggen.`);
@@ -103,6 +112,7 @@ export function validate(state: WorldState, id: CountryId, o: Order, reedsUitgeg
     }
   }
 
+  for (const m of state.modifiers) if (m.land === id && m.kostfactorPK) kost *= m.kostfactorPK;
   kost = Math.round(kost * 10) / 10;
   const beschikbaar = c.metrics.politiekKapitaal - reedsUitgegevenPK;
   if (kost > beschikbaar + 1e-9) {
@@ -122,6 +132,10 @@ export function applyOrder(tx: Tx, id: CountryId, o: Order): Check {
   if (chk.kostPK > 0) tx.add(id, "politiekKapitaal", -chk.kostPK, oorzaak, "bevel");
   const c = tx.land(id);
   const y = bbpTotaal(c);
+  if (EXTRA_TYPES.has(o.type)) {
+    applyExtra(tx, id, o as ExtraOrder, oorzaak);
+    return chk;
+  }
   switch (o.type) {
     case "belasting":
       tx.set(id, `belasting.${o.soort}`, o.tarief, oorzaak, "bevel");

@@ -19,6 +19,9 @@ import {
 import { inningsgraad } from "../engine/economy/budget.js";
 import { RATING_MID, ruweKredietscore, SPREAD } from "../engine/economy/credit.js";
 import { TAX_BASE } from "../engine/policy.js";
+import { markt } from "../engine/industry/industry.js";
+import { MAN_PER_DIVISIE, mankrachtMax, UITRUSTING_PER_DIVISIE } from "../engine/military/army.js";
+import { GRENZEN, LEGERS, maakRegio, MILITAIRE_FABRIEKEN, OPENHEID, REGIO_RIJEN, startEmbargos, startOorlogen, startRelatie, startVerdragen, STEUN_UITRUSTING, VERKIEZINGEN } from "./wereld2026.js";
 
 interface Rij {
   id: string;
@@ -115,6 +118,7 @@ function maakLand(r: Rij): Country {
       politiekKapitaal: 10,
       schuldrente: r.schuldrente,
       kredietscore: RATING_MID[r.rating],
+      reputatie: REPUTATIE[r.id] ?? 60,
     },
     bbp,
     trend,
@@ -122,7 +126,7 @@ function maakLand(r: Rij): Country {
     uitgave,
     wetten: { ...r.wetten },
     facties,
-    vast: { basisrente: r.basisrente, kredietbonus: 0, belastingbasis: 1, steunPerMaand: r.steun ?? 0 },
+    vast: { basisrente: r.basisrente, kredietbonus: 0, belastingbasis: 1, steunPerMaand: r.steun ?? 0, steunUitrusting: STEUN_UITRUSTING[r.id] ?? 0 },
     basis: {
       belasting: { ...belasting },
       uitgave: { ...uitgave },
@@ -133,8 +137,21 @@ function maakLand(r: Rij): Country {
       inflatie: r.inflatie,
       tekort: r.tekort,
       spread: SPREAD[r.rating],
+      reputatie: REPUTATIE[r.id] ?? 60,
+      oorlogssteun: r.oorlogssteun,
+      oorlog: r.id === "RU" || r.id === "UA",
+      tekorten: { staal: 0, olie: 0, chips: 0 },
     },
     wanbetaling: false,
+    leger: { divisies: 0, uitrusting: 0, mankracht: 0, organisatie: 0, ervaring: 0, efficientie: 0.8 },
+    relaties: {},
+    basisAngst: {},
+    openheid: OPENHEID[r.id] ?? 0.5,
+    verkiezing: VERKIEZINGEN[r.id]?.[0] ?? null,
+    verkiezingsperiode: VERKIEZINGEN[r.id]?.[1] ?? 48,
+    tekorten: { staal: 0, olie: 0, chips: 0 },
+    wachttijd: {},
+    verliezen: 0,
   };
 
   // IJking 1: belastingbasis zodat inkomsten = uitgaven - tekort - steun.
@@ -149,10 +166,65 @@ function maakLand(r: Rij): Country {
   return c;
 }
 
-export function scenario2026(): WorldState {
+const REPUTATIE: Record<string, number> = { VS: 55, CN: 45, RU: 25, DE: 70, FR: 65, VK: 65, JP: 70, IN: 60, TR: 45, PL: 65, NL: 70, BE: 70, IR: 20, UA: 65 };
+
+/** Verdeelt een geheel aantal over regio's naar gewicht (grootste rest). */
+function verdeel(totaal: number, gewichten: number[]): number[] {
+  const som = gewichten.reduce((a, b) => a + b, 0) || 1;
+  const ruw = gewichten.map((g) => (totaal * g) / som);
+  const uit = ruw.map(Math.floor);
+  let rest = totaal - uit.reduce((a, b) => a + b, 0);
+  const volgorde = ruw.map((x, i) => [x - Math.floor(x), i] as const).sort((a, b) => b[0] - a[0]);
+  for (const [, i] of volgorde) if (rest-- > 0) uit[i]! += 1;
+  return uit;
+}
+
+export function scenario2026(speler: string | null = null): WorldState {
   const landen: WorldState["landen"] = {};
   for (const r of RIJEN) landen[r.id] = maakLand(r);
-  return { beurt: 0, jaar: 2026, maand: 1, landen, wachtrij: [], modifiers: [] };
+
+  const buren = new Map<string, string[]>();
+  for (const [a, b] of GRENZEN) {
+    buren.set(a, [...(buren.get(a) ?? []), b]);
+    buren.set(b, [...(buren.get(b) ?? []), a]);
+  }
+  const regios: WorldState["regios"] = {};
+  for (const rr of REGIO_RIJEN) regios[rr[0]] = maakRegio(rr, (buren.get(rr[0]) ?? []).sort());
+
+  for (const c of Object.values(landen)) {
+    const eigen = Object.values(regios).filter((x) => x.kern === c.id && x.land === c.id);
+    const w = eigen.map((x) => x.gewicht);
+    const civ = verdeel(Math.round(c.bbp.industrie / 50), w);
+    const mil = verdeel(MILITAIRE_FABRIEKEN[c.id] ?? 0, w);
+    eigen.forEach((x, i) => {
+      x.civiel = civ[i]!;
+      x.militair = mil[i]!;
+      x.bouwslots = Math.ceil((x.civiel + x.militair) * 1.2) + 3;
+      x.waarde = x.gewicht * bbpTotaal(c);
+    });
+    const [div, vul, erv, org] = LEGERS[c.id] ?? [10, 0.8, 0, 70];
+    c.leger.divisies = div;
+    c.leger.uitrusting = div * UITRUSTING_PER_DIVISIE * vul;
+    c.leger.ervaring = erv;
+    c.leger.organisatie = org;
+    for (const x of Object.keys(landen)) {
+      if (x === c.id) continue;
+      c.relaties[x] = startRelatie(c.id, x);
+      c.basisAngst[x] = c.relaties[x]!.angst;
+    }
+  }
+  const state: WorldState = {
+    beurt: 0, jaar: 2026, maand: 1, landen, wachtrij: [], modifiers: [], regios,
+    oorlogen: startOorlogen(), frontorders: [], verdragen: startVerdragen(), embargos: startEmbargos(),
+    projecten: [], situaties: [], inlichtingen: {}, teller: 0, speler,
+  };
+  for (const c of Object.values(landen)) c.leger.mankracht = Math.max(0, mankrachtMax(state, c.id) - c.leger.divisies * MAN_PER_DIVISIE);
+  const m = markt(state);
+  for (const c of Object.values(landen)) {
+    c.tekorten = { ...m.tekort[c.id]! };
+    c.basis.tekorten = { ...m.tekort[c.id]! };
+  }
+  return state;
 }
 
 export const SCENARIO_RATINGS: Record<string, Rating> = Object.fromEntries(RIJEN.map((r) => [r.id, r.rating]));

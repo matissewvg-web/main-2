@@ -56,7 +56,8 @@ export const HORIZON = [1, 3, 12] as const;
 /** Rekent de wereld vooruit met en zonder de nieuwe orders. */
 export function project(state: WorldState, id: CountryId, bestaand: Order[], nieuw: Order[], maanden = 12): Projection {
   const run = (orders: Order[]) => {
-    let s = state;
+    // In de vooruitblik is het land waarvoor we rekenen de speler: zijn keuzekaarten blijven open.
+    let s: WorldState = { ...state, speler: id };
     const snaps: Snapshot[] = [];
     const ledger: LedgerEntry[] = [];
     const events: string[] = [];

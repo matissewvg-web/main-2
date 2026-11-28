@@ -265,7 +265,7 @@ function wachtrij() {
   if (!eigen.length) console.log("  Niets in de wachtrij.");
   for (const q of eigen) {
     const over = q.beurt - state.beurt;
-    console.log(`  over ${over} ${over === 1 ? "maand" : "maanden"}: ${q.soort === "wet" ? `${q.wet} → ${q.niveau}` : `${q.key} ${teken(q.delta, 2)}`}  ${grijs(q.oorzaak)}`);
+    console.log(`  over ${over} ${over === 1 ? "maand" : "maanden"}: ${q.soort === "wet" ? `${q.wet} → ${q.niveau}` : q.soort === "divisies" ? `${q.aantal} divisies klaar` : `${q.key} ${teken(q.delta, 2)}`}  ${grijs(q.oorzaak)}`);
   }
 }
 

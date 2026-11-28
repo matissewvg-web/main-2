@@ -8,6 +8,13 @@ import { applyOrder, type Order } from "./orders/orders.js";
 import { factiefase } from "./politics/factions.js";
 import { onrustfase, politiekfase } from "./politics/stability.js";
 import { LAW_LABEL } from "./policy.js";
+import { industriefase } from "./industry/industry.js";
+import { legerfase } from "./military/army.js";
+import { oorlogsfase } from "./military/war.js";
+import { relatiefase } from "./diplomacy/diplomacy.js";
+import { verkiezingsfase } from "./politics/elections.js";
+import { situatiefase } from "./events/situations.js";
+import { inlichtingenfase } from "./intel/intel.js";
 
 export type Orders = Partial<Record<CountryId, Order[]>>;
 
@@ -20,7 +27,9 @@ export interface TurnResult {
 
 /**
  * Eén maand. Pure functie: dezelfde staat en dezelfde orders geven altijd dezelfde uitkomst.
- * Volgorde: orders → wachtrij → begroting → krediet → inflatie → groei → facties → politiek → onrust.
+ * Volgorde: orders → wachtrij → industrie en wereldmarkt → per land begroting, krediet, inflatie,
+ * groei, leger → alle gevechten → per land relaties, facties, politiek, onrust, verkiezingen →
+ * situatiekaarten → inlichtingen.
  */
 export function resolveTurn(prev: Readonly<WorldState>, orders: Orders = {}): TurnResult {
   const state = structuredClone(prev) as WorldState;
@@ -35,13 +44,17 @@ export function resolveTurn(prev: Readonly<WorldState>, orders: Orders = {}): Tu
   state.wachtrij = state.wachtrij.filter((q) => q.beurt > state.beurt);
   for (const q of nu) {
     if (q.soort === "stat") tx.add(q.land, q.key, q.delta, q.oorzaak, "gevolg");
-    else {
+    else if (q.soort === "divisies") {
+      tx.add(q.land, "leger.divisies", q.aantal, q.oorzaak, "leger");
+      tx.event(q.land, `${q.aantal} nieuwe divisies klaar.`);
+    } else {
       const c = tx.land(q.land);
       (c.wetten as Record<string, string>)[q.wet] = q.niveau;
       tx.event(q.land, `${LAW_LABEL[q.wet]} is nu: ${q.niveau.replace(/_/g, " ")}.`);
     }
   }
 
+  industriefase(tx);
   for (const id of ids) {
     const c = tx.land(id);
     const b = begrotingsfase(tx, id, nieuweRente(c));
@@ -49,10 +62,18 @@ export function resolveTurn(prev: Readonly<WorldState>, orders: Orders = {}): Tu
     kredietfase(tx, id, b.tekortPct);
     inflatiefase(tx, id, b.tekortPct);
     groeifase(tx, id, b.tekortPct);
+    legerfase(tx, id);
+  }
+  oorlogsfase(tx);
+  for (const id of ids) {
+    relatiefase(tx, id);
     factiefase(tx, id);
     politiekfase(tx, id);
     onrustfase(tx, id);
+    verkiezingsfase(tx, id);
   }
+  situatiefase(tx);
+  inlichtingenfase(state);
 
   state.beurt += 1;
   state.maand += 1;

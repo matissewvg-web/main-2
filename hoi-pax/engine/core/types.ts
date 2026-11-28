@@ -39,6 +39,104 @@ export type LawKind = keyof typeof LAWS;
 export type LawLevel<K extends LawKind = LawKind> = (typeof LAWS)[K][number];
 export type Laws = { [K in LawKind]: LawLevel<K> };
 
+export const RESOURCES = ["staal", "olie", "chips"] as const;
+export type Resource = (typeof RESOURCES)[number];
+
+export type Terrain = "vlak" | "bos" | "berg" | "stad" | "woestijn";
+export type RegionId = string;
+
+export interface Region {
+  id: RegionId;
+  naam: string;
+  land: CountryId; // huidige eigenaar
+  kern: CountryId; // wie het als eigen grond ziet
+  hoofdstad: boolean;
+  bevolking: number; // miljoen
+  infra: number; // 1-5
+  bouwslots: number;
+  civiel: number; // civiele fabrieken
+  militair: number; // militaire fabrieken
+  grondstoffen: Record<Resource, number>; // productie per maand
+  terrein: Terrain;
+  buren: RegionId[]; // over land
+  gewicht: number; // aandeel in de economie van het kernland bij de start
+  waarde: number; // bbp (mld) dat bij overdracht verschuift
+  verzet: number; // 0-100, alleen bij bezetting
+  fort: number; // 0-3 vestingwerken
+  voortgang: Record<CountryId, number>; // aanvalsvoortgang per aanvaller, 0-100
+}
+
+export interface Army {
+  divisies: number; // mag een breuk zijn: verliezen knagen eraan
+  uitrusting: number; // eenheden, een divisie heeft er 1000 nodig
+  mankracht: number; // beschikbare reserve, duizend
+  organisatie: number; // 0-100
+  ervaring: number; // 0-0,5
+  efficientie: number; // productie-efficiëntie militaire fabrieken, 0,5-1
+}
+
+export interface War {
+  id: string;
+  aanvallers: CountryId[];
+  verdedigers: CountryId[];
+  start: number;
+}
+
+export interface FrontOrder {
+  land: CountryId;
+  van: RegionId;
+  naar: RegionId;
+  divisies: number;
+}
+
+export type TreatyType = "handelsverdrag" | "nonagressie" | "alliantie" | "garantie";
+export interface Treaty {
+  id: string;
+  type: TreatyType;
+  a: CountryId; // bij garantie: de garant
+  b: CountryId; // bij garantie: wie beschermd wordt
+  sinds: number;
+}
+
+export interface Embargo {
+  van: CountryId;
+  tegen: CountryId;
+  sinds: number;
+  basis: boolean; // bestond al bij de start (al in de cijfers verwerkt)
+}
+
+export interface Project {
+  id: string;
+  land: CountryId;
+  regio: RegionId;
+  soort: "civiel" | "militair" | "infra";
+  klaar: number; // beurt
+  kostPerMaand: number;
+}
+
+export interface SituationOption {
+  id: string;
+  label: string;
+  uitleg: string; // wat het doet, in getallen
+}
+
+export interface Situation {
+  id: string;
+  kaart: string; // sleutel in de kaartencatalogus
+  land: CountryId;
+  titel: string;
+  tekst: string;
+  opties: SituationOption[];
+  standaard: string; // gekozen als je niets doet
+  deadline: number; // beurt
+  data?: Record<string, string | number>;
+}
+
+export interface Relation {
+  vertrouwen: number; // 0-100
+  angst: number; // 0-100
+}
+
 export const METRICS = [
   "kas", // mld
   "schuld", // mld
@@ -49,6 +147,7 @@ export const METRICS = [
   "politiekKapitaal", // punten
   "schuldrente", // gemiddelde rente op de staatsschuld, %
   "kredietscore", // 0-100, bepaalt de rating
+  "reputatie", // 0-100, betrouwbaarheid in de ogen van de wereld
 ] as const;
 export type MetricKey = (typeof METRICS)[number];
 
@@ -60,7 +159,10 @@ export type StatKey =
   | `factie.${FactionId}`
   | `invloed.${FactionId}`
   | `belasting.${TaxKind}`
-  | `uitgave.${SpendKind}`;
+  | `uitgave.${SpendKind}`
+  | `leger.${keyof Army}`
+  | `vertrouwen.${CountryId}`
+  | `angst.${CountryId}`;
 
 export interface Faction {
   invloed: number; // 0-100, relatief gewicht
@@ -78,6 +180,10 @@ export interface Basis {
   inflatie: number;
   tekort: number; // begrotingstekort bij de start, % bbp (positief = tekort)
   spread: number; // risico-opslag bij de start, %-punt
+  reputatie: number;
+  oorlogssteun: number;
+  oorlog: boolean; // was al in oorlog bij de start
+  tekorten: Record<Resource, number>; // grondstoffentekort bij de start
 }
 
 export interface Country {
@@ -99,9 +205,20 @@ export interface Country {
     kredietbonus: number; // reservemunt, binnenlandse spaarders, instellingen
     belastingbasis: number; // ijkfactor zodat de startbegroting klopt
     steunPerMaand: number; // buitenlandse steun, mld per maand
+    steunUitrusting: number; // militaire steun, uitrustingseenheden per maand
   };
   basis: Basis;
   wanbetaling: boolean;
+  leger: Army;
+  /** Hoe dit land andere landen ziet. */
+  relaties: Record<CountryId, Relation>;
+  basisAngst: Record<CountryId, number>;
+  openheid: number; // handel als deel van het bbp
+  verkiezing: number | null; // beurt van de volgende verkiezing
+  verkiezingsperiode: number;
+  tekorten: Record<Resource, number>; // tekort deze maand, 0-1 (voor de speler zichtbaar)
+  wachttijd: Record<string, number>; // beurt waarop een besluit/kaart weer kan
+  verliezen: number; // gesneuveld, duizend, totaal
 }
 
 export interface Modifier {
@@ -111,13 +228,16 @@ export interface Modifier {
   oorzaak: string;
   groei?: Partial<Record<Sector, number>>; // procentpunt per jaar
   stabiliteitsdoel?: number;
+  kostfactorPK?: number; // politiek kapitaal kost dit veelvoud
+  organisatiePlafond?: number; // max organisatie van het leger
   /** Wanneer het effect stopt: na een beurt, of als een factie weer tevreden is. */
   tot: { beurt: number } | { factieBoven: { factie: FactionId; waarde: number } };
 }
 
 export type Scheduled =
   | { soort: "stat"; beurt: number; land: CountryId; key: StatKey; delta: number; oorzaak: string }
-  | { soort: "wet"; beurt: number; land: CountryId; wet: LawKind; niveau: string; oorzaak: string };
+  | { soort: "wet"; beurt: number; land: CountryId; wet: LawKind; niveau: string; oorzaak: string }
+  | { soort: "divisies"; beurt: number; land: CountryId; aantal: number; oorzaak: string };
 
 export interface WorldState {
   beurt: number;
@@ -126,6 +246,16 @@ export interface WorldState {
   landen: Record<CountryId, Country>;
   wachtrij: Scheduled[];
   modifiers: Modifier[];
+  regios: Record<RegionId, Region>;
+  oorlogen: War[];
+  frontorders: FrontOrder[];
+  verdragen: Treaty[];
+  embargos: Embargo[];
+  projecten: Project[];
+  situaties: Situation[];
+  inlichtingen: Record<string, number>; // "A>B": hoe goed A zicht heeft op B, 0-100
+  teller: number; // voor unieke id's
+  speler: CountryId | null; // situaties van de speler wachten op een keuze, die van computerlanden niet
 }
 
 export interface LedgerEntry {

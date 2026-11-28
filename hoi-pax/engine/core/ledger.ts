@@ -12,10 +12,18 @@ const RANGES: Partial<Record<string, [number, number]>> = {
 };
 
 function range(key: StatKey): [number, number] {
-  const head = key.split(".")[0]!;
+  const [head, sub] = key.split(".") as [string, string | undefined];
   if (head === "factie" || head === "invloed") return [0, 100];
   if (head === "belasting" || head === "uitgave") return [0, 1];
   if (head === "bbp") return [0, Infinity];
+  if (head === "vertrouwen" || head === "angst") return [0, 100];
+  if (head === "leger") {
+    if (sub === "organisatie") return [0, 100];
+    if (sub === "ervaring") return [0, 0.5];
+    if (sub === "efficientie") return [0.3, 1];
+    return [0, Infinity];
+  }
+  if (key === "reputatie") return [0, 100];
   return RANGES[key] ?? [-Infinity, Infinity];
 }
 
@@ -28,6 +36,9 @@ export function getStat(c: Country, key: StatKey): number {
     case "invloed": return c.facties[sub as keyof Country["facties"]].invloed;
     case "belasting": return c.belasting[sub as keyof Country["belasting"]];
     case "uitgave": return c.uitgave[sub as keyof Country["uitgave"]];
+    case "leger": return c.leger[sub as keyof Country["leger"]];
+    case "vertrouwen": return relatie(c, sub!).vertrouwen;
+    case "angst": return relatie(c, sub!).angst;
     default: return c.metrics[head as keyof Country["metrics"]];
   }
 }
@@ -41,8 +52,20 @@ function writeStat(c: Country, key: StatKey, v: number): void {
     case "invloed": c.facties[sub as keyof Country["facties"]].invloed = v; return;
     case "belasting": c.belasting[sub as keyof Country["belasting"]] = v; return;
     case "uitgave": c.uitgave[sub as keyof Country["uitgave"]] = v; return;
+    case "leger": c.leger[sub as keyof Country["leger"]] = v; return;
+    case "vertrouwen": relatie(c, sub!).vertrouwen = v; return;
+    case "angst": relatie(c, sub!).angst = v; return;
     default: c.metrics[head as keyof Country["metrics"]] = v;
   }
+}
+
+export function relatie(c: Country, ander: CountryId): { vertrouwen: number; angst: number } {
+  let r = c.relaties[ander];
+  if (!r) {
+    r = { vertrouwen: 50, angst: 10 };
+    c.relaties[ander] = r;
+  }
+  return r;
 }
 
 export function bbpTotaal(c: Country): number {
@@ -86,6 +109,11 @@ export class Tx {
 
   set(id: CountryId, key: StatKey, waarde: number, oorzaak: string, categorie: string): number {
     return this.add(id, key, waarde - this.get(id, key), oorzaak, categorie);
+  }
+
+  nieuwId(prefix: string): string {
+    this.state.teller += 1;
+    return `${prefix}${this.state.teller}`;
   }
 
   event(id: CountryId, tekst: string): void {

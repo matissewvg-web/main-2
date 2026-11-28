@@ -1,5 +1,5 @@
 import type { Tx } from "../core/ledger.js";
-import { FACTIONS, type Country, type CountryId, type FactionId, type Modifier, type Sector } from "../core/types.js";
+import { FACTIONS, type Country, type CountryId, type FactionId, type Modifier, type Sector, type WorldState } from "../core/types.js";
 import { lawShift } from "../policy.js";
 import { FACTION_LABEL, gewogenTevredenheid } from "./factions.js";
 
@@ -9,8 +9,14 @@ export interface Deel {
 }
 
 /** De stabiliteit waar het land naartoe beweegt, per oorzaak. */
-export function stabiliteitsDoel(c: Country, modifiers: Modifier[]): Deel[] {
+export function stabiliteitsDoel(c: Country, modifiers: Modifier[], state?: WorldState): Deel[] {
   const d: Deel[] = [];
+  if (state) {
+    const oorlog = state.oorlogen.some((w) => w.aanvallers.includes(c.id) || w.verdedigers.includes(c.id));
+    if (oorlog && c.metrics.oorlogssteun < 40) d.push({ naam: `Weinig steun voor de oorlog (${c.metrics.oorlogssteun.toFixed(0)})`, waarde: -(40 - c.metrics.oorlogssteun) * 0.3 });
+    const verzet = Object.values(state.regios).filter((r) => r.land === c.id && r.kern !== c.id).reduce((s, r) => s + r.verzet, 0);
+    if (verzet > 0) d.push({ naam: "Verzet in bezet gebied", waarde: -verzet / 20 });
+  }
   const fx = (gewogenTevredenheid(c) - gewogenTevredenheid(c, true)) * 0.6;
   if (Math.abs(fx) > 1e-6) d.push({ naam: fx < 0 ? "Ontevreden facties" : "Tevreden facties", waarde: fx });
   const infl = c.metrics.inflatie - c.basis.inflatie;
@@ -37,7 +43,11 @@ function beweeg(tx: Tx, id: CountryId, key: "stabiliteit" | "legitimiteit", doel
 }
 
 export function politiekfase(tx: Tx, id: CountryId): void {
-  beweeg(tx, id, "stabiliteit", stabiliteitsDoel(tx.land(id), tx.state.modifiers), 0.1);
+  beweeg(tx, id, "stabiliteit", stabiliteitsDoel(tx.land(id), tx.state.modifiers, tx.state), 0.1);
+  // Oorlogssteun keert in vrede terug naar het normale niveau.
+  const c0 = tx.land(id);
+  const oorlog = tx.state.oorlogen.some((w) => w.aanvallers.includes(id) || w.verdedigers.includes(id));
+  if (!oorlog) tx.add(id, "oorlogssteun", (c0.basis.oorlogssteun - c0.metrics.oorlogssteun) * 0.05, "Vrede: oorlogssteun keert terug naar normaal", "politiek");
   beweeg(tx, id, "legitimiteit", legitimiteitsDoel(tx.land(id)), 0.05);
   const c = tx.land(id);
   const factor = c.regering === "democratie" ? 1 : c.regering === "hybride" ? 1.2 : 1.4;

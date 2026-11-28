@@ -1,5 +1,6 @@
 import type { Tx } from "../core/ledger.js";
-import { SECTORS, type Country, type CountryId, type Modifier, type Sector } from "../core/types.js";
+import { TEKORT_LABEL, TEKORT_STRAF, vijanden } from "../industry/industry.js";
+import { RESOURCES, SECTORS, type WorldState, type Country, type CountryId, type Modifier, type Sector } from "../core/types.js";
 import { rating, SPREAD } from "./credit.js";
 import { belastingdruk, lawGrowth, LAW_LABEL } from "../policy.js";
 
@@ -9,7 +10,7 @@ export interface Groeideel {
 }
 
 /** Alle redenen waarom een sector dit jaar groeit of krimpt, elk met een getal. */
-export function groeidelen(c: Country, s: Sector, tekortPct: number, modifiers: Modifier[]): Groeideel[] {
+export function groeidelen(c: Country, s: Sector, tekortPct: number, modifiers: Modifier[], oorlogOpEigenGrond = false): Groeideel[] {
   const d: Groeideel[] = [{ naam: "Structurele groei", waarde: c.trend[s] }];
   const stab = (c.metrics.stabiliteit - c.basis.stabiliteit) * 0.05;
   if (Math.abs(stab) > 1e-6) d.push({ naam: stab < 0 ? "Instabiliteit remt investeringen" : "Stabiliteit trekt investeringen aan", waarde: stab });
@@ -30,12 +31,28 @@ export function groeidelen(c: Country, s: Sector, tekortPct: number, modifiers: 
   }
   const impuls = Math.max(-1.5, Math.min(1.5, (tekortPct - c.basis.tekort) * 0.1));
   if (Math.abs(impuls) > 1e-6) d.push({ naam: impuls > 0 ? "Extra overheidsbestedingen (kortetermijnimpuls)" : "Bezuinigingen drukken de vraag", waarde: impuls });
+  if (s === "industrie" || s === "grondstoffen") {
+    for (const g of RESOURCES) {
+      const extra = c.tekorten[g] - c.basis.tekorten[g];
+      if (Math.abs(extra) > 1e-4) d.push({ naam: extra > 0 ? `Tekort aan ${TEKORT_LABEL[g]} (${(c.tekorten[g] * 100).toFixed(0)}%)` : `Minder tekort aan ${TEKORT_LABEL[g]}`, waarde: -extra * TEKORT_STRAF[g] });
+    }
+  }
+  if (oorlogOpEigenGrond && !c.basis.oorlog) d.push({ naam: "Oorlog op eigen grondgebied", waarde: -1.5 });
+  else if (!oorlogOpEigenGrond && c.basis.oorlog) d.push({ naam: "Geen oorlog meer op eigen grondgebied", waarde: 1.5 });
   for (const l of lawGrowth(c, s)) d.push({ naam: `${LAW_LABEL[l.wet]}: ${c.wetten[l.wet].replace(/_/g, " ")}`, waarde: l.delta });
   for (const m of modifiers) {
     const g = m.land === c.id ? m.groei?.[s] : undefined;
     if (g) d.push({ naam: m.naam, waarde: g });
   }
   return d;
+}
+
+/** Is er gevochten op (of aan de rand van) eigen grondgebied: een vijand grenst aan een eigen regio. */
+export function oorlogOpEigenGrond(state: WorldState, id: CountryId): boolean {
+  return Object.values(state.regios).some((r) => r.land === id && r.buren.some((b) => {
+    const br = state.regios[b];
+    return br !== undefined && vijanden(state, id, br.land);
+  }));
 }
 
 export const LANGE_TERMIJN_GROEI = 1.5;
@@ -47,7 +64,7 @@ export function groeifase(tx: Tx, id: CountryId, tekortPct: number): void {
     const conv = (LANGE_TERMIJN_GROEI - c.trend[s]) / 240;
     if (Math.abs(conv) > 1e-9) tx.add(id, `trend.${s}`, conv, conv < 0 ? "Inhaalgroei vlakt af" : "Achterstand wordt ingelopen", "groei");
     const y = c.bbp[s];
-    for (const deel of groeidelen(c, s, tekortPct, tx.state.modifiers)) {
+    for (const deel of groeidelen(c, s, tekortPct, tx.state.modifiers, oorlogOpEigenGrond(tx.state, id))) {
       tx.add(id, `bbp.${s}`, (y * deel.waarde) / 1200, deel.naam, "groei");
     }
   }

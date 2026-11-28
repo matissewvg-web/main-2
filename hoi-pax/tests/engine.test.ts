@@ -25,6 +25,8 @@ const ALL_KEYS: StatKey[] = [
   ...FACTIONS.map((f) => `invloed.${f}` as const),
   ...TAXES.map((t) => `belasting.${t}` as const),
   ...SPENDING.map((p) => `uitgave.${p}` as const),
+  ...(["divisies", "uitrusting", "mankracht", "organisatie", "ervaring", "efficientie"] as const).map((k) => `leger.${k}` as const),
+  ...["VS", "CN", "RU", "DE", "FR", "VK", "JP", "IN", "TR", "PL", "NL", "BE", "IR", "UA"].flatMap((x) => [`vertrouwen.${x}` as const, `angst.${x}` as const]),
 ];
 
 describe("kern", () => {
@@ -66,6 +68,7 @@ describe("kern", () => {
     }
     for (const id of Object.keys(s.landen)) {
       for (const k of ALL_KEYS) {
+        if ((k.startsWith("vertrouwen.") || k.startsWith("angst.")) && k.endsWith(`.${id}`)) continue;
         const voor = getStat(start.landen[id]!, k);
         const na = getStat(s.landen[id]!, k);
         expect(voor + (som.get(`${id}|${k}`) ?? 0), `${id} ${k}`).toBeCloseTo(na, 6);
