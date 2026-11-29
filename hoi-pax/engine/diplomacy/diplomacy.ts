@@ -118,7 +118,7 @@ export function dealwaarde(state: WorldState, P: CountryId, T: CountryId, clausu
         break;
       case "geld":
         if (!(c.bedrag > 0)) redenen.push("Bedrag moet positief zijn.");
-        if (c.bedrag > p.metrics.kas) redenen.push(`Je hebt maar ${p.metrics.kas.toFixed(1)} mld op de kas.`);
+        // Meer dan op de kas staat mag: het tekort wordt automatisch geleend.
         delen.push({ naam: `Betaling van ${c.bedrag.toFixed(1)} mld`, waarde: Math.min(40, (c.bedrag / maandBbp(state, T)) * 30) });
         break;
       case "embargo_opheffen": {

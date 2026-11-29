@@ -164,7 +164,7 @@ export function htmlAdviseur(state: WorldState, speler: CountryId, invoer: strin
   const pkKern = kern.reduce((s, [p]) => s + validate(state, speler, p.order).kostPK, 0);
   const pkNu = state.landen[speler]!.metrics.politiekKapitaal;
   const plan = kern.map(([p, i]) => stap(p, i)).join("")
-    + (pkKern > pkNu ? `<p class="slecht">⚠ Het hele plan kost ${nl(pkKern)} politiek kapitaal; je hebt er ${nl(pkNu)}. Doe het in delen over een paar maanden, te beginnen met de verklaring.</p>` : kern.length ? `<p class="zwak">Totaal ${nl(pkKern)} van ${nl(pkNu)} politiek kapitaal.</p>` : "")
+    + (pkKern > pkNu ? `<p class="let">⚠ Het hele plan kost ${nl(pkKern)} politiek kapitaal; je hebt er ${nl(pkNu)}. Het mag: je gaat naar ${nl(pkNu - pkKern)} (politieke schuld). Zolang dat negatief is, dalen legitimiteit en stabiliteit elke maand.</p>` : kern.length ? `<p class="zwak">Totaal ${nl(pkKern)} van ${nl(pkNu)} politiek kapitaal.</p>` : "")
     + (optie.length ? `<details class="kaartje"><summary>${optie.length} optionele stap${optie.length === 1 ? "" : "pen"} (hoge prijs, niet nodig voor de verklaring)</summary>${optie.map(([p, i]) => stap(p, i)).join("")}</details>` : "");
   return `<div class="breed"><p class="zwak">Schrijf in je eigen woorden wat je wilt. De adviseur maakt er een nette regeringsverklaring van, en zet de acties en diplomatie klaar die erbij horen. Alles wordt eerst doorgerekend.</p>
     <form data-adviseur class="chatinvoer"><input name="tekst" value="${esc(invoer)}" placeholder="Bv. 'ik verklaar absolute neutraliteit en heb niks te maken met oorlog of sancties'" autocomplete="off"><button>✦ Adviseer</button></form>
@@ -206,7 +206,7 @@ export function htmlActies(state: WorldState, speler: CountryId, pending: Order[
   const kaarten = pending.map((o, i) => {
     const v = validate(state, speler, o, pk);
     if (v.ok) pk += v.kostPK;
-    return `<div class="actie ${v.ok ? "" : "fout"}"><span class="nr">${i + 1}</span><div><b>${esc(v.omschrijving.charAt(0).toUpperCase() + v.omschrijving.slice(1))}</b><br><span class="zwak">${nl(v.kostPK)} PK · ${v.vertraging === 0 ? "werkt deze maand" : `werkt na ${v.vertraging} mnd`}${v.ok ? "" : ` · <span class="slecht">kan niet: ${esc(v.redenen.join(" "))}</span>`}</span></div><span class="knoppen">${v.ok ? "" : `<button class="hoofd" data-oplos="${i}" title="Kies uit stappenplannen die wel kunnen">✦ Oplossingen</button>`}<button data-schrap="${i}" title="Schrappen">✕</button></span></div>`;
+    return `<div class="actie ${v.ok ? "" : "fout"}"><span class="nr">${i + 1}</span><div><b>${esc(v.omschrijving.charAt(0).toUpperCase() + v.omschrijving.slice(1))}</b><br><span class="zwak">${nl(v.kostPK)} PK · ${v.vertraging === 0 ? "werkt deze maand" : `werkt na ${v.vertraging} mnd`}${v.ok ? "" : ` · <span class="slecht">kan niet: ${esc(v.redenen.join(" "))}</span>`}${v.ok && v.waarschuwingen.length ? `<br><span class="let">⚠ ${esc(v.waarschuwingen.join(" "))}</span>` : ""}</span></div><span class="knoppen">${v.ok ? "" : `<button class="hoofd" data-oplos="${i}" title="Kies uit stappenplannen die wel kunnen">✦ Oplossingen</button>`}<button data-schrap="${i}" title="Schrappen">✕</button></span></div>`;
   }).join("");
   const later = gepland.map((g, i) => [g, i] as const).sort((a, b) => a[0].beurt - b[0].beurt).map(([g, i]) => { const n = g.beurt - state.beurt; return `<div class="actie later"><span class="nr">⏳</span><div><b>${esc(validate(state, speler, g.order).omschrijving)}</b><br><span class="zwak">${n <= 1 ? "volgende maand" : `over ${n} maanden`} automatisch in de wachtrij (als het dan kan; anders een maand later)</span></div><button data-uitgesteld="${i}" title="Schrappen">✕</button></div>`; }).join("");
   const eerder = log.slice(-12).reverse().map((l) => `<details class="kaartje"><summary><b>${l.maand}/${l.jaar}</b> · ${l.acties.length} acties · ${l.gevolgen.length} gebeurtenissen</summary>
@@ -404,6 +404,7 @@ export function htmlQuote(state: WorldState, speler: CountryId, o: Order, q: Quo
   const stem = st ? `<h3>Parlement</h3><p>${st.voor} van 150 zetels voor${st.tekort > 0 ? ` · <span class="slecht">${st.tekort} zetels tekort: steun kopen kost ${nl(st.extraPK)} extra PK (zit in de kost)</span>` : ` · <span class="goed">meerderheid</span>`}</p><p class="zwak">${st.partijen.map((p) => `${esc(p.naam)}${p.inRegering ? "*" : ""} ${p.zetels} <span class="${p.voor ? "goed" : "slecht"}">${p.voor ? "voor" : "tegen"}</span>`).join(" · ")}</p>` : "";
   return `<h2>${esc(q.check.omschrijving)}</h2>
   <p>Kost ${nl(q.check.kostPK)} politiek kapitaal (je hebt ${nl(state.landen[speler]!.metrics.politiekKapitaal)}) · effect ${q.check.vertraging === 0 ? "deze maand" : `na ${q.check.vertraging} maanden`}</p>
+  ${q.check.waarschuwingen.length ? `<div class="gevolgen"><b>Het mag, maar het heeft een prijs:</b><ul>${q.check.waarschuwingen.map((x) => `<li>${esc(x)}</li>`).join("")}</ul></div>` : ""}
   ${stem}${extra}
   <h3>Verschil met niets doen</h3>
   <table><tr><th></th><th class="n">1 mnd</th><th class="n">3 mnd</th><th class="n">12 mnd</th><th class="n">over een jaar</th></tr>

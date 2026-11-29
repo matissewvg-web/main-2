@@ -5,7 +5,7 @@ const RANGES: Partial<Record<string, [number, number]>> = {
   oorlogssteun: [0, 100],
   legitimiteit: [0, 100],
   kredietscore: [0, 100],
-  politiekKapitaal: [0, 50],
+  politiekKapitaal: [-50, 50], // onder nul: politieke schuld, met gevolgen (zie politiekfase)
   schuld: [0, Infinity],
   schuldrente: [0, 100],
   inflatie: [-10, 100000],

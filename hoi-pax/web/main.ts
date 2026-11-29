@@ -250,7 +250,7 @@ async function post<T>(url: string, body: unknown): Promise<T> {
 
 // ── HUD ───────────────────────────────────────────────────────────────────
 const TIP_KEYS: Record<string, [(k: StatKey) => boolean, string, string]> = {
-  pk: [(k) => k === "politiekKapitaal", "politiek kapitaal", "Politiek kapitaal: nodig voor wetten, belastingen, benoemingen en besluiten."],
+  pk: [(k) => k === "politiekKapitaal", "politiek kapitaal", "Politiek kapitaal: wat het land je gunt. Je mag erin het rood (tot −50), maar zolang het negatief is dalen legitimiteit en stabiliteit elke maand en morren je coalitiepartners."],
   stabiliteit: [(k) => k === "stabiliteit", "punt", "Stabiliteit: laag = stakingen, minder belastinginning, revolutiegevaar."],
   oorlogssteun: [(k) => k === "oorlogssteun", "punt", "Oorlogssteun: hoe bereid het volk is om te vechten."],
   legitimiteit: [(k) => k === "legitimiteit", "punt", "Legitimiteit: laag = coup- en revolutiegevaar."],
@@ -286,7 +286,7 @@ function hud() {
   const m = (key: string, ico: string, label: string, waarde: string, delta = "") =>
     `<div class="middel" data-tip="${key}" data-label="${label}">${ICOON[ico]}<div><span class="l">${label}</span><span class="w">${waarde}</span> ${delta}</div></div>`;
   const alle: [string, string, string, string, string][] = [
-    ["pk", "pk", "Politiek", W.nl(c.metrics.politiekKapitaal), d(c.metrics.politiekKapitaal, v?.metrics.politiekKapitaal)],
+    ["pk", "pk", "Politiek", c.metrics.politiekKapitaal < 0 ? `<span class="slecht">${W.nl(c.metrics.politiekKapitaal)}</span>` : W.nl(c.metrics.politiekKapitaal), d(c.metrics.politiekKapitaal, v?.metrics.politiekKapitaal)],
     ["stabiliteit", "stabiliteit", "Stabiliteit", `${W.nl(c.metrics.stabiliteit, 0)}%`, d(c.metrics.stabiliteit, v?.metrics.stabiliteit)],
     ["oorlogssteun", "oorlogssteun", "Oorlogssteun", `${W.nl(c.metrics.oorlogssteun, 0)}%`, d(c.metrics.oorlogssteun, v?.metrics.oorlogssteun)],
     ["legitimiteit", "legitimiteit", "Legitimiteit", `${W.nl(c.metrics.legitimiteit, 0)}%`, d(c.metrics.legitimiteit, v?.metrics.legitimiteit)],
@@ -825,6 +825,7 @@ function uitleg() {
       <li><b>Alles gaat via gesprekken.</b> Crises verschijnen in de <b>Ministerraad</b> als bericht: antwoord in je eigen woorden ("geef ze hun loonsverhoging", "stuur de politie"). Klik een land en praat met de regering ("handelsverdrag?", "wij betalen 5 miljard voor een alliantie"): zij antwoorden volgens hun eigen belang, en een akkoord wordt meteen doorgerekend.</li>
       <li><b>De adviseur</b> (✦ linksonder) maakt van een ruw idee ("ik verklaar absolute neutraliteit") een nette regeringsverklaring en zet de acties en diplomatie klaar die erbij horen. In elke chat maakt de ✦-knop je bericht professioneel.</li>
       <li><b>Korte bevelen</b> typ je onderaan: <code>belasting btw 23</code>, <code>project woningbouw</code>, <code>benoem financien 2</code>. Met een API-sleutel kun je daar ook gewoon schrijven wat je wilt.</li>
+      <li><b>Je bent vrij.</b> Bijna niets is verboden: te weinig politiek kapitaal, geen meerderheid, geen geld op de kas of een oorlog zonder mandaat mag allemaal. De doorrekening toont de prijs (oranje), en die prijs wordt echt betaald: politieke schuld, minder legitimiteit, duurdere leningen, boze bondgenoten. Alleen wat echt onmogelijk is, wordt geweigerd.</li>
       <li><b>Elk bevel wordt eerst doorgerekend.</b> Je ziet de kost, de stemming in het parlement, en wat het na 1, 3 en 12 maanden doet tegenover niets doen. Pas na Bevestigen gaat het door.</li>
       <li><b>Geen dobbelsteen.</b> Alles volgt uit de toestand. Wat je niet kent, is wat andere landen van plan zijn en hun echte cijfers (je ziet ze als bandbreedte).</li>
       <li><b>De tijd:</b> Maand ▸ speelt één maand; ▶ ▶▶ ▶▶▶ spelen door en stoppen vanzelf bij een beslissing of oorlog. Spatie = pauze, Esc sluit vensters.</li>

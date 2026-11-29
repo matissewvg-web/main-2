@@ -127,10 +127,17 @@ describe("bevelen", () => {
     expect(oorzaken.some((o) => o.oorzaak.startsWith("Bijgedrukt geld"))).toBe(true);
   });
 
-  it("te weinig politiek kapitaal: geweigerd met de reden", () => {
+  it("te weinig politiek kapitaal: het mag, met een waarschuwing over de gevolgen", () => {
     const chk = validate(scenario2026(), "FR", { type: "belasting", soort: "btw", tarief: 0.3 });
-    expect(chk.ok).toBe(false);
-    expect(chk.redenen.join(" ")).toMatch(/politiek kapitaal/);
+    expect(chk.ok).toBe(true);
+    expect(chk.waarschuwingen.join(" ")).toMatch(/politiek kapitaal/);
+  });
+
+  it("echt onmogelijke dingen blijven geweigerd", () => {
+    const s = scenario2026();
+    expect(validate(s, "FR", { type: "belasting", soort: "btw", tarief: 1.2 }).ok).toBe(false);
+    expect(validate(s, "FR", { type: "embargo", doel: "XX", aan: true }).ok).toBe(false);
+    expect(validate(s, "DE", { type: "bijdrukken", bedrag: 1 }).ok).toBe(false); // euro: de ECB beslist
   });
 
   it("een economiewet gaat pas na 3 maanden in", () => {

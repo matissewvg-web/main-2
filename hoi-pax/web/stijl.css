@@ -269,3 +269,6 @@ code { background: rgba(255,255,255,.08); border-radius: 6px; padding: 1px 6px; 
 /* Wachtrij boven het bevelveld: hoogstens drie regels, daarna scrollen. */
 #wachtlijst { max-height: calc(3 * 24px + 2 * 6px); overflow-y: auto; align-content: flex-start; padding: 2px 4px; scrollbar-width: thin; }
 #wachtlijst span { line-height: 20px; white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.gevolgen { border-left: 3px solid #e0a040; background: rgba(224,160,64,.08); border-radius: 0 var(--r-s) var(--r-s) 0; padding: 8px 12px; margin: 8px 0; }
+.gevolgen ul { margin: 4px 0 0; padding-left: 18px; }
+.let { color: #e8b060; }

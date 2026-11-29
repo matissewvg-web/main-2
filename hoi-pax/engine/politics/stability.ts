@@ -58,6 +58,14 @@ export function politiekfase(tx: Tx, id: CountryId): void {
   const c = tx.land(id);
   const factor = c.regering === "democratie" ? 1 : c.regering === "hybride" ? 1.2 : 1.4;
   tx.add(id, "politiekKapitaal", (0.4 + c.metrics.legitimiteit / 100) * factor, "Maandelijkse aanwas (legitimiteit)", "politiek");
+  // Politieke schuld: je hebt meer gevraagd dan het land je gunde. Dat kost elke maand.
+  const pk = tx.land(id).metrics.politiekKapitaal;
+  if (pk < 0) {
+    const zwaarte = Math.min(1, -pk / 20);
+    tx.add(id, "legitimiteit", -0.6 - 1.4 * zwaarte, "Politieke schuld: te veel doorgedrukt", "politiek");
+    tx.add(id, "stabiliteit", -0.3 - 0.9 * zwaarte, "Politieke schuld: te veel doorgedrukt", "politiek");
+    for (const p of c.parlement.filter((x) => x.inRegering)) tx.add(id, `factie.${p.factie}`, -0.5 - zwaarte, "Coalitiepartner moppert over het doordrukken", "politiek");
+  }
 }
 
 /** Wat een factie doet als ze machtig en heel ontevreden is. Geen toeval: onder de drempel gebeurt het. */

@@ -59,6 +59,7 @@ export function validateExtra(state: WorldState, id: CountryId, o: ExtraOrder): 
   let vertraging = 0;
   let omschrijving = "";
   let alternatief: string | undefined;
+  const w: string[] = [];
   const naam = (x: CountryId) => state.landen[x]?.naam ?? x;
   const bestaat = (x: CountryId) => {
     if (!state.landen[x]) r.push(`Onbekend land: ${x}.`);
@@ -75,7 +76,7 @@ export function validateExtra(state: WorldState, id: CountryId, o: ExtraOrder): 
       if (!reg) { r.push(`Onbekende regio ${o.regio}.`); break; }
       if (reg.land !== id) r.push(`${reg.naam} is niet van jou.`);
       const bezig = state.projecten.filter((p) => p.land === id);
-      if (bezig.length >= MAX_PROJECTEN) r.push(`Je hebt al ${MAX_PROJECTEN} projecten lopen.`);
+      if (bezig.length >= MAX_PROJECTEN) w.push(`Al ${bezig.length} bouwprojecten tegelijk: aannemers en materiaal worden schaars, alles kost meer kas.`);
       if (o.soort === "infra" && reg.infra + bezig.filter((p) => p.regio === o.regio && p.soort === "infra").length >= 5) r.push("Infrastructuur is daar al maximaal (5).");
       if (o.soort !== "infra") {
         const gepland = bezig.filter((p) => p.regio === o.regio && p.soort !== "infra").length;
@@ -96,7 +97,7 @@ export function validateExtra(state: WorldState, id: CountryId, o: ExtraOrder): 
         const kan = Math.floor(c.leger.mankracht / MAN_PER_DIVISIE);
         alternatief = kan > 0 ? `rekruteer ${kan}` : "wet dienstplicht strenger maken";
       }
-      if (o.aantal * 0.5 > c.metrics.kas + bbpTotaal(c) * 0.02) r.push("Te weinig geld voor de opleiding.");
+      if (o.aantal * 0.5 > c.metrics.kas) w.push("Te weinig op de kas: het tekort wordt automatisch geleend.");
       vertraging = 3;
       break;
     }
@@ -108,10 +109,10 @@ export function validateExtra(state: WorldState, id: CountryId, o: ExtraOrder): 
       omschrijving = `oorlog verklaren aan ${naam(o.doel)}`;
       if (!bestaat(o.doel)) break;
       if (vijanden(state, id, o.doel)) r.push("Jullie zijn al in oorlog.");
-      if (heeftVerdrag(state, id, o.doel, "alliantie")) r.push(`${naam(o.doel)} is je bondgenoot. Verbreek eerst de alliantie.`);
+      if (heeftVerdrag(state, id, o.doel, "alliantie")) w.push(`${naam(o.doel)} is je bondgenoot: de alliantie breekt meteen, je reputatie stort in en hun andere bondgenoten keren zich tegen je.`);
       kost = c.regering === "democratie" ? 20 : c.regering === "hybride" ? 12 : 8;
       if (c.regering === "democratie" && c.metrics.oorlogssteun < 45) {
-        r.push(`Het parlement stemt niet in: oorlogssteun ${c.metrics.oorlogssteun.toFixed(0)}, nodig 45.`);
+        w.push(`Het parlement stemt niet in (oorlogssteun ${c.metrics.oorlogssteun.toFixed(0)}, nodig 45): je gaat zonder mandaat. Legitimiteit −15, stabiliteit −5.`);
       }
       break;
     }
@@ -147,7 +148,7 @@ export function validateExtra(state: WorldState, id: CountryId, o: ExtraOrder): 
       omschrijving = { neutraliteit: "verklaring van neutraliteit", steun: `verklaring van steun aan ${doelnaam}`, veroordeling: `verklaring: veroordeling van ${doelnaam}`, vrede: "oproep tot vrede", handel: "verklaring: open voor handel met iedereen" }[o.soort] ?? "verklaring";
       if (!(o.soort in VERKLARING_KOST)) { r.push("Onbekende soort verklaring."); break; }
       if ((o.soort === "steun" || o.soort === "veroordeling") && (!o.doel || !bestaat(o.doel) || o.doel === id)) r.push("Voor wie of tegen wie is de verklaring?");
-      if (o.soort === "neutraliteit" && state.oorlogen.some((w) => w.aanvallers.includes(id) || w.verdedigers.includes(id))) r.push("Je bent zelf in oorlog: neutraliteit is dan niet geloofwaardig. Sluit eerst vrede.");
+      if (o.soort === "neutraliteit" && state.oorlogen.some((x) => x.aanvallers.includes(id) || x.verdedigers.includes(id))) w.push("Je bent zelf in oorlog: neutraliteit is weinig geloofwaardig en je reputatie lijdt eronder.");
       kost = VERKLARING_KOST[o.soort];
       break;
     }
@@ -191,7 +192,9 @@ export function validateExtra(state: WorldState, id: CountryId, o: ExtraOrder): 
       omschrijving = b ? `besluit: ${b.naam}` : `besluit ${o.id}`;
       if (!b) { r.push(`Onbekend besluit. Kies uit: ${BESLUITEN.map((x) => x.id).join(", ")}.`); break; }
       const reden = besluitStatus(state, id, b);
-      if (reden) r.push(reden);
+      // Wachttijd is hard (het besluit loopt nog); 'geen aanleiding' is een politieke keuze met een prijs.
+      if (reden && reden.startsWith("Kan pas weer")) r.push(reden);
+      else if (reden) w.push(`${reden} Je doet het toch: zonder aanleiding begrijpt het land het niet (legitimiteit −6, stabiliteit −3).`);
       kost = b.kostPK;
       break;
     }
@@ -200,7 +203,7 @@ export function validateExtra(state: WorldState, id: CountryId, o: ExtraOrder): 
       omschrijving = sit ? `${sit.titel}: ${sit.opties.find((x) => x.id === o.optie)?.label ?? o.optie}` : "keuze";
       if (!sit) { r.push("Die situatie staat niet open."); break; }
       if (!situatieOpties(state, sit).some((x) => x.id === o.optie)) r.push(`Kies uit: ${sit.opties.map((x) => x.id).join(", ")}.`);
-      if (o.optie === "onderhandelen" && c.metrics.politiekKapitaal < 4) r.push("Onderhandelen kost 4 politiek kapitaal.");
+      if (o.optie === "onderhandelen" && c.metrics.politiekKapitaal < 4) w.push("Onderhandelen kost 4 politiek kapitaal; je gaat in het rood.");
       break;
     }
     case "benoem": {
@@ -234,7 +237,7 @@ export function validateExtra(state: WorldState, id: CountryId, o: ExtraOrder): 
       omschrijving = `${def.naam}: ${nl1(k.totaal)} mld over ${def.maanden} maanden (${nl1(k.perMaand)} mld per maand)`;
       const lopend = state.nationaleProjecten.filter((p) => p.land === id);
       if (lopend.some((p) => p.project === o.project)) r.push("Dit project loopt al.");
-      if (lopend.length >= MAX_NATIONALE_PROJECTEN) r.push(`Je hebt al ${MAX_NATIONALE_PROJECTEN} nationale projecten lopen.`);
+      if (lopend.length >= MAX_NATIONALE_PROJECTEN) w.push(`Al ${lopend.length} nationale projecten: de ambtenarij raakt overbelast en alles loopt trager en duurder.`);
       kost = 5;
       vertraging = def.maanden;
       break;
@@ -265,7 +268,7 @@ export function validateExtra(state: WorldState, id: CountryId, o: ExtraOrder): 
       omschrijving = `${o.punten} vlootpunten bouwen (${nl1(o.punten * VLOOT_KOST)} mld nu, klaar over ${VLOOT_BOUWTIJD} maanden)`;
       if (!(o.punten > 0)) r.push("Aantal moet positief zijn.");
       if (!kustgebieden(id).length) r.push(`${c.naam} ligt aan geen enkel zeegebied in dit spel.`);
-      if (o.punten * VLOOT_KOST > c.metrics.kas + bbpTotaal(c) * 0.02) r.push("Te weinig geld; leen eerst of bouw minder.");
+      if (o.punten * VLOOT_KOST > c.metrics.kas) w.push("Te weinig op de kas: het tekort wordt automatisch geleend.");
       vertraging = VLOOT_BOUWTIJD;
       break;
     case "vloot_verdeel":
@@ -283,10 +286,10 @@ export function validateExtra(state: WorldState, id: CountryId, o: ExtraOrder): 
       omschrijving = `${nl1(o.bedrag)} mld in inlichtingen over ${naam(o.doel)} (nu ${niveau(state, id, o.doel).toFixed(0)}/100)`;
       if (!bestaat(o.doel)) break;
       if (!(o.bedrag > 0)) r.push("Bedrag moet positief zijn.");
-      if (o.bedrag > c.metrics.kas) r.push(`Je hebt ${nl1(c.metrics.kas)} mld op de kas.`);
+      if (o.bedrag > c.metrics.kas) w.push(`Je hebt ${nl1(c.metrics.kas)} mld op de kas: de rest wordt automatisch geleend.`);
       break;
   }
-  return { redenen: r, kostPK: kost, vertraging, omschrijving, ...(alternatief ? { alternatief } : {}) };
+  return { redenen: r, waarschuwingen: w, kostPK: kost, vertraging, omschrijving, ...(alternatief ? { alternatief } : {}) };
 }
 
 export function applyExtra(tx: Tx, id: CountryId, o: ExtraOrder, oorzaak: string): void {
@@ -295,7 +298,10 @@ export function applyExtra(tx: Tx, id: CountryId, o: ExtraOrder, oorzaak: string
   switch (o.type) {
     case "bouw": {
       const b = BOUW[o.soort];
-      s.projecten.push({ id: tx.nieuwId("proj"), land: id, regio: o.regio, soort: o.soort, klaar: s.beurt + b.maanden, kostPerMaand: b.kost / b.maanden });
+      // Meer bouwprojecten dan het land aankan: elk extra project kost een kwart meer.
+      const tegelijk = s.projecten.filter((p) => p.land === id).length;
+      const toeslag = tegelijk >= MAX_PROJECTEN ? 1 + 0.25 * (tegelijk - MAX_PROJECTEN + 1) : 1;
+      s.projecten.push({ id: tx.nieuwId("proj"), land: id, regio: o.regio, soort: o.soort, klaar: s.beurt + b.maanden, kostPerMaand: (b.kost / b.maanden) * toeslag });
       tx.event(id, `Bouw gestart: ${b.label} in ${s.regios[o.regio]!.naam}, klaar over ${b.maanden} maanden.`);
       break;
     }
@@ -308,9 +314,22 @@ export function applyExtra(tx: Tx, id: CountryId, o: ExtraOrder, oorzaak: string
       tx.add(id, "leger.divisies", -o.aantal, oorzaak, "leger");
       tx.add(id, "leger.mankracht", o.aantal * MAN_PER_DIVISIE * 0.5, `${oorzaak} (de helft blijft reservist)`, "leger");
       break;
-    case "oorlog":
+    case "oorlog": {
+      // Oorlog tegen een bondgenoot: het verdrag breekt meteen, met de bijbehorende schande.
+      if (heeftVerdrag(s, id, o.doel, "alliantie")) {
+        s.verdragen = s.verdragen.filter((t) => !(t.type === "alliantie" && ((t.a === id && t.b === o.doel) || (t.a === o.doel && t.b === id))));
+        tx.add(id, "reputatie", -25, "Viel een eigen bondgenoot aan", "diplomatie");
+        for (const x of Object.keys(c.relaties)) if (s.landen[x] && heeftVerdrag(s, x, o.doel, "alliantie")) tx.add(x, `vertrouwen.${id}`, -20, `${c.naam} viel onze bondgenoot aan`, "diplomatie");
+        onthoud(tx, o.doel, id, "Verklaarde ons de oorlog terwijl we bondgenoten waren", -30);
+      }
+      // Zonder mandaat van het parlement (democratie): ten koste van legitimiteit en rust.
+      if (c.regering === "democratie" && c.metrics.oorlogssteun < 45) {
+        tx.add(id, "legitimiteit", -15, "Oorlog zonder mandaat van het parlement", "bevel");
+        tx.add(id, "stabiliteit", -5, "Oorlog zonder mandaat van het parlement", "bevel");
+      }
       verklaarOorlog(tx, id, o.doel);
       break;
+    }
     case "aanval": {
       s.frontorders = s.frontorders.filter((f) => !(f.land === id && f.naar === o.naar));
       s.frontorders.push({ land: id, van: o.van, naar: o.naar, divisies: o.divisies });
@@ -391,7 +410,12 @@ export function applyExtra(tx: Tx, id: CountryId, o: ExtraOrder, oorzaak: string
     }
     case "besluit": {
       const b = BESLUITEN.find((x) => x.id === o.id)!;
+      const zonderAanleiding = !!b.beschikbaar(s, c);
       b.effect(tx, id);
+      if (zonderAanleiding) {
+        tx.add(id, "legitimiteit", -6, `${b.naam} zonder duidelijke aanleiding`, "bevel");
+        tx.add(id, "stabiliteit", -3, `${b.naam} zonder duidelijke aanleiding`, "bevel");
+      }
       c.wachttijd[`besluit.${b.id}`] = s.beurt + b.wachttijd;
       tx.event(id, `Besluit: ${b.naam}.`);
       break;
@@ -430,7 +454,10 @@ export function applyExtra(tx: Tx, id: CountryId, o: ExtraOrder, oorzaak: string
     case "project": {
       const def = PROJECTEN[o.project]!;
       const k = projectKost(s, id, o.project);
-      s.nationaleProjecten.push({ id: tx.nieuwId("np"), land: id, project: o.project, start: s.beurt, klaar: s.beurt + def.maanden, kostPerMaand: k.perMaand, versneld: false });
+      // Boven het gangbare aantal: trager en duurder (de ambtenarij raakt overbelast).
+      const lopend = s.nationaleProjecten.filter((p) => p.land === id).length;
+      const extra = Math.max(0, lopend - MAX_NATIONALE_PROJECTEN + 1);
+      s.nationaleProjecten.push({ id: tx.nieuwId("np"), land: id, project: o.project, start: s.beurt, klaar: s.beurt + Math.round(def.maanden * (1 + 0.2 * extra)), kostPerMaand: k.perMaand * (1 + 0.15 * extra), versneld: false });
       tx.event(id, `Gestart: ${def.naam}, klaar over ${def.maanden} maanden.`);
       break;
     }

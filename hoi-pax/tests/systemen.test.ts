@@ -89,10 +89,16 @@ describe("oorlog zonder dobbelsteen", () => {
     expect(r.events.some((e) => e.includes("Doorbraak"))).toBe(true);
   });
 
-  it("een democratie zonder oorlogssteun kan geen oorlog beginnen", () => {
-    const chk = validate(scenario2026(), "NL", { type: "oorlog", doel: "BE" } as Order);
-    expect(chk.ok).toBe(false);
-    expect(chk.redenen.join(" ")).toMatch(/oorlogssteun/);
+  it("een democratie zonder oorlogssteun mag oorlog beginnen, maar betaalt in legitimiteit en verliest de bondgenoot", () => {
+    const s = scenario2026();
+    const chk = validate(s, "NL", { type: "oorlog", doel: "BE" } as Order);
+    expect(chk.ok).toBe(true);
+    expect(chk.waarschuwingen.join(" ")).toMatch(/oorlogssteun/);
+    expect(chk.waarschuwingen.join(" ")).toMatch(/bondgenoot/);
+    s.landen.NL!.metrics.politiekKapitaal = 40;
+    const r = resolveTurn(s, { NL: [{ type: "oorlog", doel: "BE" } as Order] }).state;
+    expect(r.landen.NL!.metrics.legitimiteit).toBeLessThan(s.landen.NL!.metrics.legitimiteit - 10);
+    expect(r.verdragen.some((t) => t.type === "alliantie" && [t.a, t.b].includes("NL") && [t.a, t.b].includes("BE"))).toBe(false);
   });
 
   it("wie een NAVO-land aanvalt, krijgt de hele alliantie tegen zich; de wereld reageert", () => {

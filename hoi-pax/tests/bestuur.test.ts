@@ -33,12 +33,25 @@ describe("parlement", () => {
     if (chk.stemming!.tekort > 0) expect(chk.kostPK).toBeGreaterThan(4.5 + chk.stemming!.extraPK - 0.1);
   });
 
-  it("zonder genoeg politiek kapitaal om steun te kopen: geweigerd met het aantal zetels", () => {
+  it("zonder genoeg politiek kapitaal om steun te kopen: het mag, met een waarschuwing en politieke schuld", () => {
     const s = scenario2026("FR");
     s.landen.FR!.metrics.politiekKapitaal = 5;
-    const chk = validate(s, "FR", { type: "uitgave", post: "sociaal", pctBbp: s.landen.FR!.uitgave.sociaal - 0.05 });
-    expect(chk.ok).toBe(false);
-    expect(chk.redenen.join(" ")).toMatch(/zetels|politiek kapitaal/);
+    const o = { type: "uitgave" as const, post: "sociaal" as const, pctBbp: s.landen.FR!.uitgave.sociaal - 0.05 };
+    const chk = validate(s, "FR", o);
+    expect(chk.ok).toBe(true);
+    expect(chk.waarschuwingen.join(" ")).toMatch(/zetels|politiek kapitaal/);
+    const na = resolveTurn(s, { FR: [o] }).state;
+    expect(na.landen.FR!.metrics.politiekKapitaal).toBeLessThan(0);
+  });
+
+  it("politieke schuld kost elke maand legitimiteit en stabiliteit", () => {
+    const s = scenario2026("NL");
+    const schuld = structuredClone(s);
+    schuld.landen.NL!.metrics.politiekKapitaal = -20;
+    const a = resolveTurn(s, {}).state.landen.NL!;
+    const b = resolveTurn(schuld, {}).state.landen.NL!;
+    expect(b.metrics.legitimiteit).toBeLessThan(a.metrics.legitimiteit - 1);
+    expect(b.metrics.stabiliteit).toBeLessThan(a.metrics.stabiliteit);
   });
 });
 
