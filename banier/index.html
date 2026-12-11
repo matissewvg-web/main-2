@@ -26,6 +26,8 @@
         <p class="sub">Middeleeuwse territoriumstrategie. Niet het grootste rijk wint, maar het slimste.</p>
         <label>Seed <span class="row"><input id="seed" /><button data-menu="random" title="Willekeurige seed">⟳</button></span></label>
         <label>Facties: <b id="factions-label">8</b><input id="factions" type="range" min="2" max="8" /></label>
+        <label>Kaart <select id="maptype"></select></label>
+        <p class="muted small" id="maptype-desc"></p>
         <label>Moeilijkheid <select id="difficulty"></select></label>
         <label>Jouw huis
           <select id="color">
@@ -59,7 +61,9 @@
             <p><b>Vijandelijk land</b> neem je alleen met legers. Een leger in <b>Aanvallen</b> drukt op de grens. De druk hangt af van de echte eenheden: aanval, aantal, moraal, terrein en counters, tegen wat de vijand in dat stuk front heeft staan.</p>
             <p>Land ver van je nederzettingen, torens en burchten verliest controle en kan neutraal worden.</p>
             <h3>Bevoorrading</h3>
-            <p>Legers worden bevoorraad via eigen land vanuit nederzettingen en burchten. Wegen vergroten het bereik. Zonder bevoorrading verliezen ze kracht, moraal en soldaten.</p>
+            <p>Legers worden bevoorraad via eigen land vanuit nederzettingen, burchten en <b>voorraadschuren</b>. Wegen vergroten het bereik. Zonder bevoorrading verliezen ze kracht, moraal en soldaten.</p>
+            <h3>Terrein</h3>
+            <p><b>Bos</b>: traag, ruiters en belegering nog trager, voetvolk vecht beter (hinderlaag), legers zijn er verborgen. <b>Heuvels</b>: sterke verdediging, meer zicht, schutters sterker. <b>Heide</b>: snel en open, ideaal voor ruiters, arme boerderijen. <b>Moeras</b>: zeer traag en ziek (verliezen). Wegen heffen de terreinstraf op. Beweeg de muis over een tegel voor de exacte cijfers.</p>
           </div>
           <div>
             <h3>Counters</h3>

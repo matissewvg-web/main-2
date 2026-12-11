@@ -49,11 +49,35 @@ function pct(n: number): string {
 }
 
 export const BUILD_GROUPS: { name: string; items: (BuildingType | 'road' | 'bridge')[] }[] = [
-  { name: 'Economie', items: ['farm', 'lumber', 'quarry', 'ironmine', 'goldmine', 'mill', 'market'] },
-  { name: 'Leger', items: ['barracks', 'range', 'stable', 'smithy', 'siegeworks'] },
+  { name: 'Economie', items: ['farm', 'fishery', 'lumber', 'quarry', 'ironmine', 'goldmine', 'mill', 'market', 'tavern'] },
+  { name: 'Leger', items: ['barracks', 'range', 'stable', 'smithy', 'siegeworks', 'granary'] },
   { name: 'Verdediging & invloed', items: ['tower', 'castle', 'church'] },
   { name: 'Wegen', items: ['road', 'bridge'] },
 ];
+
+/** Korte samenvatting van wat dit terrein doet met legers. */
+function terrainStats(m: GameState['map'], i: number): string {
+  const t = m.terrain[i];
+  if (t === T.Water) return '';
+  if (t === T.River && !(m.flags[i] & (F.Ford | F.Bridge))) return 'Onbegaanbaar';
+  if (t === T.Mountain && !(m.flags[i] & F.Pass)) return 'Onbegaanbaar';
+  const d = TERRAIN[t];
+  const pct = (v: number) => `${v >= 1 ? '+' : '−'}${Math.round(Math.abs(v - 1) * 100)}%`;
+  const out: string[] = [];
+  const mc = m.moveCost(i);
+  if (isFinite(mc) && Math.abs(mc - 1) > 0.01) out.push(`beweging ${mc < 1 ? 'sneller' : 'trager'} ×${(1 / mc).toFixed(2)}`);
+  if (Math.abs(d.speed.cavalry - 1) > 0.01 && !(m.flags[i] & F.Road)) out.push(`ruiters ${pct(d.speed.cavalry)} snelheid`);
+  if (Math.abs(d.speed.siege - 1) > 0.01 && !(m.flags[i] & F.Road)) out.push(`belegering ${pct(d.speed.siege)} snelheid`);
+  if (Math.abs(m.defenseBonus(i) - 1) > 0.01) out.push(`verdediging ${pct(m.defenseBonus(i))}`);
+  if (Math.abs(d.cavalry - 1) > 0.01) out.push(`ruiters vechten ${pct(d.cavalry)}`);
+  if (Math.abs(d.infantry - 1) > 0.01) out.push(`voetvolk ${pct(d.infantry)}`);
+  if (Math.abs(d.ranged - 1) > 0.01) out.push(`schutters ${pct(d.ranged)}`);
+  if (d.vision) out.push(`zicht ${d.vision > 0 ? '+' : '−'}${Math.abs(d.vision)}`);
+  if (t === T.Forest) out.push('verbergt legers');
+  if (d.attrition > 0) out.push('<span class="warn">ziekte/uitputting</span>');
+  if (d.farm > 0 && d.farm < 1) out.push(`boerderij ${pct(d.farm)}`);
+  return out.join(' · ');
+}
 
 export interface HudHost {
   s: GameState;
@@ -379,7 +403,10 @@ export class Hud {
     if (t === T.Mountain && fl & F.Pass) name = 'Bergpas';
     if (t === T.River && fl & F.Ford) name = 'Doorwaadbare plaats';
     if (fl & F.Bridge) name = 'Brug';
+    if (t === T.Water && fl & F.Lake) name = 'Meer';
     const parts = [`<b>${name}</b>${fl & F.Road ? ' · weg' : ''}`];
+    const stats = terrainStats(m, i);
+    if (stats) parts.push(`<span class="muted">${stats}</span>`);
     if (m.resource[i]) parts.push(RESOURCE_NAMES[m.resource[i]]);
     const o = m.owner[i];
     if (o) {

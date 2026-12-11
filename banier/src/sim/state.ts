@@ -46,6 +46,10 @@ export interface AIState {
   targetSettlement: number;
   lastAttackTick: number;
   buildOrderIndex: number;
+  /** Grensoorlog: tot deze tick blijft het veldleger aan het front. */
+  raidUntil: number;
+  /** Laatste veldtochtdoel (voor voorraadschuren). */
+  campaign: { x: number; y: number } | null;
 }
 
 export interface Faction {
@@ -90,6 +94,8 @@ export interface Settlement {
   garrisonId: number;
   /** Ticks dat de nederzetting nog onrustig is na verovering. */
   capturedTicks: number;
+  /** Herberg: extra rekruteersnelheid (gecachet). */
+  tavernBonus?: number;
 }
 
 export interface Building {

@@ -1,4 +1,4 @@
-import { BRIDGE, FORD, PASS, ROAD_MOVE_MULT, T, TERRAIN } from '../config/balance';
+import { BRIDGE, FORD, PASS, ROAD_MOVE_MULT, T, TERRAIN, UnitClass } from '../config/balance';
 
 /** Bitvlaggen per tegel. */
 export const F = {
@@ -7,7 +7,14 @@ export const F = {
   Road: 4,
   Bridge: 8,
   Coast: 16,
+  /** Binnenwater (meer) in plaats van zee. */
+  Lake: 32,
 } as const;
+
+/** Vlak, open land waarop boerderijen en molens mogen. */
+export function isFlat(t: number): boolean {
+  return t === T.Plains || t === T.Heath;
+}
 
 /** Alle kaartdata in typed arrays, geïndexeerd met idx = y * w + x. */
 export class GameMap {
@@ -68,6 +75,15 @@ export class GameMap {
     else c = TERRAIN[t].move;
     if (fl & F.Road) c *= ROAD_MOVE_MULT;
     return c;
+  }
+
+  /**
+   * Snelheidsvermenigvuldiger voor een eenheidsklasse op deze tegel. Wegen en
+   * bruggen heffen de terreinstraf op.
+   */
+  classSpeed(i: number, cls: UnitClass): number {
+    if (this.flags[i] & (F.Road | F.Bridge)) return 1;
+    return TERRAIN[this.terrain[i]].speed[cls];
   }
 
   /** Kost om deze tegel in neutraal land op te nemen. */

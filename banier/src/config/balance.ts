@@ -67,6 +67,7 @@ export const T = {
   Swamp: 4,
   River: 5,
   Water: 6,
+  Heath: 7,
 } as const;
 export type Terrain = (typeof T)[keyof typeof T];
 
@@ -84,16 +85,37 @@ export interface TerrainDef {
   ranged: number;
   /** Hoe moeilijk een leger deze tegel van een vijand afpakt. */
   capture: number;
+  /**
+   * Snelheidsvermenigvuldiger per eenheidsklasse bovenop `move`
+   * (1 = normaal). Een leger gaat zo snel als zijn traagste eenheid hier.
+   */
+  speed: { infantry: number; ranged: number; cavalry: number; siege: number };
+  /** Vermenigvuldiger voor voetvolk (man-tegen-man) dat hier vecht: hinderlagen in bos. */
+  infantry: number;
+  /** Extra zicht (tegels) voor een leger dat hier staat. */
+  vision: number;
+  /** Ziekte/uitputting: verlies per seconde voor een veldleger dat hier staat. */
+  attrition: number;
+  /** Opbrengst van een boerderij op dit terrein (0 = niet toegestaan). */
+  farm: number;
 }
 
+const SP = (infantry: number, ranged: number, cavalry: number, siege: number) => ({ infantry, ranged, cavalry, siege });
+
+/*
+ * Lezen: vlakte is de maatstaf. Bos is traag, blind en goed voor voetvolk in
+ * hinderlaag; heuvels geven zicht en een sterke verdediging; moeras is traag en
+ * ziek; heide is snel en open (ruiterland) maar arm voor boeren.
+ */
 export const TERRAIN: Record<number, TerrainDef> = {
-  [T.Plains]: { name: 'Vlakte', move: 1, expand: 1, defense: 1.0, cavalry: 1.2, ranged: 1.0, capture: 1 },
-  [T.Forest]: { name: 'Bos', move: 1.8, expand: 2.0, defense: 1.3, cavalry: 0.6, ranged: 0.8, capture: 1.6 },
-  [T.Hills]: { name: 'Heuvels', move: 1.6, expand: 1.8, defense: 1.4, cavalry: 0.85, ranged: 1.15, capture: 1.8 },
-  [T.Mountain]: { name: 'Bergen', move: Infinity, expand: Infinity, defense: 1.6, cavalry: 0.5, ranged: 1.0, capture: 3 },
-  [T.Swamp]: { name: 'Moeras', move: 2.4, expand: 2.5, defense: 1.1, cavalry: 0.5, ranged: 0.9, capture: 1.5 },
-  [T.River]: { name: 'Rivier', move: Infinity, expand: Infinity, defense: 1.0, cavalry: 0.7, ranged: 1.0, capture: 1.5 },
-  [T.Water]: { name: 'Water', move: Infinity, expand: Infinity, defense: 1, cavalry: 1, ranged: 1, capture: 1 },
+  [T.Plains]: { name: 'Vlakte', move: 1, expand: 1, defense: 1.0, cavalry: 1.2, ranged: 1.0, capture: 1, speed: SP(1, 1, 1.15, 1), infantry: 1, vision: 0, attrition: 0, farm: 1 },
+  [T.Forest]: { name: 'Bos', move: 1.8, expand: 2.0, defense: 1.3, cavalry: 0.6, ranged: 0.8, capture: 1.6, speed: SP(1, 1, 0.7, 0.55), infantry: 1.15, vision: -2, attrition: 0, farm: 0 },
+  [T.Hills]: { name: 'Heuvels', move: 1.6, expand: 1.8, defense: 1.4, cavalry: 0.85, ranged: 1.15, capture: 1.8, speed: SP(1, 1, 0.8, 0.65), infantry: 1, vision: 3, attrition: 0, farm: 0 },
+  [T.Mountain]: { name: 'Bergen', move: Infinity, expand: Infinity, defense: 1.6, cavalry: 0.5, ranged: 1.0, capture: 3, speed: SP(1, 1, 0.6, 0.45), infantry: 1, vision: 4, attrition: 0.002, farm: 0 },
+  [T.Swamp]: { name: 'Moeras', move: 2.4, expand: 2.5, defense: 1.1, cavalry: 0.5, ranged: 0.9, capture: 1.5, speed: SP(1, 1, 0.6, 0.5), infantry: 0.9, vision: -1, attrition: 0.004, farm: 0 },
+  [T.River]: { name: 'Rivier', move: Infinity, expand: Infinity, defense: 1.0, cavalry: 0.7, ranged: 1.0, capture: 1.5, speed: SP(1, 1, 0.8, 0.6), infantry: 0.9, vision: 0, attrition: 0, farm: 0 },
+  [T.Water]: { name: 'Water', move: Infinity, expand: Infinity, defense: 1, cavalry: 1, ranged: 1, capture: 1, speed: SP(1, 1, 1, 1), infantry: 1, vision: 0, attrition: 0, farm: 0 },
+  [T.Heath]: { name: 'Heide', move: 0.9, expand: 0.8, defense: 0.9, cavalry: 1.3, ranged: 1.05, capture: 0.8, speed: SP(1, 1, 1.2, 1), infantry: 1, vision: 1, attrition: 0, farm: 0.55 },
 };
 
 /** Bergpas: een bergtegel die toch begaanbaar is. */
@@ -128,6 +150,13 @@ export const MAPGEN = {
   riverMinLength: 18,
   /** Gemiddelde afstand tussen doorwaadbare plaatsen op een rivier. */
   fordSpacing: 22,
+  /** Droog en laag-middelhoog = heide. */
+  heathMoisture: 0.2,
+  heathMaxHeight: 0.62,
+  /** Meren: aantal 'putten' in het binnenland. */
+  lakes: 7,
+  /** Oude handelswegen tussen gehuchten (fractie van de gehuchten die verbonden wordt). */
+  oldRoads: 0.55,
   /** Aantal neutrale gehuchten per factie (+ een vast aantal extra). */
   hamletsPerFaction: 3.5,
   hamletsExtra: 6,
@@ -135,6 +164,14 @@ export const MAPGEN = {
   hamletGarrison: [14, 40] as [number, number],
   /** Hoeveel goudaders er op de hele kaart komen. */
   goldVeins: 10,
+};
+
+/** Kaarttypes: overschrijven delen van MAPGEN. */
+export const MAP_TYPES: Record<string, { name: string; description: string; over: Partial<typeof MAPGEN> & { warp?: number; ridge?: number } }> = {
+  continent: { name: 'Vasteland', description: 'Eén groot land met kusten, rivieren en bergketens.', over: {} },
+  rivierland: { name: 'Rivierland', description: 'Vlak en nat: veel rivieren, moerassen en meren. Doorwaadbare plaatsen zijn goud waard.', over: { riverCount: 24, swampMoisture: 0.74, swampMaxHeight: 0.5, hillLevel: 0.86, mountainLevel: 0.95, lakes: 12, fordSpacing: 18, ridge: 0.25 } },
+  hooglanden: { name: 'Hooglanden', description: 'Ruige bergketens met passen en dalen. Verdedigers hebben het makkelijk.', over: { hillLevel: 0.66, mountainLevel: 0.84, riverCount: 10, forestMoisture: 0.58, lakes: 5, ridge: 0.75 } },
+  heide: { name: 'Heide en bos', description: 'Droge heide en grote bossen: snel ruiterland naast trage wouden.', over: { heathMoisture: 0.42, forestMoisture: 0.56, swampMoisture: 0.95, riverCount: 9, lakes: 4 } },
 };
 
 export const RESOURCE = {
@@ -259,7 +296,10 @@ export type BuildingType =
   | 'siegeworks'
   | 'church'
   | 'tower'
-  | 'castle';
+  | 'castle'
+  | 'fishery'
+  | 'granary'
+  | 'tavern';
 
 /** Terreinregels; de code in sim/buildings.ts voert ze uit. */
 export type PlacementRule =
@@ -271,6 +311,7 @@ export type PlacementRule =
   | 'inVillage'
   | 'inTown'
   | 'plainsOrRiver'
+  | 'nearWater'
   | 'land';
 
 export interface BuildingDef {
@@ -302,6 +343,9 @@ export const BUILDINGS: Record<BuildingType, BuildingDef> = {
   siegeworks: { name: 'Belegeringswerkplaats', cost: { wood: 200, stone: 60, gold: 120 }, buildTime: 20, rule: 'inTown', usesSlot: true, hp: 220, description: 'Stormram en trebuchet. Alleen in een stad.' },
   church: { name: 'Kerk', cost: { wood: 60, stone: 120, gold: 80 }, buildTime: 18, rule: 'land', usesSlot: true, hp: 250, description: 'Moraal + bevolkingsgroei, minder onrust.' },
   tower: { name: 'Wachttoren', cost: { wood: 60, stone: 40 }, buildTime: 10, rule: 'land', usesSlot: false, hp: 300, description: 'Zicht, kleine verdedigingsbonus en invloed.' },
+  fishery: { name: 'Visserij', cost: { wood: 50, gold: 15 }, buildTime: 8, rule: 'nearWater', produces: { food: 0.8 }, usesSlot: true, hp: 100, description: 'Voedsel uit zee, meer of rivier: meer water in de buurt = meer vis.' },
+  granary: { name: 'Voorraadschuur', cost: { wood: 80, stone: 20, gold: 30 }, buildTime: 10, rule: 'land', usesSlot: false, hp: 220, description: 'Bevoorradingspunt: verlengt de bevoorrading naar het front, legers vlakbij herstellen sneller.' },
+  tavern: { name: 'Herberg', cost: { wood: 70, stone: 20, gold: 40 }, buildTime: 10, rule: 'inVillage', produces: { gold: 0.5 }, usesSlot: true, hp: 120, description: 'Goud, sneller rekruteren in deze nederzetting en minder onrust.' },
   castle: { name: 'Burcht', cost: { wood: 150, stone: 250, gold: 150 }, buildTime: 30, rule: 'land', usesSlot: false, hp: 1500, description: 'Garnizoen, grote verdedigingsbonus en invloed. Alleen in te nemen met belegering.' },
 };
 
@@ -329,7 +373,28 @@ export const PRODUCTION = {
   plunderLoot: 0.5,
   /** Onrust verlaagt productie tot dit percentage. */
   unrestOutputPenalty: 0.4,
+  /** Akkerbouw: +X per andere boerderij binnen 2 tegels (max farmClusterMax). */
+  farmClusterBonus: 0.08,
+  farmClusterMax: 3,
+  /** Visserij: voedsel per water-/riviertegel binnen 2 tegels. */
+  fishPerWaterTile: 0.11,
+  fishWaterCap: 14,
 };
+
+/** Voorraadschuur: bevoorradingsbron. */
+export const GRANARY = {
+  /** Legers binnen deze straal vullen bevoorrading sneller aan. */
+  radius: 5,
+  refillMult: 2.5,
+  moraleRegenBonus: 0.01,
+  /** Minimale afstand tussen twee eigen voorraadschuren. */
+  minSpacing: 9,
+  /** Invloed (land vasthouden) rond de schuur. */
+  influence: 3,
+};
+
+/** Herberg. */
+export const TAVERN = { recruitSpeedPerLevel: 0.25, unrestReductionPerSec: 0.002, radius: 6 };
 
 /** Markt: verkoopprijs in goud per eenheid (alleen met een markt). */
 export const MARKET_PRICES: Partial<Record<ResKey, number>> = {
@@ -588,6 +653,9 @@ export const AI = {
   maxHamletGap: 30,
   /** Vanaf welke seconde AI's mogen aanvallen (rustige opening). */
   peaceSeconds: 150,
+  /** Grensoorlog: hoe lang een veldleger aan het front blijft (s) en hoe ver het zoekt. */
+  raidSeconds: 90,
+  raidRange: 30,
   /** Doelgrootte van het leger per inwoner. */
   armyPerPop: 0.45,
   difficulty: {

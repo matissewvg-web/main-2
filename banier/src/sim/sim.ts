@@ -13,6 +13,7 @@ import {
   T,
   TICK_RATE,
   TOWER,
+  TERRAIN,
   TERRITORY,
   U,
   UNITS,
@@ -51,6 +52,8 @@ export interface NewGameOptions {
   height?: number;
   /** Speler-factie (1..n). 0 = alleen AI (toeschouwer/test). */
   playerId?: number;
+  /** Kaarttype (zie MAP_TYPES). */
+  mapType?: string;
 }
 
 function addSettlement(s: GameState, names: NameGen, x: number, y: number, owner: number, tier: number, pop: number): Settlement {
@@ -96,7 +99,7 @@ function addReadyBuilding(s: GameState, owner: number, type: Building['type'], x
 export function newGame(opts: NewGameOptions): GameState {
   const w = opts.width ?? 400;
   const h = opts.height ?? 250;
-  const gen = generateMap(opts.seed, w, h, opts.factions);
+  const gen = generateMap(opts.seed, w, h, opts.factions, opts.mapType);
   const playerId = opts.playerId ?? 1;
   const s = createState(gen.map, opts.seed, opts.factions, playerId);
   s.difficulty = opts.difficulty;
@@ -147,6 +150,8 @@ export function newGame(opts: NewGameOptions): GameState {
         targetSettlement: -1,
         lastAttackTick: 0,
         buildOrderIndex: 0,
+        raidUntil: 0,
+        campaign: null,
       };
     }
   });
@@ -176,7 +181,8 @@ export function step(s: GameState): void {
     recomputeSupport(s);
     s.influenceDirty = false;
   }
-  if (sub === 5) recomputeSupply(s);
+  if (sub === 3) recomputeSupply(s, 0, 2);
+  if (sub === 8) recomputeSupply(s, 1, 2);
   if (sub === 0 || sub === 5) recomputeZones(s);
 
   tickBuildings(s);
@@ -248,6 +254,7 @@ export function updateVisibility(s: GameState): void {
     let v = 3;
     for (let u = 0; u < UNIT_COUNT; u++) if (a.comp[u] > 0.5) v = Math.max(v, UNITS[UNIT_IDS[u]].vision);
     const p = armyPos(a);
+    v = Math.max(2, v + (TERRAIN[s.map.terrain[s.map.idx(a.x, a.y)]]?.vision ?? 0));
     sources.push({ x: p.x, y: p.y, r: v });
   }
   const m = s.map;
@@ -258,8 +265,11 @@ export function updateVisibility(s: GameState): void {
     }
     const p = armyPos(a);
     let vis = false;
+    // In bos verborgen: alleen van dichterbij te zien.
+    const hide = s.map.terrain[s.map.idx(a.x, a.y)] === T.Forest ? 2 : 0;
     for (const src of sources) {
-      if ((src.x - p.x) ** 2 + (src.y - p.y) ** 2 <= src.r * src.r) {
+      const r = Math.max(1.5, src.r - hide);
+      if ((src.x - p.x) ** 2 + (src.y - p.y) ** 2 <= r * r) {
         vis = true;
         break;
       }

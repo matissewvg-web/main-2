@@ -8,6 +8,7 @@ import {
   Cost,
   EXPANSION,
   FORT_ZONE_RADIUS,
+  GRANARY,
   ROAD_SUPPLY_MULT,
   SETTLEMENT_TIERS,
   SUPPLY,
@@ -42,6 +43,7 @@ export function influenceSources(s: GameState): InfluenceSource[] {
     if (!isActive(b)) continue;
     if (b.type === 'tower') out.push({ owner: b.owner, x: b.x, y: b.y, radius: TOWER.radius[b.level], supply: false });
     if (b.type === 'castle') out.push({ owner: b.owner, x: b.x, y: b.y, radius: CASTLE.radius[b.level], supply: true });
+    if (b.type === 'granary') out.push({ owner: b.owner, x: b.x, y: b.y, radius: GRANARY.influence, supply: true });
   }
   return out;
 }
@@ -89,14 +91,20 @@ export function recomputeSupport(s: GameState): void {
 
 const supplyHeap = new MinHeap(1 << 16);
 
-/** Bevoorradingskost vanaf eigen nederzettingen/burchten, door eigen land. */
-export function recomputeSupply(s: GameState): void {
+/**
+ * Bevoorradingskost vanaf eigen nederzettingen/burchten, door eigen land.
+ * Met `part`/`parts` alleen de facties waarvoor id % parts === part (zo kan
+ * het werk over meerdere ticks verdeeld worden; de kaarten zijn per factie
+ * onafhankelijk omdat ze alleen door eigen land lopen).
+ */
+export function recomputeSupply(s: GameState, part = 0, parts = 1): void {
   const m = s.map;
   const cost = s.supplyCost;
-  cost.fill(Infinity);
+  if (parts === 1) cost.fill(Infinity);
+  else for (let i = 0; i < m.size; i++) if (m.owner[i] % parts === part || !m.owner[i]) cost[i] = Infinity;
   supplyHeap.clear();
   for (const src of influenceSources(s)) {
-    if (!src.supply) continue;
+    if (!src.supply || src.owner % parts !== part) continue;
     const i = m.idx(src.x, src.y);
     if (m.owner[i] !== src.owner) continue;
     cost[i] = 0;
@@ -177,7 +185,11 @@ export function controlPass(s: GameState, strip: number, strips: number): void {
       if (dist > TERRITORY.graceDistance) {
         const over = dist - TERRITORY.graceDistance;
         c -= TERRITORY.decayPerSec * (1 + over / TERRITORY.decayDistanceScale) * (1 + f.unrest * 2) * dt;
-        if (c < TERRITORY.rebelThreshold && s.rng.next() < TERRITORY.rebelChancePerSec * dt * (1 + f.unrest * 3)) c = 0;
+        if (c < TERRITORY.rebelThreshold) {
+          // Opstand begint aan de rand: land brokkelt van buiten af af, niet als losse gaatjes.
+          if (!onBorder(s, i, o)) c = Math.max(c, TERRITORY.rebelThreshold - 1);
+          else if (s.rng.next() < TERRITORY.rebelChancePerSec * dt * (1 + f.unrest * 3)) c = 0;
+        }
       } else if (f.unrest > 0.5) {
         // Zware onrust: ook dichtbij verliest land controle.
         c -= TERRITORY.decayPerSec * f.unrest * dt;
@@ -200,6 +212,27 @@ export function controlPass(s: GameState, strip: number, strips: number): void {
       m.control[i] = c;
     }
   }
+}
+
+function onBorder(s: GameState, i: number, o: number): boolean {
+  const m = s.map;
+  const n = neighbors4(m, i, N4);
+  if (n < 4) return true;
+  for (let k = 0; k < n; k++) if (m.owner[N4[k]] !== o && m.isLand(N4[k])) return true;
+  return false;
+}
+
+/** Neutrale tegel die bijna helemaal door eigen (of onbruikbaar) land omringd is? */
+function enclosed(s: GameState, j: number, fid: number): boolean {
+  const m = s.map;
+  const N = new Int32Array(4);
+  const n = neighbors4(m, j, N);
+  let own = 0;
+  for (let k = 0; k < n; k++) {
+    const q = N[k];
+    if (m.owner[q] === fid || !isFinite(m.expandCost(q))) own++;
+  }
+  return own >= 3;
 }
 
 // ---------------------------------------------------------------------------
@@ -393,9 +426,26 @@ export function tickExpansions(s: GameState): void {
         e.frontier[bestK] = e.frontier[e.frontier.length - 1];
         e.frontier.pop();
         const n = neighbors4(m, i, N4);
-        for (let k = 0; k < n; k++) {
-          const j = N4[k];
-          if (!e.inFrontier.has(j) && claimable(s, j)) {
+        const nb = [N4[0], N4[1], N4[2], N4[3]].slice(0, n);
+        for (const j of nb) {
+          if (!claimable(s, j)) continue;
+          // Gaatjes dichten: ingesloten neutrale tegels gaan mee voor halve prijs.
+          if (enclosed(s, j, f.id)) {
+            const c2 = m.expandCost(j) * 0.5;
+            e.points -= c2;
+            setOwner(s, j, f.id, TERRITORY.expandedControl);
+            const N2 = new Int32Array(4);
+            const n2 = neighbors4(m, j, N2);
+            for (let q = 0; q < n2; q++) {
+              const jj = N2[q];
+              if (!e.inFrontier.has(jj) && claimable(s, jj)) {
+                e.inFrontier.add(jj);
+                e.frontier.push(jj);
+              }
+            }
+            continue;
+          }
+          if (!e.inFrontier.has(j)) {
             e.inFrontier.add(j);
             e.frontier.push(j);
           }

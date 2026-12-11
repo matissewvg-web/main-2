@@ -1,9 +1,9 @@
-import { BuildingType, CAPTURE_SETTLEMENT_LAND, SETTLEMENT_TIERS, TOWER, CASTLE } from '../config/balance';
+import { BuildingType, CAPTURE_SETTLEMENT_LAND, GRANARY, PRODUCTION, SETTLEMENT_TIERS, TOWER, CASTLE } from '../config/balance';
 import { armySize, dominantUnit } from '../sim/armies';
 import { canBridge, canPlace } from '../sim/buildings';
 import { isActive } from '../sim/economy';
 import { Army, GameState, armyPos } from '../sim/state';
-import { drawBuilding, drawSettlement, drawShield, drawUnitGlyph, rgb } from './icons';
+import { drawBuilding, drawLevelPips, drawSettlement, drawShield, drawUnitGlyph, rgb } from './icons';
 import { TP, TerrainLayer, TerritoryLayer } from './layers';
 
 export class Camera {
@@ -126,8 +126,10 @@ export class Renderer {
 
   private drawInfluencePreview(ui: UIState): void {
     const { ctx, cam } = this;
-    if (ui.mode.kind !== 'build' || (ui.mode.type !== 'tower' && ui.mode.type !== 'castle')) return;
-    const r = ui.mode.type === 'tower' ? TOWER.radius[1] : CASTLE.radius[1];
+    if (ui.mode.kind !== 'build') return;
+    const t = ui.mode.type;
+    const r = t === 'tower' ? TOWER.radius[1] : t === 'castle' ? CASTLE.radius[1] : t === 'granary' ? GRANARY.radius + 1 : t === 'mill' ? PRODUCTION.millRadius : 0;
+    if (!r) return;
     const [x, y] = cam.toScreen(ui.hoverX + 0.5, ui.hoverY + 0.5);
     ctx.strokeStyle = 'rgba(243,234,210,0.7)';
     ctx.setLineDash([5, 4]);
@@ -140,7 +142,7 @@ export class Renderer {
   private drawBuildings(inView: (x: number, y: number) => boolean): void {
     const { ctx, cam, s } = this;
     if (cam.zoom < 3) return;
-    const size = Math.max(7, Math.min(22, cam.zoom * 0.95));
+    const size = Math.max(7, Math.min(30, cam.zoom * 1.35));
     for (const b of s.buildings.values()) {
       if (!inView(b.x, b.y)) continue;
       const [x, y] = cam.toScreen(b.x + 0.5, b.y + 0.5);
@@ -153,12 +155,7 @@ export class Renderer {
         ctx.fillStyle = '#f2c94c';
         ctx.fillRect(x - size / 2, y + size * 0.62, size * p, 3);
       }
-      if (b.level > 1 && cam.zoom >= 6) {
-        ctx.fillStyle = '#f3ead2';
-        ctx.font = `bold ${Math.round(size * 0.45)}px Georgia, serif`;
-        ctx.textAlign = 'left';
-        ctx.fillText('I'.repeat(b.level), x + size * 0.45, y - size * 0.35);
-      }
+      if (b.level > 1 && cam.zoom >= 5 && b.buildLeft === 0) drawLevelPips(ctx, x, y, size, b.level);
       if (b.type === 'castle' && b.wallHp < CASTLE.wallHp[b.level] && done) this.hpBar(x, y - size * 1.25, size * 1.3, b.wallHp / CASTLE.wallHp[b.level]);
       if (b.penalty > 0 && cam.zoom >= 5) {
         ctx.fillStyle = 'rgba(200,40,30,0.9)';

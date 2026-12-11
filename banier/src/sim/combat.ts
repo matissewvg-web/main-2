@@ -59,6 +59,7 @@ function attackMod(a: number, att: Side, defTerrain: number, opening: boolean): 
   let mod = ua.attack * moraleMult(att.morale) * supplyMult(att.supply) * (1 + att.weaponLvl * COMBAT.weaponLevelBonus);
   if (att.onFord) mod *= FORD.attackerPenalty;
   if (ua.cls === 'cavalry') mod *= TERRAIN[defTerrain]?.cavalry ?? 1;
+  if (ua.cls === 'infantry') mod *= TERRAIN[att.terrain]?.infantry ?? 1;
   if (ua.cls === 'ranged') {
     mod *= TERRAIN[att.terrain]?.ranged ?? 1;
     if (opening) mod *= COMBAT.rangedOpeningBonus;

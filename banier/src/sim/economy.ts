@@ -19,7 +19,9 @@ import {
   RESOURCE,
   SETTLEMENT_TIERS,
   T,
+  TAVERN,
   TAX_PER_POP_PER_SEC,
+  TERRAIN,
   UNITS,
   UNIT_COUNT,
   UNIT_IDS,
@@ -52,8 +54,22 @@ export function buildingOutput(s: GameState, b: Building, mills?: Building[], ma
   const res = m.resource[i];
   switch (b.type) {
     case 'farm': {
-      let farm = (def.produces!.food ?? 0) * mult;
+      let farm = (def.produces!.food ?? 0) * mult * (TERRAIN[m.terrain[i]]?.farm || 1);
       if (res === RESOURCE.Fertile) farm *= PRODUCTION.fertileFarmBonus;
+      // Akkerbouw: boerderijen bij elkaar werken samen.
+      let near = 0;
+      for (let dy = -2; dy <= 2 && near < PRODUCTION.farmClusterMax; dy++)
+        for (let dx = -2; dx <= 2 && near < PRODUCTION.farmClusterMax; dx++) {
+          if (!dx && !dy) continue;
+          const x = b.x + dx;
+          const y = b.y + dy;
+          if (!m.inBounds(x, y)) continue;
+          const id = m.building[m.idx(x, y)];
+          if (!id) continue;
+          const o = s.buildings.get(id - 1);
+          if (o && o.type === 'farm' && o.owner === b.owner) near++;
+        }
+      farm *= 1 + near * PRODUCTION.farmClusterBonus;
       let millBonus = 0;
       for (const mill of mills ?? []) {
         if (mill.owner !== b.owner || !isActive(mill)) continue;
@@ -65,6 +81,19 @@ export function buildingOutput(s: GameState, b: Building, mills?: Building[], ma
     case 'lumber': {
       const forest = Math.min(PRODUCTION.woodForestCap, m.countTerrain(b.x, b.y, T.Forest, 2));
       out.wood = ((def.produces!.wood ?? 0) + forest * PRODUCTION.woodPerForestTile) * mult;
+      break;
+    }
+    case 'fishery': {
+      let water = 0;
+      for (let dy = -2; dy <= 2; dy++)
+        for (let dx = -2; dx <= 2; dx++) {
+          const x = b.x + dx;
+          const y = b.y + dy;
+          if (!m.inBounds(x, y)) continue;
+          const t = m.terrain[m.idx(x, y)];
+          if (t === T.Water || t === T.River) water++;
+        }
+      out.food = ((def.produces!.food ?? 0) + Math.min(PRODUCTION.fishWaterCap, water) * PRODUCTION.fishPerWaterTile) * mult;
       break;
     }
     case 'quarry':
@@ -152,6 +181,8 @@ export function economyTick(s: GameState, dt: number): void {
     const netFood = r.prod.food - r.cons.food;
     const growth = Math.max(0, Math.min(1, netFood / Math.max(1, r.pop * FOOD_PER_POP_PER_SEC * 0.5)));
     let churches = 0;
+    let taverns = 0;
+    for (const b of s.buildings.values()) if (b.owner === f.id && b.type === 'tavern' && isActive(b)) taverns += b.level;
     for (const st of s.settlements) {
       if (st.owner !== f.id) continue;
       if (st.capturedTicks > 0) st.capturedTicks = Math.max(0, st.capturedTicks - dt * 10);
@@ -169,7 +200,7 @@ export function economyTick(s: GameState, dt: number): void {
     // Onrust.
     if (f.starving) f.unrest += UPKEEP.unrestGainStarvingPerSec * dt;
     if (f.unpaid) f.unrest += UPKEEP.unrestGainUnpaidPerSec * dt;
-    if (!f.starving && !f.unpaid) f.unrest -= (UPKEEP.unrestDecayPerSec + churches * CHURCH.unrestReductionPerSec) * dt;
+    if (!f.starving && !f.unpaid) f.unrest -= (UPKEEP.unrestDecayPerSec + churches * CHURCH.unrestReductionPerSec + Math.min(4, taverns) * TAVERN.unrestReductionPerSec) * dt;
     f.unrest = Math.max(0, Math.min(1, f.unrest));
 
     // Legers: desertie bij honger of geen soldij, moraal.

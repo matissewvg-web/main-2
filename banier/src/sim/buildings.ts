@@ -2,6 +2,7 @@ import {
   BUILDINGS,
   BuildingType,
   CASTLE,
+  GRANARY,
   Cost,
   LEVEL_UPGRADE_COST,
   MAX_BUILDING_LEVEL,
@@ -12,7 +13,7 @@ import {
   TICK_RATE,
   WALLS,
 } from '../config/balance';
-import { F } from '../world/map';
+import { F, isFlat } from '../world/map';
 import { Building, GameState, Resources, Settlement, log, markDirty, newId } from './state';
 
 // ---------------------------------------------------------------------------
@@ -115,7 +116,10 @@ export function canPlace(s: GameState, fid: number, type: BuildingType, x: numbe
   switch (def.rule) {
     case 'plains':
     case 'plainsOrRiver':
-      if (t !== T.Plains) return fail('Alleen op vlakte');
+      if (!isFlat(t)) return fail('Alleen op vlakte of heide');
+      break;
+    case 'nearWater':
+      if (!m.nearTerrain(x, y, T.Water, 1) && !m.nearTerrain(x, y, T.River, 1)) return fail('Moet aan zee, meer of rivier staan');
       break;
     case 'nearForest':
       if (t === T.Forest) return fail('Naast bos, niet erin');
@@ -146,6 +150,10 @@ export function canPlace(s: GameState, fid: number, type: BuildingType, x: numbe
   if (type === 'castle') {
     for (const b of s.buildings.values())
       if (b.type === 'castle' && b.owner === fid && Math.hypot(b.x - x, b.y - y) < 10) return fail('Te dicht bij een andere burcht');
+  }
+  if (type === 'granary') {
+    for (const b of s.buildings.values())
+      if (b.type === 'granary' && b.owner === fid && Math.hypot(b.x - x, b.y - y) < GRANARY.minSpacing) return fail('Te dicht bij een andere voorraadschuur');
   }
   if (type === 'tower') {
     for (const b of s.buildings.values())

@@ -218,6 +218,9 @@ const BUILDING_BG: Partial<Record<BuildingType, string>> = {
   church: '#e8e2d4',
   tower: '#8d867c',
   castle: '#77716a',
+  fishery: '#5f93b0',
+  granary: '#b0874e',
+  tavern: '#9c5b3c',
 };
 
 /** Gebouwicoon: gekleurd blokje met een eenvoudig symbool. */
@@ -349,6 +352,56 @@ export function drawBuilding(ctx: CanvasRenderingContext2D, type: BuildingType, 
       ctx.fillRect(x - 0.6 * u, y - 4 * u, 1.2 * u, 8 * u);
       ctx.fillRect(x - 2.6 * u, y - 2 * u, 5.2 * u, 1.2 * u);
       break;
+    case 'fishery':
+      // Vis.
+      ctx.ellipse(x - 0.5 * u, y, 2.6 * u, 1.5 * u, 0, 0, Math.PI * 2);
+      ctx.moveTo(x + 2 * u, y);
+      ctx.lineTo(x + 3.6 * u, y - 1.6 * u);
+      ctx.lineTo(x + 3.6 * u, y + 1.6 * u);
+      ctx.closePath();
+      ctx.fill();
+      break;
+    case 'granary':
+      // Schuur met puntdak en zakken.
+      ctx.moveTo(x - 3.5 * u, y - 0.5 * u);
+      ctx.lineTo(x, y - 3.8 * u);
+      ctx.lineTo(x + 3.5 * u, y - 0.5 * u);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillRect(x - 2.8 * u, y - 0.5 * u, 5.6 * u, 0.9 * u);
+      ctx.fillRect(x - 2.6 * u, y + 1.2 * u, 2 * u, 2.2 * u);
+      ctx.fillRect(x + 0.6 * u, y + 1.2 * u, 2 * u, 2.2 * u);
+      break;
+    case 'tavern':
+      // Bierkroes.
+      ctx.fillRect(x - 2.2 * u, y - 2.4 * u, 3.6 * u, 5.4 * u);
+      ctx.lineWidth = Math.max(1, s * 0.09);
+      ctx.moveTo(x + 1.4 * u, y - 1.2 * u);
+      ctx.lineTo(x + 3 * u, y - 1.2 * u);
+      ctx.lineTo(x + 3 * u, y + 1.6 * u);
+      ctx.lineTo(x + 1.4 * u, y + 1.6 * u);
+      ctx.stroke();
+      ctx.fillStyle = '#f3ead2';
+      ctx.fillRect(x - 2.4 * u, y - 3.4 * u, 4 * u, 1.2 * u);
+      break;
+  }
+  ctx.restore();
+}
+
+/** Kleine bolletjes onder een gebouw voor zijn niveau. */
+export function drawLevelPips(ctx: CanvasRenderingContext2D, x: number, y: number, s: number, level: number): void {
+  if (level <= 1 || s < 10) return;
+  ctx.save();
+  const r = Math.max(1.5, s * 0.09);
+  for (let k = 0; k < level; k++) {
+    const px = x + (k - (level - 1) / 2) * r * 2.6;
+    ctx.beginPath();
+    ctx.arc(px, y + s * 0.68, r, 0, Math.PI * 2);
+    ctx.fillStyle = '#f2c94c';
+    ctx.fill();
+    ctx.strokeStyle = '#1b1612';
+    ctx.lineWidth = 0.8;
+    ctx.stroke();
   }
   ctx.restore();
 }

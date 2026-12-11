@@ -1,5 +1,5 @@
 import './style.css';
-import { AI, BuildingType, MAP_DEFAULTS, ResKey, TICK_RATE, UnitId } from './config/balance';
+import { AI, BuildingType, MAP_DEFAULTS, MAP_TYPES, ResKey, TICK_RATE, UnitId } from './config/balance';
 import { hashSeed } from './core/rng';
 import { Camera, Mode, Renderer, UIState } from './render/renderer';
 import {
@@ -526,12 +526,13 @@ function startGame(): void {
   const seedText = ($<HTMLInputElement>('seed').value || '').trim() || String(Math.floor(Math.random() * 1e9));
   const factions = Number($<HTMLInputElement>('factions').value);
   const difficulty = $<HTMLSelectElement>('difficulty').value;
+  const mapType = $<HTMLSelectElement>('maptype').value;
   const color = Number($<HTMLSelectElement>('color').value);
   $('menu').classList.add('hidden');
   $('loading').classList.remove('hidden');
   setTimeout(() => {
     game?.destroy();
-    const s = newGame({ seed: hashSeed(seedText), factions, difficulty, width: MAP_DEFAULTS.width, height: MAP_DEFAULTS.height, playerId: Math.min(color, factions) });
+    const s = newGame({ seed: hashSeed(seedText), factions, difficulty, mapType, width: MAP_DEFAULTS.width, height: MAP_DEFAULTS.height, playerId: Math.min(color, factions) });
     game = new Game(s);
     $('loading').classList.add('hidden');
     $('hud').classList.remove('hidden');
@@ -545,6 +546,13 @@ function init(): void {
   fac.value = String(MAP_DEFAULTS.factions);
   facLabel.textContent = fac.value;
   fac.addEventListener('input', () => (facLabel.textContent = fac.value));
+  const mt = $<HTMLSelectElement>('maptype');
+  mt.innerHTML = Object.entries(MAP_TYPES)
+    .map(([k, v]) => `<option value="${k}">${v.name}</option>`)
+    .join('');
+  const mtDesc = () => ($('maptype-desc').textContent = MAP_TYPES[mt.value]?.description ?? '');
+  mt.addEventListener('change', mtDesc);
+  mtDesc();
   const diff = $<HTMLSelectElement>('difficulty');
   diff.innerHTML = Object.keys(AI.difficulty)
     .map((d) => `<option value="${d}" ${d === 'normaal' ? 'selected' : ''}>${d[0].toUpperCase() + d.slice(1)}</option>`)
@@ -617,6 +625,10 @@ function init(): void {
   if (q.get('factions')) {
     fac.value = q.get('factions')!;
     facLabel.textContent = fac.value;
+  }
+  if (q.get('map') && MAP_TYPES[q.get('map')!]) {
+    mt.value = q.get('map')!;
+    mtDesc();
   }
   if (q.get('start')) startGame();
   (window as unknown as { banier: () => Game | null }).banier = () => game;

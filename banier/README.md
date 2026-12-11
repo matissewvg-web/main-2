@@ -39,10 +39,34 @@ URL-parameters: `?seed=1234&factions=8&start=1` (start meteen zonder menu).
 - **Gevechten**: counter-matrix (speer > ruiter > schutter > speer, enz.), pantser, terrein, muren, moreel en vluchten.
 - **Belegering**: stenen muren en burchten kunnen alleen echt kapot met stormram of blijde; voetvolk tegen intacte muren doet maar de helft.
 - **Bevoorrading**: buiten ~22 tegels via eigen land (wegen tellen goedkoper) verliezen legers moreel en mannen.
-- **Economie**: 15 gebouwen, nederzettingen met slots (gehucht → dorp → stad), belasting, markt om overschot te verkopen.
+- **Economie**: 18 gebouwen, nederzettingen met slots (gehucht → dorp → stad), belasting, markt om overschot te verkopen. Boerderijen naast elkaar versterken elkaar (akkerbouw).
+- **Nieuwe gebouwen**: *Visserij* (voedsel aan zee, meer of rivier), *Voorraadschuur* (bevoorradingspunt aan het front, legers herstellen er sneller), *Herberg* (goud, sneller rekruteren, minder onrust).
 - **Winnen**: 55% van het land, of alle anderen uitgeschakeld.
 
 Alle balansgetallen staan in `src/config/balance.ts`.
+
+## Terrein
+
+| Terrein | Beweging | Ruiters (snelheid) | Belegering (snelheid) | Verdediging | Bijzonder |
+|---|---|---|---|---|---|
+| Vlakte | 1 | +15% | normaal | – | ruiters vechten +20% |
+| Heide | sneller (0,9) | +20% | normaal | −10% | ruiters vechten +30%, zicht +1, boerderij −45% |
+| Bos | 1,8 | −30% | −45% | +30% | voetvolk +15% (hinderlaag), zicht −2, verbergt legers |
+| Heuvels | 1,6 | −20% | −35% | +40% | schutters +15%, zicht +3 |
+| Moeras | 2,4 | −40% | −50% | +10% | ziekte (verliezen), voetvolk −10% |
+| Bergpas | 2,6 | −40% | −55% | +70% | lichte uitputting |
+| Doorwaadbare plaats | 2,2 | −20% | −40% | – | aanvaller −30% |
+
+Wegen en bruggen heffen de klassestraf op. Alles staat in `TERRAIN` in `balance.ts`.
+
+## Kaarttypes
+
+- **Vasteland**: één groot land met kusten, rivieren, meren en bergketens.
+- **Rivierland**: vlak en nat, veel rivieren, moerassen en meren.
+- **Hooglanden**: ruige bergketens met passen; verdedigers hebben het makkelijk.
+- **Heide en bos**: droge heide (ruiterland) naast grote wouden.
+
+Elke kaart heeft ook oude handelswegen tussen gehuchten. URL: `?map=hooglanden`.
 
 ## Aannames (spec was afgekapt)
 
@@ -53,7 +77,7 @@ legers; muren als upgrade van een nederzetting; extra gebouw **Goudmijn**; markt
 
 ## Bekende beperkingen
 
-- De AI is eenvoudig (regelgebaseerd); oorlogen beginnen pas rond minuut 12–18.
+- De AI is eenvoudig (regelgebaseerd). Grensgevechten beginnen rond minuut 6–8, het innemen van dorpen en steden duurt langer.
 - Balans is alleen getest met AI-tegen-AI-runs en korte handmatige tests.
 - Geen opslaan/laden, geen multiplayer.
-- De AI-bouwplekzoeker kan af en toe een hapering van ~25 ms geven.
+- Af en toe (zelden) een simulatietick van 10–30 ms.

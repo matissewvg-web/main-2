@@ -31,6 +31,7 @@ import {
 } from './armies';
 import {
   buildWalls,
+  canAfford,
   buildingsOf,
   canBuildWalls,
   canGrow,
@@ -42,6 +43,7 @@ import {
   upgradeBuilding,
 } from './buildings';
 import { strength } from './combat';
+import { isFlat } from '../world/map';
 import { canResearch, canSell, research, sell } from './economy';
 import { Army, Comp, Faction, GameState, Settlement, armyPos, emptyComp } from './state';
 import { canStartExpansion, claimable, startExpansion, totalPop } from './territory';
@@ -52,16 +54,24 @@ function count(s: GameState, fid: number, type: BuildingType): number {
   return n;
 }
 
-/** Zoek een goede plek voor een gebouw binnen de eigen nederzettingen. */
-function findSpot(s: GameState, fid: number, type: BuildingType): [number, number] | null {
+/**
+ * Zoek een goede plek voor een gebouw binnen de eigen nederzettingen.
+ * Eerst goedkoop kandidaten scoren, daarna alleen de beste paar volledig
+ * controleren met canPlace (dat is duur door de bouwplekkentelling).
+ */
+function findSpot(s: GameState, fid: number, type: BuildingType, near?: { x: number; y: number }): [number, number] | null {
   const m = s.map;
-  let best: [number, number] | null = null;
-  let bestScore = -Infinity;
+  const def = BUILDINGS[type];
+  const rule = def.rule;
   const sts = s.settlements.filter((st) => st.owner === fid);
-  const generic = type === 'tower' || type === 'castle';
+  const generic = type === 'tower' || type === 'castle' || type === 'granary';
+  const cands: { x: number; y: number; score: number }[] = [];
   for (const st of sts) {
-    const r = generic ? SETTLEMENT_TIERS[st.tier].radius + 6 : SETTLEMENT_TIERS[st.tier].radius;
-    for (let k = 0; k < 120; k++) {
+    if (def.usesSlot && slotsUsed(s, st) >= SETTLEMENT_TIERS[st.tier].slots) continue;
+    if (rule === 'inVillage' && st.tier < 1) continue;
+    if (rule === 'inTown' && st.tier < 2) continue;
+    const r = generic ? SETTLEMENT_TIERS[st.tier].radius + 8 : rule === 'inVillage' || rule === 'inTown' ? 4 : SETTLEMENT_TIERS[st.tier].radius;
+    for (let k = 0; k < 90; k++) {
       const dx = Math.round((s.rng.next() * 2 - 1) * r);
       const dy = Math.round((s.rng.next() * 2 - 1) * r);
       const x = st.x + dx;
@@ -70,31 +80,44 @@ function findSpot(s: GameState, fid: number, type: BuildingType): [number, numbe
       const i = m.idx(x, y);
       if (m.owner[i] !== fid || m.building[i] || m.settlement[i]) continue;
       const t = m.terrain[i];
+      if (t === T.Water || t === T.River || t === T.Mountain) continue;
       // Snelle voorfilter op terrein.
-      const rule = BUILDINGS[type].rule;
-      if ((rule === 'plains' || rule === 'plainsOrRiver') && t !== T.Plains) continue;
+      if ((rule === 'plains' || rule === 'plainsOrRiver') && !isFlat(t)) continue;
       if (rule === 'hills' && t !== T.Hills) continue;
       if (rule === 'goldVein' && m.resource[i] !== RESOURCE.Gold) continue;
-      if (!canPlace(s, fid, type, x, y).ok) continue;
+      if (rule === 'nearForest' && (t === T.Forest || !m.nearTerrain(x, y, T.Forest, 1))) continue;
+      if (rule === 'nearWater' && !m.nearTerrain(x, y, T.Water, 1) && !m.nearTerrain(x, y, T.River, 1)) continue;
       let score = -Math.hypot(dx, dy) * 0.3 + s.rng.next();
       const res = m.resource[i];
-      if (type === 'farm' && res === RESOURCE.Fertile) score += 6;
+      if (type === 'farm') {
+        if (res === RESOURCE.Fertile) score += 6;
+        if (t === T.Heath) score -= 3;
+        for (let q = 0; q < 8; q++) {
+          const nx = x + ((q % 3) - 1) * 2;
+          const ny = y + (Math.floor(q / 3) - 1) * 2;
+          if (m.inBounds(nx, ny) && m.building[m.idx(nx, ny)]) score += 0.6;
+        }
+      }
       if (type === 'quarry' && res === RESOURCE.Stone) score += 6;
       if (type === 'ironmine' && res === RESOURCE.Iron) score += 6;
       if (type === 'lumber') score += m.countTerrain(x, y, T.Forest, 2) * 0.5;
+      if (type === 'fishery') score += (m.countTerrain(x, y, T.Water, 2) + m.countTerrain(x, y, T.River, 2)) * 0.5;
       if (type === 'castle' && t === T.Hills) score += 5;
       if (generic) score += Math.min(20, s.supportDist[i] === 65535 ? 0 : s.supportDist[i]) * 0.2 + Math.hypot(dx, dy) * 0.5;
-      if (score > bestScore) {
-        bestScore = score;
-        best = [x, y];
-      }
+      if (near) score -= Math.hypot(near.x - x, near.y - y) * 0.6;
+      cands.push({ x, y, score });
     }
   }
-  return best;
+  cands.sort((a, b) => b.score - a.score);
+  for (let k = 0; k < Math.min(10, cands.length); k++) {
+    const c = cands[k];
+    if (canPlace(s, fid, type, c.x, c.y).ok) return [c.x, c.y];
+  }
+  return null;
 }
 
-function tryBuild(s: GameState, f: Faction, type: BuildingType): boolean {
-  const spot = findSpot(s, f.id, type);
+function tryBuild(s: GameState, f: Faction, type: BuildingType, near?: { x: number; y: number }): boolean {
+  const spot = findSpot(s, f.id, type, near);
   if (!spot) return false;
   return placeBuilding(s, f.id, type, spot[0], spot[1]) !== null;
 }
@@ -112,7 +135,7 @@ function thinkEconomy(s: GameState, f: Faction): void {
   let freeSlots = 0;
   for (const st of sts) freeSlots += SETTLEMENT_TIERS[st.tier].slots - slotsUsed(s, st);
   const late = (sec: number) => s.tick > sec * TICK_RATE;
-  if (r.food < 0.8 || f.res.food < 100) wants.push('farm');
+  if (r.food < 0.8 || f.res.food < 100) wants.push('farm', 'fishery');
   if (!has('barracks')) wants.push('barracks');
   if (!has('market')) wants.push('market');
   if (has('lumber') < 2) wants.push('lumber');
@@ -130,15 +153,26 @@ function thinkEconomy(s: GameState, f: Faction): void {
     if (r.iron < 0.8 && has('ironmine') < 2) wants.push('ironmine');
     if (has('market') < sts.filter((st) => st.tier >= 1).length) wants.push('market');
     if (!has('church') && pop > 250) wants.push('church');
+    if (!has('tavern') && has('barracks') && late(240)) wants.push('tavern');
+    if (has('fishery') < 2 && r.food < 3) wants.push('fishery');
   }
   if (!has('siegeworks') && sts.some((st) => st.tier >= 2)) wants.push('siegeworks');
   if (late(150) && has('tower') < 1 + Math.floor(f.landTiles / 600)) wants.push('tower');
   if (late(360) && has('castle') < Math.floor(f.landTiles / 1400)) wants.push('castle');
 
   let actions = 0;
+  const tried = new Set<BuildingType>();
   for (const t of wants) {
     if (actions >= 2) break;
+    if (tried.has(t)) continue;
+    tried.add(t);
+    if (!canAfford(f.res, BUILDINGS[t].cost)) continue;
     if (tryBuild(s, f, t)) actions++;
+  }
+  // Voorraadschuur richting het doelwit van de veldtocht.
+  const ai = f.ai;
+  if (ai && ai.campaign && late(200) && has('granary') < 1 + Math.floor(f.landTiles / 3000)) {
+    if (canAfford(f.res, BUILDINGS.granary.cost)) tryBuild(s, f, 'granary', ai.campaign);
   }
 
   // Nederzettingen laten groeien.
@@ -326,7 +360,8 @@ function thinkMilitary(s: GameState, f: Faction): void {
   if (home.length > 1) mergeArmies(s, home);
   for (const a of idle) {
     if (!s.armies.has(a.id)) continue;
-    if (Math.hypot(a.x - cap.x, a.y - cap.y) >= 10 && (a.targetSettlement < 0 || a.supply < SUPPLY.lowThreshold)) orderMove(s, a, cap.x + 1, cap.y + 1);
+    const raiding = s.tick < ai.raidUntil && a.supply >= SUPPLY.lowThreshold;
+    if (Math.hypot(a.x - cap.x, a.y - cap.y) >= 10 && !raiding && (a.targetSettlement < 0 || a.supply < SUPPLY.lowThreshold)) orderMove(s, a, cap.x + 1, cap.y + 1);
   }
 
   // 4. Terugtrekken bij slechte bevoorrading of moraal.
@@ -401,7 +436,49 @@ function thinkMilitary(s: GameState, f: Faction): void {
     orderMove(s, main, bestT.x, bestT.y);
     main.targetSettlement = bestT.id;
     ai.lastAttackTick = s.tick;
+    ai.campaign = { x: bestT.x, y: bestT.y };
+    return;
   }
+  // 7. Grensoorlog: geen haalbare nederzetting? Druk dan de grens in bij een zwakke buur.
+  if (!peace && size >= AI.minAttackSize * 0.7 && s.tick >= ai.raidUntil) {
+    const tgt = findBorderTarget(s, f, main);
+    if (tgt) {
+      mergeArmies(s, [main, ...field.filter((a) => a !== main && Math.hypot(a.x - main.x, a.y - main.y) < 4)]);
+      main.stance = 'attack';
+      orderMove(s, main, tgt.x, tgt.y);
+      ai.raidUntil = s.tick + AI.raidSeconds * TICK_RATE;
+      ai.lastAttackTick = s.tick;
+      ai.campaign = tgt;
+    }
+  }
+}
+
+/** Zwak verdedigd vijandelijk grensland dicht bij het veldleger. */
+function findBorderTarget(s: GameState, f: Faction, main: Army): { x: number; y: number } | null {
+  const m = s.map;
+  const R = AI.raidRange;
+  const cands: { x: number; y: number; d: number }[] = [];
+  for (let dy = -R; dy <= R; dy += 2)
+    for (let dx = -R; dx <= R; dx += 2) {
+      const x = main.x + dx;
+      const y = main.y + dy;
+      if (!m.inBounds(x, y)) continue;
+      const o = m.owner[y * m.w + x];
+      if (!o || o === f.id || !s.factions[o].alive) continue;
+      if (s.fortZone[y * m.w + x]) continue;
+      cands.push({ x, y, d: Math.hypot(dx, dy) });
+    }
+  cands.sort((a, b) => a.d - b.d);
+  let tested = 0;
+  for (const c of cands) {
+    if (tested++ > 20) break;
+    if (gapToOwnLand(s, f.id, c.x, c.y, 6) < 0) continue;
+    const enemy = enemyCompNear(s, f, c.x, c.y, 10);
+    const ours = armyStrength(s, main, enemy);
+    const theirs = strength({ comp: enemy, morale: 1, supply: 1, weaponLvl: 0, armorLvl: 0, terrain: m.terrain[m.idx(c.x, c.y)], fortDef: 1, behindWalls: false, onFord: false }, main.comp) + 30;
+    if (ours >= theirs * AI.attackRatio) return { x: c.x, y: c.y };
+  }
+  return null;
 }
 
 /** Afstand van (x,y) tot het dichtstbijzijnde eigen land, of -1 als verder dan maxGap. */

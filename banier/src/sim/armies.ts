@@ -4,6 +4,8 @@
  */
 import {
   ARMY,
+  GRANARY,
+  TAVERN,
   BUILDINGS,
   CAPTURE_SETTLEMENT_LAND,
   CAPTURE_SETTLEMENT_RANGE,
@@ -30,7 +32,7 @@ import {
   WALLS,
 } from '../config/balance';
 import { MinHeap } from '../core/heap';
-import { F } from '../world/map';
+import { F, GameMap } from '../world/map';
 import { canAfford, pay, removeBuilding, settlementHas } from './buildings';
 import { Side, moraleAfterLoss, applyLosses, casualties, strength } from './combat';
 import { isActive } from './economy';
@@ -81,9 +83,19 @@ export function dominantUnit(a: Army): number {
   return best;
 }
 
-export function armySpeed(a: Army): number {
+/**
+ * Snelheid in tegels per seconde (op vlakte-kost 1). Met een kaart en tegel
+ * telt ook het terrein per eenheidsklasse mee: ridders zijn snel op heide maar
+ * traag in bos, belegeringswapens kruipen door moeras.
+ */
+export function armySpeed(a: Army, m?: GameMap, tile = -1): number {
   let slow = Infinity;
-  for (let u = 0; u < UNIT_COUNT; u++) if (a.comp[u] > 0.5) slow = Math.min(slow, UNITS[UNIT_IDS[u]].speed);
+  for (let u = 0; u < UNIT_COUNT; u++) {
+    if (a.comp[u] <= 0.5) continue;
+    const ud = UNITS[UNIT_IDS[u]];
+    const v = ud.speed * (m && tile >= 0 ? m.classSpeed(tile, ud.cls) : 1);
+    if (v < slow) slow = v;
+  }
   if (!isFinite(slow)) slow = 1;
   return ARMY.baseSpeed * slow * (a.supply < SUPPLY.lowThreshold ? ARMY.lowSupplySpeedMult : 1);
 }
@@ -230,7 +242,10 @@ export function tickRecruitment(s: GameState): void {
   for (const st of s.settlements) {
     if (!st.owner || !st.queue.length) continue;
     const o = st.queue[0];
-    if (--o.ticksLeft > 0) continue;
+    const tavern = s.tick % 10 === 0 || o.ticksLeft <= 3 ? settlementHas(s, st, 'tavern') : null;
+    st.tavernBonus = s.tick % 10 === 0 ? (tavern ? TAVERN.recruitSpeedPerLevel * tavern.level : 0) : st.tavernBonus;
+    o.ticksLeft -= 1 + (st.tavernBonus ?? 0);
+    if (o.ticksLeft > 0) continue;
     st.queue.shift();
     // Bij een bestaand stilstaand veldleger op de nederzetting voegen, anders nieuw.
     let target: Army | null = null;
@@ -443,7 +458,7 @@ export function tickMovement(s: GameState): void {
       continue;
     }
     if (nx !== a.x && ny !== a.y) cost *= Math.SQRT2;
-    a.progress += armySpeed(a) / TICK_RATE / cost;
+    a.progress += armySpeed(a, m, next) / TICK_RATE / cost;
     if (a.progress >= 1) {
       a.x = nx;
       a.y = ny;
@@ -459,6 +474,15 @@ export function tickMovement(s: GameState): void {
   }
 }
 
+function nearGranary(s: GameState, a: Army): boolean {
+  for (const b of s.buildings.values()) {
+    if (b.type !== 'granary' || b.owner !== a.owner || !isActive(b)) continue;
+    const r = GRANARY.radius + b.level;
+    if ((b.x - a.x) ** 2 + (b.y - a.y) ** 2 <= r * r) return true;
+  }
+  return false;
+}
+
 /** Elke seconde: bevoorrading en uitputting. */
 export function tickSupply(s: GameState, dt: number): void {
   const m = s.map;
@@ -470,8 +494,13 @@ export function tickSupply(s: GameState, dt: number): void {
     }
     const i = m.idx(a.x, a.y);
     const inRange = m.owner[i] === a.owner && s.supplyCost[i] <= SUPPLY.range;
-    if (inRange) a.supply = Math.min(1, a.supply + SUPPLY.refillPerSec * dt);
+    const depot = nearGranary(s, a);
+    if (inRange) a.supply = Math.min(1, a.supply + SUPPLY.refillPerSec * (depot ? GRANARY.refillMult : 1) * dt);
     else a.supply = Math.max(0, a.supply - SUPPLY.drainPerSec * dt);
+    if (depot && a.routTicks <= 0) a.morale = Math.min(1, a.morale + GRANARY.moraleRegenBonus * dt);
+    // Terrein: ziekte in moeras, kou in de bergen.
+    const att = TERRAIN[m.terrain[i]]?.attrition ?? 0;
+    if (att > 0 && !(m.flags[i] & F.Road)) for (let u = 0; u < UNIT_COUNT; u++) a.comp[u] *= 1 - att * dt;
     if (a.supply < SUPPLY.lowThreshold) {
       const loss = SUPPLY.attritionPerSec * dt * (1 - a.supply / SUPPLY.lowThreshold);
       for (let u = 0; u < UNIT_COUNT; u++) a.comp[u] *= 1 - loss;
