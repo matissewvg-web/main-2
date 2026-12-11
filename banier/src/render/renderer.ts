@@ -2,7 +2,8 @@ import { BuildingType, CAPTURE_SETTLEMENT_LAND, GRANARY, PRODUCTION, SETTLEMENT_
 import { armySize, dominantUnit } from '../sim/armies';
 import { canBridge, canPlace } from '../sim/buildings';
 import { isActive } from '../sim/economy';
-import { Army, GameState, armyPos } from '../sim/state';
+import { Army, GameState, armyPos, atWar, allied } from '../sim/state';
+import { Pt, frontArmies, lineSlots } from '../sim/fronts';
 import { drawBuilding, drawLevelPips, drawSettlement, drawShield, drawUnitGlyph, rgb } from './icons';
 import { TP, TerrainLayer, TerritoryLayer } from './layers';
 
@@ -25,7 +26,9 @@ export type Mode =
   | { kind: 'build'; type: BuildingType }
   | { kind: 'road'; start: number }
   | { kind: 'bridge' }
-  | { kind: 'expand'; pkg: number };
+  | { kind: 'expand'; pkg: number }
+  | { kind: 'line'; pts: Pt[] }
+  | { kind: 'plan'; frontId: number; pts: Pt[] };
 
 export interface UIState {
   selArmies: number[];
@@ -36,7 +39,20 @@ export interface UIState {
   hoverY: number;
   box: { x0: number; y0: number; x1: number; y1: number } | null;
   roadPreview: number[];
+  /** Geselecteerde linie (-1 = geen). */
+  selFront: number;
 }
+
+/** Laatst geziene positie van een vijandelijk leger. */
+interface Ghost {
+  x: number;
+  y: number;
+  owner: number;
+  size: number;
+  unit: number;
+  tick: number;
+}
+const GHOST_TICKS = 900;
 
 interface Particle {
   x: number;
@@ -54,6 +70,8 @@ export class Renderer {
   private particles: Particle[] = [];
   /** Vloeiende weergavepositie van legers (de simulatie loopt maar op 10 Hz). */
   private disp = new Map<number, { x: number; y: number }>();
+  /** Inlichtingen: laatst geziene vijandelijke legers. */
+  ghosts = new Map<number, Ghost>();
   constructor(
     private s: GameState,
     private ctx: CanvasRenderingContext2D,
@@ -92,8 +110,11 @@ export class Renderer {
     this.drawInfluencePreview(ui);
     this.drawBuildings(inView);
     this.drawSettlements(ui, inView);
+    this.drawFronts(ui);
     this.drawPaths(ui);
     this.smoothArmies(dt);
+    this.updateGhosts();
+    this.drawGhosts(inView);
     this.drawArmies(ui, inView, time);
     this.updateParticles(dt, inView);
     this.drawCursor(ui);
@@ -231,9 +252,180 @@ export class Renderer {
         [x, y] = cam.toScreen((i % s.map.w) + 0.5, Math.floor(i / s.map.w) + 0.5);
         ctx.lineTo(x, y);
       }
+      for (const w of a.waypoints) {
+        [x, y] = cam.toScreen(w.x + 0.5, w.y + 0.5);
+        ctx.lineTo(x, y);
+      }
+      ctx.stroke();
+      ctx.setLineDash([]);
+      for (const w of a.waypoints) {
+        [x, y] = cam.toScreen(w.x + 0.5, w.y + 0.5);
+        ctx.fillStyle = 'rgba(243,234,210,0.9)';
+        ctx.beginPath();
+        ctx.arc(x, y, 3, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+    // Achtervolgen / versterken: lijn naar het doelleger.
+    for (const id of ui.selArmies) {
+      const a = s.armies.get(id);
+      if (!a) continue;
+      const t = a.followId >= 0 ? s.armies.get(a.followId) : a.joinId >= 0 ? s.armies.get(a.joinId) : undefined;
+      if (!t || !t.visible) continue;
+      const [x0, y0] = this.armyScreenPos(a);
+      const [x1, y1] = this.armyScreenPos(t);
+      ctx.strokeStyle = a.followId >= 0 ? 'rgba(230,70,50,0.9)' : 'rgba(120,200,120,0.9)';
+      ctx.lineWidth = 2;
+      ctx.setLineDash([2, 4]);
+      ctx.beginPath();
+      ctx.moveTo(x0, y0);
+      ctx.lineTo(x1, y1);
       ctx.stroke();
       ctx.setLineDash([]);
     }
+  }
+
+  // -------------------------------------------------------------------------
+  // Linies en plannen
+
+  private polyline(pts: Pt[], color: string, width: number, dash: number[] = []): void {
+    const { ctx, cam } = this;
+    if (pts.length < 1) return;
+    ctx.beginPath();
+    pts.forEach((p, k) => {
+      const [x, y] = cam.toScreen(p.x + 0.5, p.y + 0.5);
+      if (k) ctx.lineTo(x, y);
+      else ctx.moveTo(x, y);
+    });
+    ctx.setLineDash(dash);
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.strokeStyle = 'rgba(20,16,12,0.7)';
+    ctx.lineWidth = width + 3;
+    ctx.stroke();
+    ctx.strokeStyle = color;
+    ctx.lineWidth = width;
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
+
+  private arrow(pts: Pt[], color: string): void {
+    const { ctx, cam } = this;
+    if (pts.length < 2) return;
+    this.polyline(pts, color, 4);
+    const a = pts[pts.length - 2];
+    const b = pts[pts.length - 1];
+    const [x0, y0] = cam.toScreen(a.x + 0.5, a.y + 0.5);
+    const [x1, y1] = cam.toScreen(b.x + 0.5, b.y + 0.5);
+    const ang = Math.atan2(y1 - y0, x1 - x0);
+    const L = 16;
+    ctx.fillStyle = color;
+    ctx.strokeStyle = 'rgba(20,16,12,0.8)';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(x1 + Math.cos(ang) * 4, y1 + Math.sin(ang) * 4);
+    ctx.lineTo(x1 - Math.cos(ang - 0.45) * L, y1 - Math.sin(ang - 0.45) * L);
+    ctx.lineTo(x1 - Math.cos(ang + 0.45) * L, y1 - Math.sin(ang + 0.45) * L);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+  }
+
+  private drawFronts(ui: UIState): void {
+    const { ctx, cam, s } = this;
+    const pid = s.playerId;
+    const f = s.factions[pid];
+    if (!f) return;
+    const col = `rgb(${f.color.join(',')})`;
+    for (const fr of s.fronts) {
+      if (fr.owner !== pid) continue;
+      const sel = ui.selFront === fr.id;
+      this.polyline(fr.points, sel ? '#f2c94c' : col, sel ? 5 : 4, fr.attacking ? [8, 6] : []);
+      const list = frontArmies(s, fr);
+      for (const p of lineSlots(fr.points, list.length)) {
+        const [x, y] = cam.toScreen(p.x + 0.5, p.y + 0.5);
+        ctx.fillStyle = '#f3ead2';
+        ctx.strokeStyle = '#1b1612';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.arc(x, y, 4, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
+      const [lx, ly] = cam.toScreen(fr.points[0].x + 0.5, fr.points[0].y + 0.5);
+      ctx.font = 'bold 12px Georgia, serif';
+      ctx.textAlign = 'left';
+      const label = `${fr.name} (${list.length})`;
+      const tw = ctx.measureText(label).width;
+      ctx.fillStyle = 'rgba(27,22,18,0.8)';
+      ctx.fillRect(lx + 6, ly - 20, tw + 8, 16);
+      ctx.fillStyle = sel ? '#f2c94c' : '#f3ead2';
+      ctx.fillText(label, lx + 10, ly - 8);
+      if (fr.plan) this.arrow(fr.plan, fr.attacking ? '#e2553a' : 'rgba(226,85,58,0.75)');
+    }
+    // Tekenen: voorvertoning met het muispunt erbij.
+    const mode = ui.mode;
+    if (mode.kind === 'line' || mode.kind === 'plan') {
+      const pts = [...mode.pts];
+      if (s.map.inBounds(ui.hoverX, ui.hoverY)) pts.push({ x: ui.hoverX, y: ui.hoverY });
+      if (mode.kind === 'line') this.polyline(pts, '#f2c94c', 3, [6, 4]);
+      else this.arrow(pts, '#e2553a');
+      for (const p of mode.pts) {
+        const [x, y] = cam.toScreen(p.x + 0.5, p.y + 0.5);
+        ctx.fillStyle = '#f2c94c';
+        ctx.beginPath();
+        ctx.arc(x, y, 4, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+  }
+
+  // -------------------------------------------------------------------------
+  // Inlichtingen
+
+  private updateGhosts(): void {
+    const s = this.s;
+    const pid = s.playerId;
+    if (!pid) return;
+    for (const a of s.armies.values()) {
+      if (a.owner === pid || !a.owner || a.garrisonOf >= 0) continue;
+      if (a.visible) {
+        const p = armyPos(a);
+        this.ghosts.set(a.id, { x: p.x, y: p.y, owner: a.owner, size: armySize(a), unit: dominantUnit(a), tick: s.tick });
+      }
+    }
+    for (const [id, g] of this.ghosts) if (s.tick - g.tick > GHOST_TICKS) this.ghosts.delete(id);
+  }
+
+  private drawGhosts(inView: (x: number, y: number) => boolean): void {
+    const { ctx, s } = this;
+    const w = this.armyTokenSize() * 0.8;
+    for (const [id, g] of this.ghosts) {
+      const a = s.armies.get(id);
+      if (a && a.visible) continue;
+      if (!inView(g.x, g.y)) continue;
+      const age = (s.tick - g.tick) / GHOST_TICKS;
+      const [x, y] = this.cam.toScreen(g.x, g.y);
+      ctx.globalAlpha = 0.55 * (1 - age) + 0.15;
+      drawShield(ctx, x, y - w * 0.4, w, w * 1.18, s.factions[g.owner].color, s.factions[g.owner].emblem, 0.6);
+      ctx.font = `bold ${Math.round(w * 0.36)}px Georgia, serif`;
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#1b1612';
+      ctx.fillText(`~${Math.round(g.size)}?`, x, y + w * 0.55);
+      ctx.globalAlpha = 1;
+    }
+  }
+
+  /** Laatst gezien-info voor de tooltip. */
+  ghostAt(sx: number, sy: number): Ghost | null {
+    const w = this.armyTokenSize();
+    for (const [id, g] of this.ghosts) {
+      const a = this.s.armies.get(id);
+      if (a && a.visible) continue;
+      const [x, y] = this.cam.toScreen(g.x, g.y);
+      if (Math.hypot(sx - x, sy - (y - w * 0.3)) < w * 0.6) return g;
+    }
+    return null;
   }
 
   private smoothArmies(dt: number): void {
@@ -289,6 +481,16 @@ export class Renderer {
         ctx.beginPath();
         ctx.ellipse(x, y0 + 2, w * 0.6, w * 0.24, 0, 0, Math.PI * 2);
         ctx.stroke();
+      } else if (a.owner !== s.playerId && s.playerId) {
+        const war = !a.owner || atWar(s, a.owner, s.playerId);
+        const ally = allied(s, a.owner, s.playerId);
+        if (war || ally) {
+          ctx.strokeStyle = ally ? 'rgba(110,200,110,0.9)' : 'rgba(220,60,45,0.9)';
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.ellipse(x, y0 + 2, w * 0.55, w * 0.21, 0, 0, Math.PI * 2);
+          ctx.stroke();
+        }
       }
       const bob = a.pathIdx < a.path.length ? Math.sin(time * 10 + a.id) * 1.2 : 0;
       drawShield(ctx, x, y + bob, w, h, f.color, f.emblem, routing ? 0.55 : 1);
@@ -334,6 +536,25 @@ export class Renderer {
       if (routing) {
         ctx.fillStyle = '#f3ead2';
         ctx.fillRect(x + w * 0.4, y - h * 0.55, w * 0.3, w * 0.2);
+      }
+      if (a.owner === s.playerId && s.factions[a.owner].rallyArmy === a.id) {
+        // Verzamelleger: ster.
+        const sx = x - w * 0.55;
+        const sy = y - h * 0.42 + bob;
+        const r = w * 0.18;
+        ctx.fillStyle = '#f2c94c';
+        ctx.strokeStyle = '#1b1612';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        for (let k = 0; k < 10; k++) {
+          const rr = k % 2 ? r * 0.45 : r;
+          const an = -Math.PI / 2 + (k * Math.PI) / 5;
+          if (k) ctx.lineTo(sx + Math.cos(an) * rr, sy + Math.sin(an) * rr);
+          else ctx.moveTo(sx + Math.cos(an) * rr, sy + Math.sin(an) * rr);
+        }
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
       }
     }
   }
@@ -407,6 +628,10 @@ export class Renderer {
       ctx.moveTo(x + z / 2, y + z / 2 - 14);
       ctx.lineTo(x + z / 2, y + z / 2 + 14);
       ctx.stroke();
+    } else if (ui.mode.kind === 'line' || ui.mode.kind === 'plan') {
+      ctx.strokeStyle = ui.mode.kind === 'plan' ? '#e2553a' : '#f2c94c';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(x, y, z, z);
     } else if (z >= 6) {
       ctx.strokeStyle = 'rgba(243,234,210,0.5)';
       ctx.lineWidth = 1;

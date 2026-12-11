@@ -50,6 +50,8 @@ export interface AIState {
   raidUntil: number;
   /** Laatste veldtochtdoel (voor voorraadschuren). */
   campaign: { x: number; y: number } | null;
+  /** Volgende tick waarop de AI aan diplomatie denkt. */
+  nextDiplo: number;
 }
 
 export interface Faction {
@@ -71,6 +73,10 @@ export interface Faction {
   expansions: Expansion[];
   ai: AIState | null;
   landTiles: number;
+  /** Leger waar nieuwe rekruten naartoe marcheren (-1 = blijven bij de nederzetting). */
+  rallyArmy: number;
+  /** Teller voor legernamen. */
+  armyCount: number;
 }
 
 export interface RecruitOrder {
@@ -78,6 +84,8 @@ export interface RecruitOrder {
   count: number;
   ticksLeft: number;
   ticksTotal: number;
+  /** Leger waar deze compagnie zich bij voegt (-1 = geen). */
+  armyId: number;
 }
 
 export interface Settlement {
@@ -96,6 +104,14 @@ export interface Settlement {
   capturedTicks: number;
   /** Herberg: extra rekruteersnelheid (gecachet). */
   tavernBonus?: number;
+  /** Aantal opgeroepen boeren (heerban) dat van hier komt en nog onder de wapens is. */
+  levied: number;
+  /** Tick tot wanneer er geen nieuwe heerban kan worden opgeroepen. */
+  levyCooldown: number;
+  /** Gecachete landopbrengst per seconde en aantal bewerkte tegels. */
+  landYield: Resources;
+  landWorked: number;
+  landTiles: number;
 }
 
 export interface Building {
@@ -147,6 +163,61 @@ export interface Army {
   inCombat: boolean;
   visible: boolean;
   repathAt: number;
+  name: string;
+  /** Versterking: marcheert naar dit leger en voegt zich erbij (-1 = geen). */
+  joinId: number;
+  /** Achtervolgt dit (vijandelijke) leger (-1 = geen). */
+  followId: number;
+  /** Volgende tussenpunten na het huidige doel (offensiefplan, shift+rechtsklik). */
+  waypoints: { x: number; y: number }[];
+  /** Linie waaraan dit leger is toegewezen (-1 = geen). */
+  frontId: number;
+  /** Laatste tick waarop de speler een melding kreeg over dit (vijandelijke) leger. */
+  spottedTick: number;
+}
+
+/** Een getekende frontlinie met toegewezen legers en eventueel een offensiefplan. */
+export interface Front {
+  id: number;
+  owner: number;
+  name: string;
+  points: { x: number; y: number }[];
+  armies: number[];
+  /** Offensiefpijl (begin → eind), of null. */
+  plan: { x: number; y: number }[] | null;
+  /** Offensief is bezig: legers volgen de pijl i.p.v. de linie. */
+  attacking: boolean;
+}
+
+export const REL = { Peace: 0, War: 1, Alliance: 2 } as const;
+
+export interface DiploOffer {
+  id: number;
+  from: number;
+  to: number;
+  kind: 'peace' | 'alliance' | 'demand';
+  /** Goud dat `from` betaalt (vrede) of eist (demand); negatief = `from` ontvangt. */
+  gold: number;
+  expires: number;
+}
+
+/** Diplomatie tussen facties: n x n matrices (index a * n + b). */
+export interface Diplo {
+  n: number;
+  rel: Uint8Array;
+  /** Mening van a over b (-100..100). */
+  opinion: Float32Array;
+  truceUntil: Int32Array;
+  warStart: Int32Array;
+  /** Oorlogsscore van a tegen b (wat a gewonnen heeft). */
+  score: Float32Array;
+  /** Aantal gedeelde grensranden tussen a en b (periodiek herberekend). */
+  border: Uint16Array;
+  /** Militaire en economische kracht per factie (periodiek herberekend). */
+  power: Float32Array;
+  /** Tick waarop a weer een voorstel aan b mag doen (na een weigering). */
+  nextAsk: Int32Array;
+  offers: DiploOffer[];
 }
 
 export interface GameEvent {
@@ -191,6 +262,8 @@ export interface GameState {
   influenceDirty: boolean;
   /** Aantal bewoonbare landtegels (voor de overwinningsvoorwaarde). */
   totalLand: number;
+  diplo: Diplo;
+  fronts: Front[];
 }
 
 export function newId(s: GameState): number {
@@ -217,6 +290,8 @@ export function makeFaction(id: number, isPlayer: boolean): Faction {
     expansions: [],
     ai: null,
     landTiles: 0,
+    rallyArmy: -1,
+    armyCount: 0,
   };
 }
 
@@ -249,7 +324,47 @@ export function createState(map: GameMap, seed: number, factionCount: number, pl
     difficulty: 'normaal',
     influenceDirty: true,
     totalLand: 1,
+    diplo: makeDiplo(factionCount + 1),
+    fronts: [],
   };
+}
+
+export function makeDiplo(n: number): Diplo {
+  return {
+    n,
+    rel: new Uint8Array(n * n),
+    opinion: new Float32Array(n * n),
+    truceUntil: new Int32Array(n * n),
+    warStart: new Int32Array(n * n),
+    score: new Float32Array(n * n),
+    border: new Uint16Array(n * n),
+    power: new Float32Array(n),
+    nextAsk: new Int32Array(n * n),
+    offers: [],
+  };
+}
+
+export function relation(s: GameState, a: number, b: number): number {
+  if (a === b) return REL.Alliance;
+  return s.diplo.rel[a * s.diplo.n + b];
+}
+
+/** Zijn twee facties (beide > 0) in oorlog? */
+export function atWar(s: GameState, a: number, b: number): boolean {
+  if (!a || !b || a === b) return false;
+  return s.diplo.rel[a * s.diplo.n + b] === REL.War;
+}
+
+export function allied(s: GameState, a: number, b: number): boolean {
+  if (!a || !b) return false;
+  return a === b || s.diplo.rel[a * s.diplo.n + b] === REL.Alliance;
+}
+
+/** Zet de relatie symmetrisch. */
+export function setRelation(s: GameState, a: number, b: number, r: number): void {
+  const n = s.diplo.n;
+  s.diplo.rel[a * n + b] = r;
+  s.diplo.rel[b * n + a] = r;
 }
 
 export function markDirty(s: GameState, i: number): void {

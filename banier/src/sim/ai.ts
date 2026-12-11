@@ -45,7 +45,9 @@ import {
 import { strength } from './combat';
 import { isFlat } from '../world/map';
 import { canResearch, canSell, research, sell } from './economy';
-import { Army, Comp, Faction, GameState, Settlement, armyPos, emptyComp } from './state';
+import { Army, Comp, Faction, GameState, Settlement, armyPos, atWar, emptyComp } from './state';
+import { warsOf } from './diplomacy';
+import { canDisband, disbandLevies, raiseLevy } from './levy';
 import { canStartExpansion, claimable, startExpansion, totalPop } from './territory';
 
 function count(s: GameState, fid: number, type: BuildingType): number {
@@ -267,7 +269,7 @@ function thinkExpansion(s: GameState, f: Faction): void {
 function enemyCompNear(s: GameState, f: Faction, x: number, y: number, r: number): Comp {
   const c = emptyComp();
   for (const a of s.armies.values()) {
-    if (a.owner === f.id || !a.owner) continue;
+    if (a.owner === f.id || !a.owner || !atWar(s, f.id, a.owner)) continue;
     const p = armyPos(a);
     if ((p.x - x) ** 2 + (p.y - y) ** 2 > r * r) continue;
     for (let u = 0; u < UNIT_COUNT; u++) c[u] += a.comp[u];
@@ -319,8 +321,22 @@ function thinkMilitary(s: GameState, f: Faction): void {
     if (a.garrisonOf < 0) field.push(a);
   }
 
-  // 1. Rekruteren tot het doel.
   const target = Math.max(30, pop * AI.armyPerPop * ai.aggression);
+  const wars = warsOf(s, f.id);
+  const hasBarracks = count(s, f.id, 'barracks') > 0;
+  const prof = soldiers - own[U.levy];
+
+  // 0. Heerban: oproepen bij oorlog of zolang er nog geen beroepsleger is
+  //    (gehuchten innemen); naar huis sturen in vredestijd zodra het kan.
+  const threatened = s.settlements.some((st) => st.owner === f.id && enemyCompNear(s, f, st.x, st.y, 12).some((v) => v > 0.5));
+  if ((wars.length && (threatened || soldiers < target)) || (!hasBarracks && s.tick > 30 * TICK_RATE && soldiers < 70)) {
+    const sts = s.settlements.filter((st) => st.owner === f.id).sort((a, b) => (a.id === f.capitalId ? -1 : 0) - (b.id === f.capitalId ? -1 : 0) || b.pop - a.pop);
+    for (const st of sts.slice(0, wars.length ? 4 : 1)) raiseLevy(s, st);
+  } else if (!wars.length && prof >= 30 && own[U.levy] > 0) {
+    for (const a of field) if (!a.path.length && !a.inCombat && a.targetSettlement < 0 && canDisband(s, a).ok) disbandLevies(s, a);
+  }
+
+  // 1. Rekruteren tot het doel.
   if (soldiers < target && f.res.food > 80) {
     const enemy = enemyCompNear(s, f, cap.x, cap.y, 60);
     const prefs = pickUnit(s, f, enemy, own);
@@ -398,16 +414,15 @@ function thinkMilitary(s: GameState, f: Faction): void {
   const size = armySize(main);
   if (main.targetSettlement >= 0) {
     const tgt = s.settlements[main.targetSettlement];
-    if (!tgt || tgt.owner === f.id) main.targetSettlement = -1;
+    if (!tgt || tgt.owner === f.id || (tgt.owner && !atWar(s, f.id, tgt.owner))) main.targetSettlement = -1;
     return;
   }
   if (size < 20 || main.path.length) return;
-  const peace = s.tick < AI.peaceSeconds * TICK_RATE / Math.max(0.5, ai.aggression);
   let bestT: Settlement | null = null;
   let bestScore = -Infinity;
   for (const st of s.settlements) {
     if (st.owner === f.id) continue;
-    if (st.owner && (peace || size < AI.minAttackSize)) continue;
+    if (st.owner && (!atWar(s, f.id, st.owner) || size < AI.minAttackSize)) continue;
     const d = Math.hypot(st.x - cap.x, st.y - cap.y);
     if (d > AI.maxTargetDistance) continue;
     if (gapToOwnLand(s, f.id, st.x, st.y, st.owner ? AI.maxBorderGap : AI.maxHamletGap) < 0) continue;
@@ -440,7 +455,7 @@ function thinkMilitary(s: GameState, f: Faction): void {
     return;
   }
   // 7. Grensoorlog: geen haalbare nederzetting? Druk dan de grens in bij een zwakke buur.
-  if (!peace && size >= AI.minAttackSize * 0.7 && s.tick >= ai.raidUntil) {
+  if (wars.length && size >= AI.minAttackSize * 0.7 && s.tick >= ai.raidUntil) {
     const tgt = findBorderTarget(s, f, main);
     if (tgt) {
       mergeArmies(s, [main, ...field.filter((a) => a !== main && Math.hypot(a.x - main.x, a.y - main.y) < 4)]);
@@ -464,7 +479,7 @@ function findBorderTarget(s: GameState, f: Faction, main: Army): { x: number; y:
       const y = main.y + dy;
       if (!m.inBounds(x, y)) continue;
       const o = m.owner[y * m.w + x];
-      if (!o || o === f.id || !s.factions[o].alive) continue;
+      if (!o || o === f.id || !s.factions[o].alive || !atWar(s, f.id, o)) continue;
       if (s.fortZone[y * m.w + x]) continue;
       cands.push({ x, y, d: Math.hypot(dx, dy) });
     }

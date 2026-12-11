@@ -22,7 +22,14 @@ URL-parameters: `?seed=1234&factions=8&start=1` (start meteen zonder menu).
 | Zoomen | scrollwiel |
 | Selecteren | klik op leger / nederzetting / gebouw |
 | Meerdere legers | Shift + slepen |
-| Bewegen / aanvallen | rechtsklik |
+| Bewegen / aanvallen | rechtsklik (meerdere legers houden hun formatie) |
+| Tussenpunt toevoegen | Shift + rechtsklik |
+| Vijandelijk leger achtervolgen | rechtsklik op dat leger |
+| Eigen leger versterken | rechtsklik op een eigen leger |
+| Heerban oproepen | R (nederzetting geselecteerd) of knop *Alle heerban oproepen* |
+| Verzamelleger (★) | R (leger geselecteerd): nieuwe rekruten marcheren erheen |
+| Linie tekenen | L, punten klikken, Enter of rechtsklik |
+| Diplomatie | P of knop bovenaan |
 | Bouwen / uitbreiden | knoppen onderaan, daarna klikken op de kaart |
 | Pauze / snelheid | spatie, 1 / 2 / 3 |
 | Annuleren | Esc of rechtsklik |
@@ -41,6 +48,12 @@ URL-parameters: `?seed=1234&factions=8&start=1` (start meteen zonder menu).
 - **Bevoorrading**: buiten ~22 tegels via eigen land (wegen tellen goedkoper) verliezen legers moreel en mannen.
 - **Economie**: 18 gebouwen, nederzettingen met slots (gehucht → dorp → stad), belasting, markt om overschot te verkopen. Boerderijen naast elkaar versterken elkaar (akkerbouw).
 - **Nieuwe gebouwen**: *Visserij* (voedsel aan zee, meer of rivier), *Voorraadschuur* (bevoorradingspunt aan het front, legers herstellen er sneller), *Herberg* (goud, sneller rekruteren, minder onrust).
+- **Heerban**: je begint zonder kazerne. Elke nederzetting kan tot 35% van haar inwoners oproepen (max. 30/80/160 per niveau): gratis en meteen, maar zwak (aanval 3, verdediging 2), met lage moraal die anderhalf keer zo snel daalt. Zolang ze dienen, bewerken ze het land niet. Ontbinden op eigen land brengt de overlevenden terug; gesneuvelde boeren zijn weg. Beroepssoldaten vragen een kazerne, schietbaan, stal of belegeringswerkplaats.
+- **Landopbrengst**: eigen land binnen de invloed van een nederzetting levert per terrein (vlakte voedsel, bos hout, heuvels steen/ijzer, heide wat goud, extra op vruchtbare grond en aan het water). Per 2 inwoners wordt één tegel bewerkt. Te zien in het nederzettingspaneel.
+- **Bevelen**: legers kunnen een vijand achtervolgen, zich bij een ander leger voegen, tussenpunten volgen en rekruten naar een verzamelleger sturen.
+- **Linies en plannen**: teken een linie, wijs legers toe; ze verdelen zich gelijkmatig en houden stand. Teken een offensiefpijl en voer hem uit: de legers trekken naast elkaar langs de pijl in de aanval, daarna schuift de linie op.
+- **Diplomatie**: iedereen begint in vrede en vredesland is verboden terrein (neutrale gehuchten niet). Oorlog verklaren, vrede (met schatting volgens oorlogsscore), bondgenootschappen (bondgenoten komen te hulp), geschenken, schatting eisen. Mening drijft naar een basis (grens −10, bondgenoot +25, oorlog −40, gemeenschappelijke vijand +10). De AI verklaart zwakkere buren de oorlog, zoekt bondgenoten tegen gemeenschappelijke vijanden, vraagt vrede als het verliest of bij een patstelling, en eist schatting van veel zwakkere buren.
+- **Inlichtingen**: vijandelijke legers die uit zicht verdwijnen, blijven 90 s als ‘laatst gezien’ op de kaart. Een melding als een vijand in oorlog op je land opduikt. Tooltip op legers: naam, eigenaar, relatie, samenstelling, moraal.
 - **Winnen**: 55% van het land, of alle anderen uitgeschakeld.
 
 Alle balansgetallen staan in `src/config/balance.ts`.
@@ -77,7 +90,9 @@ legers; muren als upgrade van een nederzetting; extra gebouw **Goudmijn**; markt
 
 ## Bekende beperkingen
 
-- De AI is eenvoudig (regelgebaseerd). Grensgevechten beginnen rond minuut 6–8, het innemen van dorpen en steden duurt langer.
+- De AI is eenvoudig (regelgebaseerd). Oorlogen beginnen rond minuut 6–10 (na verklaring), grensgevechten daarna; het innemen van dorpen en steden duurt lang. De AI gebruikt zelf geen linies of plannen.
+- Linies zijn een eenvoudige verdeling langs een lijn: geen slimme reserves en geen automatische aanpassing aan de vijand.
+- Veldslagen worden nog automatisch uitgevochten op de kaart. Een apart slagveld met opstelling is ontworpen in `docs/deel2-veldslagen.md`, maar nog niet gebouwd.
 - Balans is alleen getest met AI-tegen-AI-runs en korte handmatige tests.
 - Geen opslaan/laden, geen multiplayer.
 - Af en toe (zelden) een simulatietick van 10–30 ms.

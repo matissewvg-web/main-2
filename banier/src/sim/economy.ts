@@ -7,6 +7,9 @@ import {
   CHURCH,
   COMBAT,
   FOOD_PER_POP_PER_SEC,
+  LAND,
+  LAND_YIELD,
+  TICK_RATE,
   LEVEL_OUTPUT,
   MARKET_LOT,
   MARKET_PRICES,
@@ -150,10 +153,63 @@ export function computeRates(s: GameState, fid: number): Rates {
     maxPop += SETTLEMENT_TIERS[st.tier].maxPop;
   }
   const f = s.factions[fid];
+  // Opbrengst van het bewerkte land rond de nederzettingen.
+  const landMult = (1 - f.unrest * PRODUCTION.unrestOutputPenalty) * (f.ai ? f.ai.economy : 1);
+  for (const st of s.settlements) {
+    if (st.owner !== fid || !st.landYield) continue;
+    const capMult = st.capturedTicks > 0 ? PRODUCTION.capturedOutput : 1;
+    for (const k of RES_KEYS) prod[k] += st.landYield[k] * landMult * capMult;
+  }
   prod.gold += pop * TAX_PER_POP_PER_SEC * (1 - f.unrest * PRODUCTION.unrestOutputPenalty) * (f.ai ? f.ai.economy : 1);
   cons.food += pop * FOOD_PER_POP_PER_SEC;
   for (const a of s.armies.values()) if (a.owner === fid) compUpkeep(a.comp, cons);
   return { prod, cons, pop, maxPop };
+}
+
+/**
+ * Landopbrengst per nederzetting: eigen land binnen de straal levert volgens het
+ * terrein, maar alleen zoveel tegels als er boeren zijn om ze te bewerken.
+ */
+export function settlementLand(s: GameState, st: Settlement): { yield: Resources; tiles: number; worked: number } {
+  const m = s.map;
+  const r = SETTLEMENT_TIERS[st.tier].radius;
+  const sum = zeroRes();
+  let tiles = 0;
+  for (let dy = -r; dy <= r; dy++)
+    for (let dx = -r; dx <= r; dx++) {
+      if (dx * dx + dy * dy > r * r) continue;
+      const x = st.x + dx;
+      const y = st.y + dy;
+      if (!m.inBounds(x, y)) continue;
+      const i = m.idx(x, y);
+      if (m.owner[i] !== st.owner || m.building[i] || m.settlement[i]) continue;
+      const t = m.terrain[i];
+      const ly = LAND_YIELD[t];
+      if (!ly || t === T.Water || t === T.River || t === T.Mountain) continue;
+      tiles++;
+      for (const k of RES_KEYS) sum[k] += ly[k] ?? 0;
+      const res = m.resource[i];
+      if (res === RESOURCE.Fertile) sum.food += LAND.fertileFood;
+      if (res === RESOURCE.Gold) sum.gold += LAND.goldVein;
+      if (m.nearTerrain(x, y, T.Water, 1) || m.nearTerrain(x, y, T.River, 1)) sum.food += LAND.coastFood;
+    }
+  const worked = Math.min(tiles, Math.floor(st.pop / LAND.popPerTile));
+  const out = zeroRes();
+  if (tiles > 0) for (const k of RES_KEYS) out[k] = (sum[k] / tiles) * worked;
+  return { yield: out, tiles, worked };
+}
+
+/** Werkt de gecachete landopbrengst bij (gespreid over de ticks). */
+export function tickLand(s: GameState, force = false): void {
+  const every = LAND.cacheSec * TICK_RATE;
+  for (const st of s.settlements) {
+    if (!st.owner) continue;
+    if (!force && (s.tick + st.id * 7) % every !== 0) continue;
+    const l = settlementLand(s, st);
+    st.landYield = l.yield;
+    st.landTiles = l.tiles;
+    st.landWorked = l.worked;
+  }
 }
 
 function churchNear(s: GameState, st: Settlement): Building | null {

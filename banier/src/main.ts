@@ -1,8 +1,9 @@
 import './style.css';
-import { AI, BuildingType, MAP_DEFAULTS, MAP_TYPES, ResKey, TICK_RATE, UnitId } from './config/balance';
+import { AI, BuildingType, MAP_DEFAULTS, MAP_TYPES, ResKey, TICK_RATE, U, UnitId } from './config/balance';
 import { hashSeed } from './core/rng';
 import { Camera, Mode, Renderer, UIState } from './render/renderer';
 import {
+  armyName,
   mergeArmies,
   orderMove,
   recruit,
@@ -10,10 +11,13 @@ import {
   splitArmy,
   stationArmy,
 } from './sim/armies';
+import { answerOffer, breakAlliance, declareWar, fairTribute, propose, sendGift } from './sim/diplomacy';
+import { assignToFront, createFront, deleteFront, executePlan, getFront, setPlan, unassign } from './sim/fronts';
+import { disbandLevies, raiseAllLevies, raiseLevy } from './sim/levy';
 import { buildBridge, buildRoadTile, buildWalls, canRoad, demolish, growSettlement, placeBuilding, upgradeBuilding } from './sim/buildings';
 import { research, sell } from './sim/economy';
 import { newGame, step } from './sim/sim';
-import { Army, GameState, armyPos, log } from './sim/state';
+import { Army, GameState, allied, armyPos, atWar, log } from './sim/state';
 import { cancelExpansion, startExpansion } from './sim/territory';
 import { Hud } from './ui/hud';
 import { F } from './world/map';
@@ -32,7 +36,9 @@ class Game {
     hoverY: -1,
     box: null,
     roadPreview: [],
+    selFront: -1,
   };
+  diploOpen = false;
   renderer: Renderer;
   hud: Hud;
   speed = 1;
@@ -131,6 +137,7 @@ class Game {
   }
 
   clearSelection(): void {
+    this.ui.selFront = -1;
     this.ui.selArmies = [];
     this.ui.selSettlement = -1;
     this.ui.selBuilding = -1;
@@ -192,7 +199,13 @@ class Game {
         }
       }
       this.hud.hideTooltip();
-    } else this.hud.showTile(this.ui.hoverX, this.ui.hoverY, e.clientX, e.clientY);
+    } else {
+      const a = this.armyAt(e.clientX, e.clientY);
+      const g = a ? null : this.renderer.ghostAt(e.clientX, e.clientY);
+      if (a) this.hud.showArmy(a, e.clientX, e.clientY);
+      else if (g) this.hud.showGhost(g, e.clientX, e.clientY);
+      else this.hud.showTile(this.ui.hoverX, this.ui.hoverY, e.clientX, e.clientY);
+    }
   }
 
   onMouseUp(e: MouseEvent): void {
@@ -249,6 +262,12 @@ class Game {
       this.ui.roadPreview = [];
       return;
     }
+    if (mode.kind === 'line' || mode.kind === 'plan') {
+      if (!s.map.inBounds(x, y)) return;
+      mode.pts.push({ x, y });
+      if (mode.kind === 'plan' && mode.pts.length >= 2 && !e.shiftKey) this.finishDrawing();
+      return;
+    }
     if (mode.kind === 'expand') {
       if (!startExpansion(s, pid, mode.pkg, x, y)) this.flash('Uitbreiden lukt niet (budget, kolonisten of geen grens met neutraal land)');
       this.setMode({ kind: 'select' });
@@ -276,26 +295,129 @@ class Game {
     this.hud.forceRefresh();
   }
 
-  rightClick(_e: MouseEvent): void {
-    if (this.ui.mode.kind !== 'select') {
+  /** Linie of plan afwerken (Enter of rechtsklik). */
+  finishDrawing(): void {
+    const s = this.s;
+    const mode = this.ui.mode;
+    if (mode.kind === 'line') {
+      if (mode.pts.length >= 2) {
+        const fr = createFront(s, s.playerId, mode.pts);
+        const own = this.selectedOwn().filter((a) => a.garrisonOf < 0);
+        if (own.length) assignToFront(s, fr, own);
+        this.clearSelection();
+        this.ui.selFront = fr.id;
+        this.flash(`${fr.name} getekend${own.length ? ` met ${own.length} leger(s)` : ': selecteer legers en klik "Toewijzen"'}.`);
+      } else this.flash('Een linie heeft minstens 2 punten nodig');
+    } else if (mode.kind === 'plan') {
+      const fr = getFront(s, mode.frontId);
+      if (fr && mode.pts.length >= 2) {
+        setPlan(fr, mode.pts);
+        this.ui.selFront = fr.id;
+        this.flash(`Offensiefplan voor ${fr.name} klaar. Klik "Uitvoeren" om aan te vallen.`);
+      }
+    }
+    this.setMode({ kind: 'select' });
+  }
+
+  selectedOwn(): Army[] {
+    const s = this.s;
+    return this.ui.selArmies.map((id) => s.armies.get(id)).filter((a): a is Army => !!a && a.owner === s.playerId);
+  }
+
+  rightClick(e: MouseEvent): void {
+    const mode = this.ui.mode;
+    if (mode.kind === 'line' || mode.kind === 'plan') {
+      this.finishDrawing();
+      return;
+    }
+    if (mode.kind !== 'select') {
       this.setMode({ kind: 'select' });
       return;
     }
     const s = this.s;
-    const own = this.ui.selArmies.map((id) => s.armies.get(id)).filter((a): a is Army => !!a && a.owner === s.playerId);
+    const pid = s.playerId;
+    const own = this.selectedOwn().filter((a) => a.garrisonOf < 0);
     if (!own.length) return;
     const x = this.ui.hoverX;
     const y = this.ui.hoverY;
     if (!s.map.inBounds(x, y)) return;
+    // Rechtsklik op een leger: vijand achtervolgen of eigen leger versterken.
+    const t = this.armyAt(e.clientX, e.clientY);
+    if (t && !own.includes(t)) {
+      if (t.owner === pid) {
+        for (const a of own) {
+          this.manual(a);
+          a.joinId = t.id;
+          a.stance = 'hold';
+          const p = armyPos(t);
+          orderMove(s, a, Math.floor(p.x), Math.floor(p.y));
+        }
+        this.flash(`Op weg om ${armyName(s, t)} te versterken.`);
+        return;
+      }
+      if (atWar(s, pid, t.owner)) {
+        for (const a of own) {
+          this.manual(a);
+          a.stance = 'attack';
+          const p = armyPos(t);
+          orderMove(s, a, Math.floor(p.x), Math.floor(p.y));
+          a.followId = t.id;
+        }
+        this.flash(`Achtervolging ingezet op ${armyName(s, t)} van ${s.factions[t.owner].name}.`);
+        return;
+      }
+    }
     // Doel op een nederzetting? Gebruik het midden ervan.
     const stId = this.settlementAtScreen(...this.cam.toScreen(x + 0.5, y + 0.5));
     const tx = stId >= 0 ? s.settlements[stId].x : x;
     const ty = stId >= 0 ? s.settlements[stId].y : y;
-    own.forEach((a, k) => {
-      if (a.garrisonOf >= 0) return;
-      const off = own.length > 1 && stId < 0 ? [[0, 0], [1, 0], [0, 1], [-1, 0], [0, -1], [1, 1], [-1, -1], [1, -1], [-1, 1]][k % 9] : [0, 0];
-      orderMove(s, a, tx + off[0], ty + off[1]);
+    const o = s.map.owner[s.map.idx(tx, ty)];
+    if (o && o !== pid && !atWar(s, pid, o) && !allied(s, pid, o)) {
+      this.flash(`Geen doortocht: je bent in vrede met ${s.factions[o].name}. Verklaar eerst de oorlog (P) of sluit een bondgenootschap.`);
+      return;
+    }
+    // Shift: tussenpunt toevoegen.
+    if (e.shiftKey) {
+      for (const a of own) {
+        unassign(s, a);
+        if (a.pathIdx >= a.path.length) orderMove(s, a, tx, ty);
+        else a.waypoints.push({ x: tx, y: ty });
+      }
+      return;
+    }
+    // Formatie: onderlinge posities behouden (rond het zwaartepunt, max. 8 tegels).
+    let cx = 0;
+    let cy = 0;
+    for (const a of own) {
+      const p = armyPos(a);
+      cx += p.x / own.length;
+      cy += p.y / own.length;
+    }
+    own.forEach((a) => {
+      this.manual(a);
+      let ox = 0;
+      let oy = 0;
+      if (own.length > 1 && stId < 0) {
+        const p = armyPos(a);
+        ox = p.x - cx;
+        oy = p.y - cy;
+        const d = Math.hypot(ox, oy);
+        const max = Math.min(8, 2 + own.length);
+        if (d > max) {
+          ox *= max / d;
+          oy *= max / d;
+        }
+      }
+      orderMove(s, a, Math.round(tx + ox), Math.round(ty + oy));
     });
+  }
+
+  /** Een handmatig bevel heft linie, achtervolging, versterking en tussenpunten op. */
+  private manual(a: Army): void {
+    unassign(this.s, a);
+    a.followId = -1;
+    a.joinId = -1;
+    a.waypoints = [];
   }
 
   roadLine(start: number, x1: number, y1: number): number[] {
@@ -452,6 +574,114 @@ class Game {
       case 'help':
         $('help').classList.toggle('hidden');
         break;
+      case 'rally': {
+        const f = s.factions[pid];
+        const a = armies.find((x) => x.garrisonOf < 0);
+        f.rallyArmy = a && f.rallyArmy !== a.id ? a.id : -1;
+        this.flash(f.rallyArmy >= 0 ? `Nieuwe rekruten en heerban marcheren naar ${armyName(s, a!)}.` : 'Rekruten blijven voortaan bij hun nederzetting.');
+        break;
+      }
+      case 'levy': {
+        const st = s.settlements[this.ui.selSettlement];
+        const a = st && raiseLevy(s, st);
+        if (a) this.flash(`${a.name}: ${Math.round(a.comp[U.levy])} boeren onder de wapens.`);
+        break;
+      }
+      case 'levy-all':
+        if (!raiseAllLevies(s, pid)) this.flash('Nergens heerban beschikbaar.');
+        break;
+      case 'disband': {
+        let n = 0;
+        for (const a of armies) n += disbandLevies(s, a);
+        this.flash(n ? `${Math.round(n)} boeren keren terug naar hun akkers.` : 'Ontbinden kan alleen op eigen land en niet tijdens een gevecht.');
+        break;
+      }
+      case 'line':
+        this.setMode(this.ui.mode.kind === 'line' ? { kind: 'select' } : { kind: 'line', pts: [] });
+        break;
+      case 'front-select': {
+        const fr = getFront(s, Number(arg));
+        if (fr) {
+          this.clearSelection();
+          this.ui.selFront = fr.id;
+          if (fr.points[0]) this.goto(fr.points[0].x, fr.points[0].y);
+        }
+        break;
+      }
+      case 'front-armies': {
+        const fr = getFront(s, Number(arg));
+        if (fr) {
+          this.ui.selArmies = fr.armies.slice();
+        }
+        break;
+      }
+      case 'front-assign': {
+        const fr = getFront(s, Number(arg));
+        const own = armies.filter((a) => a.garrisonOf < 0);
+        if (fr && own.length) this.flash(`${assignToFront(s, fr, own)} leger(s) toegewezen aan ${fr.name}.`);
+        break;
+      }
+      case 'front-plan': {
+        const fr = getFront(s, Number(arg));
+        if (fr) this.setMode({ kind: 'plan', frontId: fr.id, pts: [] });
+        break;
+      }
+      case 'front-exec': {
+        const fr = getFront(s, Number(arg));
+        if (fr && !executePlan(s, fr)) this.flash('Teken eerst een offensiefplan en wijs legers toe.');
+        break;
+      }
+      case 'front-noplan': {
+        const fr = getFront(s, Number(arg));
+        if (fr) setPlan(fr, null);
+        break;
+      }
+      case 'front-delete': {
+        const fr = getFront(s, Number(arg));
+        if (fr) deleteFront(s, fr);
+        this.ui.selFront = -1;
+        break;
+      }
+      case 'diplo':
+        this.diploOpen = !this.diploOpen;
+        break;
+      case 'war':
+        if (confirm(`${s.factions[Number(arg)].name} de oorlog verklaren?`)) declareWar(s, pid, Number(arg));
+        break;
+      case 'peace':
+      case 'peace-pay':
+      case 'peace-demand': {
+        const id = Number(arg);
+        const fair = fairTribute(s, pid, id);
+        const gold = cmd === 'peace' ? 0 : cmd === 'peace-pay' ? Math.max(50, -fair) : -Math.max(50, fair);
+        const r = propose(s, pid, id, 'peace', gold);
+        if (r === 'invalid') this.flash('Dat voorstel kan nu niet (genoeg goud?).');
+        break;
+      }
+      case 'ally': {
+        const r = propose(s, pid, Number(arg), 'alliance');
+        if (r === 'invalid') this.flash('Een bondgenootschap kan nu niet.');
+        break;
+      }
+      case 'break':
+        breakAlliance(s, pid, Number(arg));
+        break;
+      case 'gift':
+        sendGift(s, pid, Number(arg));
+        break;
+      case 'demand': {
+        const t = s.factions[Number(arg)];
+        const gold = Math.round(Math.min(300, Math.max(50, t.res.gold * 0.4)) / 10) * 10;
+        const r = propose(s, pid, t.id, 'demand', gold);
+        if (r === 'invalid') this.flash('Schatting eisen kan nu niet.');
+        break;
+      }
+      case 'offer-yes':
+        answerOffer(s, Number(arg), true);
+        break;
+      case 'offer-no':
+        answerOffer(s, Number(arg), false);
+        break;
     }
     this.hud.forceRefresh();
   }
@@ -474,8 +704,16 @@ class Game {
       e.preventDefault();
     } else if (k === 'escape') {
       if (this.ui.mode.kind !== 'select') this.setMode({ kind: 'select' });
+      else if (this.diploOpen) this.diploOpen = false;
       else this.clearSelection();
       $('help').classList.add('hidden');
+    } else if (k === 'enter') {
+      if (this.ui.mode.kind === 'line' || this.ui.mode.kind === 'plan') this.finishDrawing();
+    } else if (k === 'p') this.action('diplo');
+    else if (k === 'l') this.action('line');
+    else if (k === 'r') {
+      if (this.ui.selSettlement >= 0) this.action('levy');
+      else this.action('rally');
     } else if (k === '1' || k === '2' || k === '3') {
       this.speed = [1, 2, 4][Number(k) - 1];
       this.paused = false;
@@ -632,6 +870,10 @@ function init(): void {
   }
   if (q.get('start')) startGame();
   (window as unknown as { banier: () => Game | null }).banier = () => game;
+  // Testhulp: n ticks vooruitspoelen.
+  (window as unknown as { banierStep: (n: number) => void }).banierStep = (n: number) => {
+    if (game) for (let k = 0; k < n; k++) step(game.s);
+  };
 }
 
 init();

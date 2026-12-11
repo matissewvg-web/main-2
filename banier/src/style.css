@@ -434,3 +434,147 @@ table.comp td.num {
   line-height: 1.45;
   font-size: 14px;
 }
+
+/* Diplomatie */
+#diplo {
+  position: fixed;
+  top: 56px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(900px, 94vw);
+  max-height: calc(100vh - 190px);
+  overflow-y: auto;
+  background: var(--panel);
+  border: 2px solid var(--panel-line);
+  border-radius: 6px;
+  padding: 10px 14px;
+  z-index: 6;
+  font-size: 13px;
+}
+#diplo h2 {
+  margin: 0 0 6px;
+  font-size: 18px;
+  display: flex;
+  justify-content: space-between;
+  color: var(--gold);
+}
+#diplo h3 {
+  margin: 8px 0 4px;
+  font-size: 13px;
+  color: var(--gold);
+  text-transform: uppercase;
+  letter-spacing: 1px;
+}
+#diplo button.close {
+  padding: 0 8px;
+}
+table.diplo {
+  width: 100%;
+  border-collapse: collapse;
+}
+table.diplo th {
+  text-align: left;
+  color: #b7a888;
+  font-weight: normal;
+  border-bottom: 1px solid var(--panel-line);
+  padding: 3px 4px;
+}
+table.diplo td {
+  border-bottom: 1px dotted #5a4831;
+  padding: 4px;
+  vertical-align: middle;
+}
+table.diplo td i,
+.offer > i {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  margin-right: 6px;
+  border: 1px solid #1b1612;
+}
+table.diplo i.dot {
+  width: 8px;
+  height: 8px;
+  margin: 0 1px;
+  border-radius: 50%;
+}
+table.diplo tr.dead {
+  opacity: 0.45;
+}
+table.diplo .btns {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px;
+}
+table.diplo .btns button {
+  font-size: 11px;
+  padding: 2px 6px;
+}
+.num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.rel.war,
+td.neg,
+small.neg,
+.neg {
+  color: #e8735e;
+}
+.rel.ally,
+td.pos {
+  color: #8fd18a;
+}
+.rel.peace {
+  color: #d9ccb0;
+}
+.small {
+  font-size: 11px;
+}
+.offer {
+  background: rgba(201, 161, 58, 0.12);
+  border: 1px solid var(--gold);
+  border-radius: 4px;
+  padding: 4px 8px;
+  margin: 4px 0;
+}
+.offer .row {
+  display: inline-flex;
+  margin: 0 0 0 8px;
+}
+button.danger {
+  background: #c9806e;
+}
+button.alert {
+  background: var(--gold);
+  animation: pulse 1.2s ease-in-out infinite alternate;
+}
+@keyframes pulse {
+  from {
+    box-shadow: 0 0 0 0 rgba(242, 201, 76, 0.7);
+  }
+  to {
+    box-shadow: 0 0 0 5px rgba(242, 201, 76, 0);
+  }
+}
+#ranking .tag {
+  font-size: 11px;
+  margin-left: 4px;
+}
+#ranking .tag.war {
+  color: #e8735e;
+}
+.front {
+  border-left: 3px solid var(--panel-line);
+  padding: 2px 0 2px 6px;
+  margin: 4px 0;
+}
+.front.sel {
+  border-left-color: var(--gold);
+}
+.front .row button {
+  font-size: 11px;
+  padding: 2px 6px;
+}
+#topbar button {
+  white-space: nowrap;
+}

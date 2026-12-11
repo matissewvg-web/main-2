@@ -50,8 +50,8 @@ export const START_RESOURCES: Record<ResKey, number> = {
 
 /** Startbevolking van de hoofdstad. */
 export const START_POP = 140;
-/** Startgarnizoen van de hoofdstad (boerenmilitie). */
-export const START_GARRISON_MILITIA = 30;
+/** Startgarnizoen van de hoofdstad (wachters uit de heerban, blijven thuis). */
+export const START_GARRISON_LEVY = 25;
 /** Straal (tegels) van het land waarmee je start. */
 export const START_LAND_RADIUS = 6;
 
@@ -428,7 +428,7 @@ export const CASTLE = {
 // Eenheden
 // ---------------------------------------------------------------------------
 
-export const UNIT_IDS = ['militia', 'spear', 'sword', 'archer', 'crossbow', 'scout', 'knight', 'ram', 'trebuchet'] as const;
+export const UNIT_IDS = ['militia', 'spear', 'sword', 'archer', 'crossbow', 'scout', 'knight', 'ram', 'trebuchet', 'levy'] as const;
 export type UnitId = (typeof UNIT_IDS)[number];
 export const U: Record<UnitId, number> = {
   militia: 0,
@@ -440,6 +440,7 @@ export const U: Record<UnitId, number> = {
   knight: 6,
   ram: 7,
   trebuchet: 8,
+  levy: 9,
 };
 export const UNIT_COUNT = UNIT_IDS.length;
 
@@ -462,8 +463,10 @@ export interface UnitDef {
   upkeep: Cost;
   /** Trainingstijd per compagnie in seconden. */
   trainTime: number;
-  /** Gebouw nodig om te rekruteren. */
-  requires: BuildingType;
+  /** Gebouw nodig om te rekruteren (null = niet te rekruteren, zoals de heerban). */
+  requires: BuildingType | null;
+  /** Moraalverlies-vermenigvuldiger (opgeroepen boeren breken sneller). */
+  moraleLoss?: number;
   /** Schade aan muren per soldaat per seconde. */
   siege: number;
   /**
@@ -486,30 +489,115 @@ export const UNITS: Record<UnitId, UnitDef> = {
   scout: { name: 'Verkenners', short: 'VRK', cls: 'cavalry', attack: 5, defense: 3, hp: 12, armor: 0, pierce: 0, speed: 2.2, cost: { food: 25, gold: 12 }, upkeep: { food: 0.007, gold: 0.004 }, trainTime: 7, requires: 'stable', siege: 0, siegeRange: 0, vision: 11, role: 'Snel, zicht, plunderen' },
   knight: { name: 'Ridders', short: 'RID', cls: 'cavalry', attack: 14, defense: 9, hp: 22, armor: 3, pierce: 0, speed: 1.6, cost: { food: 35, gold: 30, iron: 12 }, upkeep: { food: 0.01, gold: 0.01 }, trainTime: 12, requires: 'stable', siege: 0.02, siegeRange: 4.5, vision: 6, role: 'Schokcavalerie, sterk in open veld' },
   ram: { name: 'Stormram', short: 'RAM', cls: 'siege', attack: 1, defense: 4, hp: 40, armor: 2, pierce: 0, speed: 0.5, cost: { wood: 60, gold: 20 }, upkeep: { food: 0.004, gold: 0.004 }, trainTime: 15, requires: 'siegeworks', siege: 6, siegeRange: 4.5, vision: 3, role: 'Rammen van poorten en muren' },
+  levy: { name: 'Heerban', short: 'HRB', cls: 'infantry', attack: 3, defense: 2, hp: 9, armor: 0, pierce: 0, speed: 0.95, cost: {}, upkeep: { food: 0.004 }, trainTime: 0, requires: null, siege: 0.015, siegeRange: 4.5, vision: 5, role: 'Opgeroepen boeren: gratis maar zwak, en ze werken je land niet zolang ze onder de wapens zijn', moraleLoss: 1.5 },
   trebuchet: { name: 'Trebuchet', short: 'TRB', cls: 'siege', attack: 3, defense: 1, hp: 30, armor: 0, pierce: 0, speed: 0.35, cost: { wood: 100, stone: 40, gold: 40 }, upkeep: { food: 0.004, gold: 0.006 }, trainTime: 25, requires: 'siegeworks', siege: 12, siegeRange: 7, vision: 4, role: 'Muren slopen van afstand' },
 };
 
 /** Soldaten per compagnie (één rekruteerorder). Belegeringswapens per stuk. */
 export const COMPANY_SIZE: Record<UnitId, number> = {
-  militia: 10, spear: 10, sword: 10, archer: 10, crossbow: 10, scout: 5, knight: 5, ram: 1, trebuchet: 1,
+  militia: 10, spear: 10, sword: 10, archer: 10, crossbow: 10, scout: 5, knight: 5, ram: 1, trebuchet: 1, levy: 10,
 };
 
 /**
  * Countermatrix: COUNTER[aanvaller][verdediger]. 1 = neutraal.
  * Rijen/kolommen volgen UNIT_IDS:
- *        mil  spr  swd  arc  crb  sct  kni  ram  trb
+ *        mil  spr  swd  arc  crb  sct  kni  ram  trb  hrb
  */
 export const COUNTER: number[][] = [
-  /* militia  */ [1.0, 0.8, 0.7, 1.1, 1.0, 0.8, 0.5, 1.5, 1.5],
-  /* spear    */ [1.1, 1.0, 0.7, 0.9, 0.9, 2.2, 2.5, 1.3, 1.3],
-  /* sword    */ [1.6, 1.7, 1.0, 1.4, 1.3, 1.0, 0.8, 2.0, 2.0],
-  /* archer   */ [1.5, 1.5, 1.2, 1.0, 1.0, 0.6, 0.6, 0.8, 1.0],
-  /* crossbow */ [1.2, 1.3, 1.6, 1.0, 1.0, 0.9, 2.0, 1.0, 1.2],
-  /* scout    */ [1.2, 0.4, 0.6, 1.8, 1.6, 1.0, 0.5, 2.5, 2.5],
-  /* knight   */ [1.6, 0.4, 1.4, 2.2, 2.0, 1.5, 1.0, 2.0, 2.0],
-  /* ram      */ [0.3, 0.3, 0.3, 0.3, 0.3, 0.3, 0.3, 0.3, 0.3],
-  /* trebuchet*/ [0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5],
+  /* militia  */ [1.0, 0.8, 0.7, 1.1, 1.0, 0.8, 0.5, 1.5, 1.5, 1.2],
+  /* spear    */ [1.1, 1.0, 0.7, 0.9, 0.9, 2.2, 2.5, 1.3, 1.3, 1.2],
+  /* sword    */ [1.6, 1.7, 1.0, 1.4, 1.3, 1.0, 0.8, 2.0, 2.0, 1.8],
+  /* archer   */ [1.5, 1.5, 1.2, 1.0, 1.0, 0.6, 0.6, 0.8, 1.0, 1.6],
+  /* crossbow */ [1.2, 1.3, 1.6, 1.0, 1.0, 0.9, 2.0, 1.0, 1.2, 1.3],
+  /* scout    */ [1.2, 0.4, 0.6, 1.8, 1.6, 1.0, 0.5, 2.5, 2.5, 1.4],
+  /* knight   */ [1.6, 0.4, 1.4, 2.2, 2.0, 1.5, 1.0, 2.0, 2.0, 1.9],
+  /* ram      */ [0.3, 0.3, 0.3, 0.3, 0.3, 0.3, 0.3, 0.3, 0.3, 0.3],
+  /* trebuchet*/ [0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5],
+  /* levy     */ [0.9, 0.7, 0.6, 1.0, 0.9, 0.7, 0.45, 1.3, 1.3, 1.0],
 ];
+
+// ---------------------------------------------------------------------------
+// Heerban (opgeroepen boeren)
+// ---------------------------------------------------------------------------
+
+export const LEVY = {
+  /** Hoogstens dit deel van de bevolking van een nederzetting kan opgeroepen worden. */
+  raiseFraction: 0.35,
+  /** Maximale heerban per nederzetting, per niveau (gehucht, dorp, stad). */
+  maxPerTier: [30, 80, 160],
+  /** Zoveel inwoners blijven altijd thuis. */
+  minPopLeft: 20,
+  /** Moraal van een net opgeroepen heerban. */
+  startMorale: 0.75,
+  /** Na het ontbinden kan een nederzetting zo lang geen nieuwe heerban leveren (s). */
+  cooldownSec: 45,
+};
+
+// ---------------------------------------------------------------------------
+// Opbrengst van het land
+// ---------------------------------------------------------------------------
+
+/**
+ * Elke bewerkte tegel binnen de invloed van een nederzetting levert dit per
+ * seconde op (bij 100% controle). Hoeveel tegels bewerkt worden hangt af van
+ * de bevolking: LAND.popPerTile inwoners per tegel. Opgeroepen boeren werken
+ * het land niet, dus een grote heerban kost je opbrengst.
+ */
+export const LAND_YIELD: Record<number, Cost> = {
+  0: { food: 0.012 },
+  1: { wood: 0.008, food: 0.003 },
+  2: { stone: 0.004, food: 0.005, iron: 0.001 },
+  3: {},
+  4: { food: 0.004 },
+  5: {},
+  6: {},
+  7: { food: 0.006, gold: 0.003 },
+};
+export const LAND = {
+  popPerTile: 2,
+  fertileFood: 0.012,
+  coastFood: 0.004,
+  goldVein: 0.015,
+  /** Hoe vaak (s) de bewerkte tegels per nederzetting opnieuw geteld worden. */
+  cacheSec: 5,
+};
+
+// ---------------------------------------------------------------------------
+// Diplomatie
+// ---------------------------------------------------------------------------
+
+export const DIPLOMACY = {
+  /** Wapenstilstand na een vrede (s): geen oorlog verklaren. */
+  truceSec: 180,
+  /** Mening van het slachtoffer over wie oorlog verklaart. */
+  declareOpinion: -45,
+  /** Mening van alle anderen over een agressor. */
+  aggressorOpinion: -6,
+  giftGold: 100,
+  giftOpinion: 12,
+  /** Mening drijft per seconde naar de basiswaarde. */
+  opinionDriftPerSec: 0.05,
+  borderOpinion: -10,
+  allyOpinion: 25,
+  warOpinion: -40,
+  allianceMinOpinion: 30,
+  /** Oorlogsscore. */
+  scorePerTile: 0.04,
+  scorePerSettlement: [6, 14, 24],
+  scoreCapital: 15,
+  scorePerSoldier: 0.04,
+  /** AI vraagt/aanvaardt vrede bij dit scoreverschil. */
+  aiPeaceScore: 18,
+  /** Na zoveel seconden oorlog zonder duidelijke winnaar wil de AI vrede. */
+  aiStalemateSec: 480,
+  /** Schatting bij vrede: goud per punt scoreverschil (verliezer betaalt). */
+  tributePerScore: 8,
+  /** Een aanbod vervalt na zoveel seconden. */
+  offerSec: 45,
+};
+
+/** Versterkingen die naar een leger marcheren, voegen zich binnen deze afstand bij. */
+export const REINFORCE = { joinRange: 1.8 };
 
 // ---------------------------------------------------------------------------
 // Gevecht
@@ -653,6 +741,8 @@ export const AI = {
   maxHamletGap: 30,
   /** Vanaf welke seconde AI's mogen aanvallen (rustige opening). */
   peaceSeconds: 150,
+  /** Om de hoeveel seconden de AI aan diplomatie denkt. */
+  diploEverySec: 6,
   /** Grensoorlog: hoe lang een veldleger aan het front blijft (s) en hoe ver het zoekt. */
   raidSeconds: 90,
   raidRange: 30,

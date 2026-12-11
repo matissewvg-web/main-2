@@ -7,7 +7,7 @@ import {
   BUILDINGS,
   CASTLE,
   SETTLEMENT_TIERS,
-  START_GARRISON_MILITIA,
+  START_GARRISON_LEVY,
   START_LAND_RADIUS,
   START_POP,
   T,
@@ -34,14 +34,18 @@ import {
   tickContested,
   tickFront,
   tickMovement,
+  tickOrders,
   tickRecruitment,
   tickSieges,
   tickSupply,
 } from './armies';
 import { tickBuildings } from './buildings';
-import { economyTick, isActive } from './economy';
+import { aiDiplomacy, recomputeRelations, tickDiplomacy } from './diplomacy';
+import { economyTick, isActive, tickLand } from './economy';
+import { tickFronts } from './fronts';
+import { reconcileLevies } from './levy';
 import { NameGen } from './names';
-import { Building, GameState, Settlement, armyPos, createState, log, newId } from './state';
+import { Building, GameState, Settlement, armyPos, atWar, createState, log, newId } from './state';
 import { claimAround, controlPass, recomputeSupply, recomputeSupport, recomputeZones, tickExpansions } from './territory';
 
 export interface NewGameOptions {
@@ -70,6 +74,11 @@ function addSettlement(s: GameState, names: NameGen, x: number, y: number, owner
     queue: [],
     garrisonId: -1,
     capturedTicks: 0,
+    levied: 0,
+    levyCooldown: 0,
+    landYield: { food: 0, wood: 0, stone: 0, iron: 0, gold: 0 },
+    landWorked: 0,
+    landTiles: 0,
   };
   s.settlements.push(st);
   s.map.settlement[s.map.idx(x, y)] = st.id + 1;
@@ -123,7 +132,8 @@ export function newGame(opts: NewGameOptions): GameState {
     f.capitalId = st.id;
     claimAround(s, p.x, p.y, START_LAND_RADIUS, fid, TERRITORY.controlMax);
     const g = ensureGarrison(s, 'settlement', st.id);
-    g.comp[U.militia] = START_GARRISON_MILITIA;
+    g.comp[U.levy] = START_GARRISON_LEVY;
+    st.levied = START_GARRISON_LEVY;
     // Startgebouwen: een boerderij (bij voorkeur op vruchtbare grond) en een houthakkershut.
     let farm: [number, number] | null = null;
     let lumber: [number, number] | null = null;
@@ -152,6 +162,7 @@ export function newGame(opts: NewGameOptions): GameState {
         buildOrderIndex: 0,
         raidUntil: 0,
         campaign: null,
+        nextDiplo: Math.round((AI.peaceSeconds * 0.5 + k * 7) * TICK_RATE),
       };
     }
   });
@@ -167,6 +178,8 @@ export function newGame(opts: NewGameOptions): GameState {
   recomputeSupply(s);
   recomputeZones(s);
   s.influenceDirty = false;
+  tickLand(s, true);
+  recomputeRelations(s);
   updateVisibility(s);
   log(s, playerId, 'Welkom! Breid uit, bouw je economie en verdedig je hoofdstad.');
   return s;
@@ -187,6 +200,11 @@ export function step(s: GameState): void {
 
   tickBuildings(s);
   tickRecruitment(s);
+  tickLand(s);
+  if (sub === 1 || sub === 6) {
+    tickOrders(s);
+    tickFronts(s);
+  }
   tickExpansions(s);
   const grid = buildGrid(s);
   tickCombat(s, grid);
@@ -199,10 +217,16 @@ export function step(s: GameState): void {
   if (sub === 0) {
     economyTick(s, 1);
     tickSupply(s, 1);
+    tickDiplomacy(s);
+    reconcileLevies(s);
     checkFactions(s);
   }
   if (sub % 5 === 2) updateVisibility(s);
-  for (const f of s.factions) if (f.alive && f.ai && s.tick >= f.ai.nextThink) aiThink(s, f);
+  for (const f of s.factions) {
+    if (!f.alive || !f.ai) continue;
+    if (s.tick >= f.ai.nextThink) aiThink(s, f);
+    if (s.tick >= f.ai.nextDiplo) aiDiplomacy(s, f);
+  }
 }
 
 function checkFactions(s: GameState): void {
@@ -280,6 +304,14 @@ export function updateVisibility(s: GameState): void {
       for (let dy = -2; dy <= 2 && !vis; dy++)
         for (let dx = -2; dx <= 2 && !vis; dx++)
           if (m.inBounds(cx + dx, cy + dy) && m.owner[m.idx(cx + dx, cy + dy)] === pid) vis = true;
+    }
+    // Melding: vijandelijk leger (in oorlog) duikt op in eigen land.
+    if (vis && !a.visible && pid && a.owner && a.garrisonOf < 0 && atWar(s, pid, a.owner) && s.tick - a.spottedTick > 60 * TICK_RATE) {
+      const i = m.idx(a.x, a.y);
+      if (m.owner[i] === pid || s.supportDist[i] === 0) {
+        a.spottedTick = s.tick;
+        log(s, pid, `Vijand gezien: ${s.factions[a.owner].name}, ~${Math.round(armySize(a))} man.`, a.x, a.y);
+      }
     }
     a.visible = vis;
   }

@@ -198,6 +198,17 @@ export function drawUnitGlyph(ctx: CanvasRenderingContext2D, unit: number, x: nu
       ctx.stroke();
       ctx.fillRect(2.5, 0.5, 3, 2.5);
       break;
+    case 9: // heerban: zeis
+      ctx.moveTo(-1, 5);
+      ctx.lineTo(1, -5);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(1, -5);
+      ctx.quadraticCurveTo(-3, -5.5, -5, -2);
+      ctx.quadraticCurveTo(-2.5, -3.6, 0.8, -3.6);
+      ctx.closePath();
+      ctx.fill();
+      break;
   }
   ctx.restore();
 }
