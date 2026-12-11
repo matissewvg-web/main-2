@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { GRANARY, MAP_TYPES, PRODUCTION, SUPPLY, T, TERRAIN, TERRITORY, U } from '../src/config/balance';
-import { armySpeed, createArmy, recruit, tickRecruitment, tickSupply } from '../src/sim/armies';
+import { armySpeed, createArmy, tickSupply } from '../src/sim/armies';
 import { canPlace } from '../src/sim/buildings';
 import { casualties, makeSide } from '../src/sim/combat';
 import { buildingOutput } from '../src/sim/economy';
@@ -66,17 +66,6 @@ describe('terrein per eenheidsklasse', () => {
 });
 
 describe('nieuwe gebouwen', () => {
-  it('visserij: alleen aan het water, meer water = meer vis', () => {
-    const s = flatState();
-    addSettlement(s, 1, 20, 20);
-    expect(canPlace(s, 1, 'fishery', 22, 20, false).ok).toBe(false);
-    s.map.terrain[s.map.idx(23, 20)] = T.Water;
-    expect(canPlace(s, 1, 'fishery', 22, 20, false).ok).toBe(true);
-    const f = addBuilding(s, 1, 'fishery', 22, 20);
-    const little = buildingOutput(s, f).food;
-    for (let y = 18; y <= 22; y++) s.map.terrain[s.map.idx(24, y)] = T.Water;
-    expect(buildingOutput(s, f).food).toBeGreaterThan(little + PRODUCTION.fishPerWaterTile * 4);
-  });
 
   it('akkerbouw: boerderijen naast elkaar leveren meer op', () => {
     const s = flatState();
@@ -112,25 +101,6 @@ describe('nieuwe gebouwen', () => {
     expect(canPlace(s, 1, 'granary', 66 + GRANARY.minSpacing - 2, 10, false).ok).toBe(false);
   });
 
-  it('herberg: sneller rekruteren', () => {
-    const run = (tavern: boolean) => {
-      const s = flatState();
-      const st = addSettlement(s, 1, 20, 20);
-      addBuilding(s, 1, 'barracks', 22, 20);
-      if (tavern) addBuilding(s, 1, 'tavern', 21, 22);
-      s.factions[1].res.food = 999;
-      s.factions[1].res.gold = 999;
-      recruit(s, st, 'militia');
-      let ticks = 0;
-      while (st.queue.length && ticks < 1000) {
-        s.tick++;
-        tickRecruitment(s);
-        ticks++;
-      }
-      return ticks;
-    };
-    expect(run(true)).toBeLessThan(run(false));
-  });
 });
 
 describe('opstand', () => {

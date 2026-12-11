@@ -3,6 +3,7 @@
  * ze werken je land niet meer zolang ze onder de wapens zijn. Een echt leger
  * vraagt kazernes en beroepssoldaten.
  */
+import { tr } from '../i18n';
 import { LEVY, TICK_RATE, U, UNIT_COUNT } from '../config/balance';
 import { createArmy, removeArmy, sendReinforcement } from './armies';
 import { Army, GameState, Settlement, emptyComp, getArmy, log } from './state';
@@ -14,10 +15,10 @@ export function levyAvailable(s: GameState, st: Settlement): number {
 }
 
 export function canRaiseLevy(s: GameState, st: Settlement): { ok: boolean; reason: string; n: number } {
-  if (st.levyCooldown > s.tick) return { ok: false, reason: `Boeren rusten nog ${Math.ceil((st.levyCooldown - s.tick) / TICK_RATE)} s`, n: 0 };
-  if (st.capturedTicks > 0) return { ok: false, reason: 'Pas veroverd: geen trouwe boeren', n: 0 };
+  if (st.levyCooldown > s.tick) return { ok: false, reason: tr(`Boeren rusten nog ${Math.ceil((st.levyCooldown - s.tick) / TICK_RATE)} s`, `Peasants are resting for ${Math.ceil((st.levyCooldown - s.tick) / TICK_RATE)} s`), n: 0 };
+  if (st.capturedTicks > 0) return { ok: false, reason: tr('Pas veroverd: geen trouwe boeren', 'Recently conquered: no loyal peasants'), n: 0 };
   const n = levyAvailable(s, st);
-  if (n < 5) return { ok: false, reason: 'Te weinig boeren', n };
+  if (n < 5) return { ok: false, reason: tr('Te weinig boeren', 'Too few peasants'), n };
   return { ok: true, reason: '', n };
 }
 
@@ -29,7 +30,7 @@ export function raiseLevy(s: GameState, st: Settlement): Army | null {
   comp[U.levy] = c.n;
   const a = createArmy(s, st.owner, st.x, st.y, comp);
   a.morale = LEVY.startMorale;
-  a.name = `Heerban van ${st.name}`;
+  a.name = tr(`Heerban van ${st.name}`, `Levy of ${st.name}`);
   a.stance = 'hold';
   st.pop -= c.n;
   st.levied += c.n;
@@ -43,7 +44,7 @@ export function raiseLevy(s: GameState, st: Settlement): Army | null {
 export function raiseAllLevies(s: GameState, fid: number): number {
   let n = 0;
   for (const st of s.settlements) if (st.owner === fid && raiseLevy(s, st)) n++;
-  if (n && fid === s.playerId) log(s, fid, `De heerban van ${n} nederzetting(en) is opgeroepen.`);
+  if (n && fid === s.playerId) log(s, fid, tr(`De heerban van ${n} nederzetting(en) is opgeroepen.`, `The levy of ${n} settlement(s) has been raised.`));
   return n;
 }
 
@@ -63,9 +64,9 @@ export function isLevyArmy(a: Army): boolean {
  * nederzettingen (naar verhouding van wie er opgeroepen werd).
  */
 export function canDisband(s: GameState, a: Army): { ok: boolean; reason: string } {
-  if (a.comp[U.levy] < 0.5) return { ok: false, reason: 'Geen heerban in dit leger' };
-  if (a.inCombat) return { ok: false, reason: 'In gevecht' };
-  if (s.map.owner[s.map.idx(a.x, a.y)] !== a.owner) return { ok: false, reason: 'Alleen op eigen land' };
+  if (a.comp[U.levy] < 0.5) return { ok: false, reason: tr('Geen heerban in dit leger', 'No levy in this army') };
+  if (a.inCombat) return { ok: false, reason: tr('In gevecht', 'In combat') };
+  if (s.map.owner[s.map.idx(a.x, a.y)] !== a.owner) return { ok: false, reason: tr('Alleen op eigen land', 'Only on your own land') };
   return { ok: true, reason: '' };
 }
 

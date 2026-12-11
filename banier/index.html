@@ -24,30 +24,31 @@
     <div id="menu" class="overlay">
       <div class="box">
         <h1>BANIER</h1>
-        <p class="sub">Middeleeuwse territoriumstrategie. Niet het grootste rijk wint, maar het slimste.</p>
-        <label>Seed <span class="row"><input id="seed" /><button data-menu="random" title="Willekeurige seed">⟳</button></span></label>
-        <label>Facties: <b id="factions-label">8</b><input id="factions" type="range" min="2" max="8" /></label>
-        <label>Kaart <select id="maptype"></select></label>
+        <p class="sub" data-en="Medieval territory strategy. Not the largest realm wins, but the smartest.">Middeleeuwse territoriumstrategie. Niet het grootste rijk wint, maar het slimste.</p>
+        <label><span>Taal / Language</span> <select id="lang"><option value="nl">Nederlands</option><option value="en">English</option></select></label>
+        <label>Seed <span class="row"><input id="seed" /><button data-menu="random" title="Willekeurige seed" data-en-title="Random seed">⟳</button></span></label>
+        <label><span><span data-en="Factions:">Facties:</span> <b id="factions-label">8</b></span><input id="factions" type="range" min="2" max="8" /></label>
+        <label><span data-en="Map">Kaart</span> <select id="maptype"></select></label>
         <p class="muted small" id="maptype-desc"></p>
-        <label>Moeilijkheid <select id="difficulty"></select></label>
-        <label>Jouw huis
+        <label><span data-en="Difficulty">Moeilijkheid</span> <select id="difficulty"></select></label>
+        <label><span data-en="Your house">Jouw huis</span>
           <select id="color">
-            <option value="1">Huis Valcke (rood)</option>
-            <option value="2">Huis Aerden (blauw)</option>
-            <option value="3">Huis Gruyter (goud)</option>
-            <option value="4">Huis Mertens (groen)</option>
-            <option value="5">Huis Dornick (paars)</option>
-            <option value="6">Huis Lanoy (oranje)</option>
-            <option value="7">Huis Strael (blauwgroen)</option>
-            <option value="8">Huis Brabe (wit)</option>
+            <option value="1" data-en="House Valcke (red)">Huis Valcke (rood)</option>
+            <option value="2" data-en="House Aerden (blue)">Huis Aerden (blauw)</option>
+            <option value="3" data-en="House Gruyter (gold)">Huis Gruyter (goud)</option>
+            <option value="4" data-en="House Mertens (green)">Huis Mertens (groen)</option>
+            <option value="5" data-en="House Dornick (purple)">Huis Dornick (paars)</option>
+            <option value="6" data-en="House Lanoy (orange)">Huis Lanoy (oranje)</option>
+            <option value="7" data-en="House Strael (teal)">Huis Strael (blauwgroen)</option>
+            <option value="8" data-en="House Brabe (white)">Huis Brabe (wit)</option>
           </select>
         </label>
-        <button class="big" data-menu="start">Ten strijde</button>
-        <p class="muted">Tip: druk F1 in het spel voor uitleg.</p>
+        <button class="big" data-menu="start" data-en="To battle">Ten strijde</button>
+        <p class="muted" data-en="Tip: press F1 in game for help.">Tip: druk F1 in het spel voor uitleg.</p>
       </div>
     </div>
 
-    <div id="loading" class="overlay hidden"><div class="box"><h2>Het land wordt in kaart gebracht…</h2></div></div>
+    <div id="loading" class="overlay hidden"><div class="box"><h2 data-en="Mapping the land…">Het land wordt in kaart gebracht…</h2></div></div>
     <div id="endscreen" class="overlay hidden"><div class="box"></div></div>
 
     <div id="help" class="overlay hidden">
@@ -58,7 +59,7 @@
             <h3>Doel</h3>
             <p>Versla alle andere huizen, of beheers 55% van het land.</p>
             <h3>Territorium</h3>
-            <p><b>Neutraal land</b> neem je met <b>Uitbreiden</b>: kies een pakket (voedsel + goud + kolonisten) en klik in de richting waarin je wil groeien. De grens kruipt vooruit, trager door bos, heuvels en moeras, en stopt bij bergen en rivieren zonder pas, doorwaadbare plaats of brug.</p>
+            <p><b>Neutraal land</b> neem je met <b>Uitbreiden</b>: betaal voedsel, goud en kolonisten en klik in de richting waarin je wil groeien. De grens kruipt vooruit, trager door bos, heuvels en moeras, en stopt bij bergen en rivieren zonder pas, doorwaadbare plaats of brug.</p>
             <p><b>Vijandelijk land</b> neem je alleen met legers. Een leger in <b>Aanvallen</b> drukt op de grens. De druk hangt af van de echte eenheden: aanval, aantal, moraal, terrein en counters, tegen wat de vijand in dat stuk front heeft staan.</p>
             <p>Land ver van je nederzettingen, torens en burchten verliest controle en kan neutraal worden.</p>
             <h3>Heerban en beroepsleger</h3>
@@ -76,7 +77,7 @@
             <h3>Linies en offensieven</h3>
             <p>Selecteer legers en teken een <b>linie</b> (L, klik punten, Enter). De legers verdelen zich gelijkmatig en houden stand. Met <b>Plan</b> teken je een offensiefpijl; <b>Uitvoeren</b> stuurt alle legers van de linie naast elkaar langs de pijl in de aanval. Daarna schuift de linie op. Rechtsklik op een vijandelijk leger om het te <b>achtervolgen</b>, op een eigen leger om het te <b>versterken</b>. ★ Rekruten hierheen: nieuwe soldaten marcheren naar dat leger.</p>
             <h3>Diplomatie (P)</h3>
-            <p>Iedereen begint in vrede: vredesland mag je niet in. Verklaar oorlog, sluit vrede (met of zonder schatting), bondgenootschappen en geschenken. Bondgenoten komen elkaar te hulp. De AI verklaart zwakke buren de oorlog, eist schatting en vraagt vrede als het verliest. Vijandelijke legers die je ziet, blijven nog even als ‘laatst gezien’ op de kaart.</p>
+            <p>Iedereen begint in vrede: vredesland mag je niet in. Verklaar oorlog, sluit vrede (de verliezer betaalt volgens de oorlogsscore) en bondgenootschappen. Bondgenoten komen elkaar te hulp. De AI verklaart zwakke buren de oorlog en vraagt vrede als het verliest. Vijandelijke legers die je ziet, blijven nog even als ‘laatst gezien’ op de kaart.</p>
             <h3>Belegering</h3>
             <p>Stenen muren en burchten beschadig je alleen met stormrammen en trebuchets (belegeringswerkplaats in een stad). Een nederzetting val je pas als de muur kapot is en het garnizoen verslagen.</p>
             <h3>Besturing</h3>

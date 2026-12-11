@@ -4,6 +4,7 @@
  * pijl: bij uitvoering trekken de legers naast elkaar langs de pijl en vallen
  * aan. Daarna schuift de linie mee naar het einde van de pijl.
  */
+import { tr } from '../i18n';
 import { armySize, orderMove } from './armies';
 import { Army, Front, GameState, armyPos, log, newId } from './state';
 
@@ -76,7 +77,7 @@ export function frontArmies(s: GameState, f: Front): Army[] {
 
 export function createFront(s: GameState, owner: number, points: Pt[]): Front {
   const n = s.fronts.filter((f) => f.owner === owner).length;
-  const f: Front = { id: newId(s), owner, name: `Linie ${n + 1}`, points: points.map((p) => ({ x: p.x, y: p.y })), armies: [], plan: null, attacking: false };
+  const f: Front = { id: newId(s), owner, name: tr(`Linie ${n + 1}`, `Line ${n + 1}`), points: points.map((p) => ({ x: p.x, y: p.y })), armies: [], plan: null, attacking: false };
   s.fronts.push(f);
   return f;
 }
@@ -138,7 +139,7 @@ export function executePlan(s: GameState, f: Front): boolean {
     a.waypoints = lane.map((p) => ({ x: Math.round(p.x), y: Math.round(p.y) }));
   });
   f.attacking = true;
-  log(s, f.owner, `${f.name}: offensief begint (${n} leger${n > 1 ? 's' : ''}).`);
+  log(s, f.owner, tr(`${f.name}: offensief begint (${n} leger${n > 1 ? 's' : ''}).`, `${f.name}: offensive begins (${n} arm${n > 1 ? 'ies' : 'y'}).`));
   return true;
 }
 
@@ -187,7 +188,7 @@ export function tickFronts(s: GameState): void {
         f.points = f.points.map((p) => ({ x: p.x + dx, y: p.y + dy }));
         f.plan = null;
         f.attacking = false;
-        log(s, f.owner, `${f.name}: offensief voltooid, de linie is opgeschoven.`);
+        log(s, f.owner, tr(`${f.name}: offensief voltooid, de linie is opgeschoven.`, `${f.name}: offensive complete, the line has moved forward.`));
       }
       continue;
     }

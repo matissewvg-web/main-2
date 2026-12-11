@@ -48,13 +48,13 @@ describe('uitbreiden in neutraal land', () => {
     refresh(s);
     s.factions[1].res.food = 9999;
     s.factions[1].res.gold = 9999;
-    startExpansion(s, 1, 2, 50, 15);
+    startExpansion(s, 1, 0, 50, 15);
     runExpansion(s, 600);
     for (let y = 0; y < 30; y++) for (let x = 20; x < 60; x++) expect(s.map.owner[s.map.idx(x, y)]).toBe(0);
     // Met een doorwaadbare plaats en een pas komt de grens er wel door.
     s.map.flags[s.map.idx(20, 15)] |= F.Ford;
     s.map.flags[s.map.idx(21, 15)] |= F.Pass;
-    startExpansion(s, 1, 2, 50, 15);
+    startExpansion(s, 1, 0, 50, 15);
     runExpansion(s, 600);
     let beyond = 0;
     for (let y = 0; y < 30; y++) for (let x = 22; x < 60; x++) if (s.map.owner[s.map.idx(x, y)] === 1) beyond++;
@@ -73,8 +73,8 @@ describe('uitbreiden in neutraal land', () => {
     }
     const p0 = plain.factions[1].landTiles;
     const f0 = forest.factions[1].landTiles;
-    startExpansion(plain, 1, 1, 60, 20);
-    startExpansion(forest, 1, 1, 60, 20);
+    startExpansion(plain, 1, 0, 60, 20);
+    startExpansion(forest, 1, 0, 60, 20);
     runExpansion(plain, 400);
     runExpansion(forest, 400);
     expect(plain.factions[1].landTiles - p0).toBeGreaterThan((forest.factions[1].landTiles - f0) * 1.7);

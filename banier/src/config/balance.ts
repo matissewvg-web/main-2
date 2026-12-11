@@ -212,9 +212,7 @@ export const TERRITORY = {
 /** Uitbreidingspakketten (neutraal land). */
 export const EXPANSION = {
   packages: [
-    { name: 'Klein', cost: { food: 80, gold: 30 } as Cost, colonists: 4, points: 120 },
-    { name: 'Middel', cost: { food: 180, gold: 70 } as Cost, colonists: 10, points: 320 },
-    { name: 'Groot', cost: { food: 360, gold: 140 } as Cost, colonists: 20, points: 700 },
+    { name: 'Uitbreiden', cost: { food: 180, gold: 70 } as Cost, colonists: 10, points: 320 },
   ],
   /** Maximaal aantal (vlakte-)tegels per seconde per uitbreiding. */
   tilesPerSec: 16,
@@ -288,18 +286,14 @@ export type BuildingType =
   | 'ironmine'
   | 'goldmine'
   | 'market'
-  | 'mill'
   | 'barracks'
   | 'range'
   | 'stable'
   | 'smithy'
   | 'siegeworks'
-  | 'church'
   | 'tower'
   | 'castle'
-  | 'fishery'
-  | 'granary'
-  | 'tavern';
+  | 'granary';
 
 /** Terreinregels; de code in sim/buildings.ts voert ze uit. */
 export type PlacementRule =
@@ -335,17 +329,13 @@ export const BUILDINGS: Record<BuildingType, BuildingDef> = {
   ironmine: { name: 'IJzermijn', cost: { wood: 70, stone: 30, gold: 30 }, buildTime: 12, rule: 'hillsOrMountainEdge', produces: { iron: 0.55 }, usesSlot: true, hp: 160, description: 'IJzer. +100% op een ijzerader.' },
   goldmine: { name: 'Goudmijn', cost: { wood: 80, stone: 60, gold: 40 }, buildTime: 15, rule: 'goldVein', produces: { gold: 1.6 }, usesSlot: true, hp: 160, description: 'Goud. Alleen op een goudader.' },
   market: { name: 'Markt', cost: { wood: 100, stone: 40, gold: 60 }, buildTime: 14, rule: 'inVillage', produces: { gold: 1.1 }, usesSlot: true, hp: 150, description: 'Goud + handel: extra goud per andere eigen markt.' },
-  mill: { name: 'Molen', cost: { wood: 80, stone: 20, gold: 30 }, buildTime: 10, rule: 'plainsOrRiver', usesSlot: true, hp: 120, description: '+25% voedsel per niveau voor boerderijen binnen 5 tegels.' },
   barracks: { name: 'Kazerne', cost: { wood: 90, stone: 20, gold: 40 }, buildTime: 12, rule: 'land', usesSlot: true, hp: 200, description: 'Militie, speerdragers, zwaardvechters.' },
   range: { name: 'Schuttersbaan', cost: { wood: 110, gold: 50 }, buildTime: 12, rule: 'land', usesSlot: true, hp: 160, description: 'Boogschutters, kruisboogschutters.' },
   stable: { name: 'Stal', cost: { wood: 120, stone: 30, gold: 80 }, buildTime: 15, rule: 'land', usesSlot: true, hp: 180, description: 'Verkenners, ridders.' },
   smithy: { name: 'Smidse', cost: { wood: 80, stone: 60, gold: 60 }, buildTime: 14, rule: 'land', usesSlot: true, hp: 200, description: 'Upgrades voor wapens en harnassen.' },
   siegeworks: { name: 'Belegeringswerkplaats', cost: { wood: 200, stone: 60, gold: 120 }, buildTime: 20, rule: 'inTown', usesSlot: true, hp: 220, description: 'Stormram en trebuchet. Alleen in een stad.' },
-  church: { name: 'Kerk', cost: { wood: 60, stone: 120, gold: 80 }, buildTime: 18, rule: 'land', usesSlot: true, hp: 250, description: 'Moraal + bevolkingsgroei, minder onrust.' },
   tower: { name: 'Wachttoren', cost: { wood: 60, stone: 40 }, buildTime: 10, rule: 'land', usesSlot: false, hp: 300, description: 'Zicht, kleine verdedigingsbonus en invloed.' },
-  fishery: { name: 'Visserij', cost: { wood: 50, gold: 15 }, buildTime: 8, rule: 'nearWater', produces: { food: 0.8 }, usesSlot: true, hp: 100, description: 'Voedsel uit zee, meer of rivier: meer water in de buurt = meer vis.' },
   granary: { name: 'Voorraadschuur', cost: { wood: 80, stone: 20, gold: 30 }, buildTime: 10, rule: 'land', usesSlot: false, hp: 220, description: 'Bevoorradingspunt: verlengt de bevoorrading naar het front, legers vlakbij herstellen sneller.' },
-  tavern: { name: 'Herberg', cost: { wood: 70, stone: 20, gold: 40 }, buildTime: 10, rule: 'inVillage', produces: { gold: 0.5 }, usesSlot: true, hp: 120, description: 'Goud, sneller rekruteren in deze nederzetting en minder onrust.' },
   castle: { name: 'Burcht', cost: { wood: 150, stone: 250, gold: 150 }, buildTime: 30, rule: 'land', usesSlot: false, hp: 1500, description: 'Garnizoen, grote verdedigingsbonus en invloed. Alleen in te nemen met belegering.' },
 };
 
@@ -359,10 +349,8 @@ export const PRODUCTION = {
   stoneFieldBonus: 1.8,
   ironVeinBonus: 2.0,
   /** Hout per bostegel binnen 2 tegels van een houthakkershut. */
-  woodPerForestTile: 0.12,
   woodForestCap: 14,
-  millRadius: 5,
-  millBonusPerLevel: 0.25,
+  woodPerForestTile: 0.12,
   /** Extra goud per seconde per andere eigen markt (handel). */
   tradePerMarket: 0.35,
   tradeMaxPartners: 6,
@@ -376,9 +364,6 @@ export const PRODUCTION = {
   /** Akkerbouw: +X per andere boerderij binnen 2 tegels (max farmClusterMax). */
   farmClusterBonus: 0.08,
   farmClusterMax: 3,
-  /** Visserij: voedsel per water-/riviertegel binnen 2 tegels. */
-  fishPerWaterTile: 0.11,
-  fishWaterCap: 14,
 };
 
 /** Voorraadschuur: bevoorradingsbron. */
@@ -391,26 +376,6 @@ export const GRANARY = {
   minSpacing: 9,
   /** Invloed (land vasthouden) rond de schuur. */
   influence: 3,
-};
-
-/** Herberg. */
-export const TAVERN = { recruitSpeedPerLevel: 0.25, unrestReductionPerSec: 0.002, radius: 6 };
-
-/** Markt: verkoopprijs in goud per eenheid (alleen met een markt). */
-export const MARKET_PRICES: Partial<Record<ResKey, number>> = {
-  food: 0.2,
-  wood: 0.25,
-  stone: 0.3,
-  iron: 0.6,
-};
-/** Hoeveel je per klik verkoopt. */
-export const MARKET_LOT = 100;
-
-export const CHURCH = {
-  popGrowthBonus: 0.35,
-  moraleRegenBonus: 0.01,
-  unrestReductionPerSec: 0.004,
-  radius: 10,
 };
 
 /** Wachttoren en burcht: invloed, zicht en verdediging per niveau (index = niveau). */
@@ -573,8 +538,6 @@ export const DIPLOMACY = {
   declareOpinion: -45,
   /** Mening van alle anderen over een agressor. */
   aggressorOpinion: -6,
-  giftGold: 100,
-  giftOpinion: 12,
   /** Mening drijft per seconde naar de basiswaarde. */
   opinionDriftPerSec: 0.05,
   borderOpinion: -10,

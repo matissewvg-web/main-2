@@ -3,6 +3,7 @@
  * eisen en de mening die facties over elkaar hebben. Iedereen begint in vrede;
  * oorlog moet verklaard worden. Neutrale gehuchten mogen altijd aangevallen worden.
  */
+import { tr } from '../i18n';
 import { AI, DIPLOMACY, TICK_RATE, U } from '../config/balance';
 import { GameState, REL, allied, atWar, log, newId, relation, setRelation, Faction, DiploOffer } from './state';
 
@@ -70,12 +71,12 @@ function announce(s: GameState, a: number, b: number, text: string): void {
 // ---------------------------------------------------------------------------
 
 export function canDeclareWar(s: GameState, a: number, b: number): { ok: boolean; reason: string } {
-  if (!a || !b || a === b) return { ok: false, reason: 'Ongeldig' };
-  if (!s.factions[b]?.alive) return { ok: false, reason: 'Deze factie bestaat niet meer' };
-  if (atWar(s, a, b)) return { ok: false, reason: 'Al in oorlog' };
-  if (allied(s, a, b)) return { ok: false, reason: 'Eerst het bondgenootschap opzeggen' };
+  if (!a || !b || a === b) return { ok: false, reason: tr('Ongeldig', 'Invalid') };
+  if (!s.factions[b]?.alive) return { ok: false, reason: tr('Deze factie bestaat niet meer', 'This faction no longer exists') };
+  if (atWar(s, a, b)) return { ok: false, reason: tr('Al in oorlog', 'Already at war') };
+  if (allied(s, a, b)) return { ok: false, reason: tr('Eerst het bondgenootschap opzeggen', 'Break the alliance first') };
   const t = truceLeft(s, a, b);
-  if (t > 0) return { ok: false, reason: `Wapenstilstand nog ${Math.ceil(t)} s` };
+  if (t > 0) return { ok: false, reason: tr(`Wapenstilstand nog ${Math.ceil(t)} s`, `Truce for another ${Math.ceil(t)} s`) };
   return { ok: true, reason: '' };
 }
 
@@ -95,22 +96,22 @@ export function declareWar(s: GameState, a: number, b: number): boolean {
   startWar(s, a, b);
   addOpinion(s, b, a, DIPLOMACY.declareOpinion);
   for (const f of s.factions) if (f.alive && f.id && f.id !== a && f.id !== b) addOpinion(s, f.id, a, DIPLOMACY.aggressorOpinion);
-  announce(s, a, b, `⚔ ${fname(s, a)} verklaart ${fname(s, b)} de oorlog!`);
+  announce(s, a, b, tr(`⚔ ${fname(s, a)} verklaart ${fname(s, b)} de oorlog!`, `⚔ ${fname(s, a)} declares war on ${fname(s, b)}!`));
   // Bondgenoten van de verdediger komen te hulp, die van de aanvaller doen mee.
   for (const c of alliesOf(s, b)) {
     if (c === a || allied(s, c, a) || atWar(s, c, a)) continue;
     if (s.factions[c].ai && opinion(s, c, b) > -10) {
       startWar(s, c, a);
-      announce(s, c, a, `${fname(s, c)} komt bondgenoot ${fname(s, b)} te hulp tegen ${fname(s, a)}.`);
+      announce(s, c, a, tr(`${fname(s, c)} komt bondgenoot ${fname(s, b)} te hulp tegen ${fname(s, a)}.`, `${fname(s, c)} comes to the aid of its ally ${fname(s, b)} against ${fname(s, a)}.`));
     } else if (c === s.playerId) {
-      log(s, c, `Je bondgenoot ${fname(s, b)} wordt aangevallen door ${fname(s, a)} en vraagt je hulp (Diplomatie, P).`);
+      log(s, c, tr(`Je bondgenoot ${fname(s, b)} wordt aangevallen door ${fname(s, a)} en vraagt je hulp (Diplomatie, P).`, `Your ally ${fname(s, b)} is attacked by ${fname(s, a)} and asks for your help (Diplomacy, P).`));
     }
   }
   for (const c of alliesOf(s, a)) {
     if (c === b || allied(s, c, b) || atWar(s, c, b)) continue;
     if (s.factions[c].ai && opinion(s, c, a) >= DIPLOMACY.allianceMinOpinion * 0.5) {
       startWar(s, c, b);
-      announce(s, c, b, `${fname(s, c)} sluit zich aan bij de oorlog van ${fname(s, a)} tegen ${fname(s, b)}.`);
+      announce(s, c, b, tr(`${fname(s, c)} sluit zich aan bij de oorlog van ${fname(s, a)} tegen ${fname(s, b)}.`, `${fname(s, c)} joins the war of ${fname(s, a)} against ${fname(s, b)}.`));
     }
   }
   return true;
@@ -139,17 +140,17 @@ export function makePeace(s: GameState, a: number, b: number, gold = 0): boolean
     if (t && t.owner === other) ar.followId = -1;
   }
   for (const f of [s.factions[a], s.factions[b]]) if (f.ai && f.ai.targetSettlement >= 0 && s.settlements[f.ai.targetSettlement]?.owner === (f.id === a ? b : a)) f.ai.targetSettlement = -1;
-  const tail = amt >= 1 ? ` ${fname(s, payer)} betaalt ${Math.round(amt)} goud.` : '';
-  announce(s, a, b, `🕊 Vrede tussen ${fname(s, a)} en ${fname(s, b)}.${tail}`);
+  const tail = amt >= 1 ? tr(` ${fname(s, payer)} betaalt ${Math.round(amt)} goud.`, ` ${fname(s, payer)} pays ${Math.round(amt)} gold.`) : '';
+  announce(s, a, b, tr(`🕊 Vrede tussen ${fname(s, a)} en ${fname(s, b)}.${tail}`, `🕊 Peace between ${fname(s, a)} and ${fname(s, b)}.${tail}`));
   return true;
 }
 
 export function canAlly(s: GameState, a: number, b: number): { ok: boolean; reason: string } {
-  if (!a || !b || a === b || !s.factions[b]?.alive) return { ok: false, reason: 'Ongeldig' };
-  if (allied(s, a, b)) return { ok: false, reason: 'Al bondgenoten' };
-  if (atWar(s, a, b)) return { ok: false, reason: 'Eerst vrede sluiten' };
+  if (!a || !b || a === b || !s.factions[b]?.alive) return { ok: false, reason: tr('Ongeldig', 'Invalid') };
+  if (allied(s, a, b)) return { ok: false, reason: tr('Al bondgenoten', 'Already allies') };
+  if (atWar(s, a, b)) return { ok: false, reason: tr('Eerst vrede sluiten', 'Make peace first') };
   // Geen bondgenootschap met iemand die in oorlog is met een bondgenoot.
-  for (const c of alliesOf(s, a)) if (atWar(s, c, b)) return { ok: false, reason: `${fname(s, b)} is in oorlog met je bondgenoot ${fname(s, c)}` };
+  for (const c of alliesOf(s, a)) if (atWar(s, c, b)) return { ok: false, reason: tr(`${fname(s, b)} is in oorlog met je bondgenoot ${fname(s, c)}`, `${fname(s, b)} is at war with your ally ${fname(s, c)}`) };
   return { ok: true, reason: '' };
 }
 
@@ -158,7 +159,7 @@ export function formAlliance(s: GameState, a: number, b: number): boolean {
   setRelation(s, a, b, REL.Alliance);
   addOpinion(s, a, b, 10);
   addOpinion(s, b, a, 10);
-  announce(s, a, b, `🤝 ${fname(s, a)} en ${fname(s, b)} sluiten een bondgenootschap.`);
+  announce(s, a, b, tr(`🤝 ${fname(s, a)} en ${fname(s, b)} sluiten een bondgenootschap.`, `🤝 ${fname(s, a)} and ${fname(s, b)} form an alliance.`));
   return true;
 }
 
@@ -170,20 +171,7 @@ export function breakAlliance(s: GameState, a: number, b: number): boolean {
   const until = s.tick + Math.round(DIPLOMACY.truceSec * 0.5 * TICK_RATE);
   s.diplo.truceUntil[a * n + b] = until;
   s.diplo.truceUntil[b * n + a] = until;
-  announce(s, a, b, `${fname(s, a)} zegt het bondgenootschap met ${fname(s, b)} op.`);
-  return true;
-}
-
-export function canGift(s: GameState, a: number, b: number): boolean {
-  return !!a && !!b && a !== b && s.factions[a].res.gold >= DIPLOMACY.giftGold && s.factions[b].alive;
-}
-
-export function sendGift(s: GameState, a: number, b: number): boolean {
-  if (!canGift(s, a, b)) return false;
-  s.factions[a].res.gold -= DIPLOMACY.giftGold;
-  s.factions[b].res.gold += DIPLOMACY.giftGold;
-  addOpinion(s, b, a, DIPLOMACY.giftOpinion * (atWar(s, a, b) ? 0.5 : 1));
-  announce(s, a, b, `${fname(s, a)} schenkt ${DIPLOMACY.giftGold} goud aan ${fname(s, b)}.`);
+  announce(s, a, b, tr(`${fname(s, a)} zegt het bondgenootschap met ${fname(s, b)} op.`, `${fname(s, a)} breaks its alliance with ${fname(s, b)}.`));
   return true;
 }
 
@@ -256,8 +244,8 @@ export function propose(s: GameState, from: number, to: number, kind: DiploOffer
     if (ok) applyOffer(s, { id: 0, from, to, kind, gold, expires: 0 });
     else {
       s.diplo.nextAsk[idx(s, from, to)] = s.tick + 90 * TICK_RATE;
-      const what = kind === 'peace' ? 'vrede' : kind === 'alliance' ? 'een bondgenootschap' : `${gold} goud schatting`;
-      log(s, from, `${ft.name} weigert ${what}.`);
+      const what = kind === 'peace' ? tr('vrede', 'peace') : kind === 'alliance' ? tr('een bondgenootschap', 'an alliance') : tr(`${gold} goud schatting`, `${gold} gold tribute`);
+      log(s, from, tr(`${ft.name} weigert ${what}.`, `${ft.name} refuses ${what}.`));
       if (kind === 'demand') addOpinion(s, to, from, -10);
     }
     return ok ? 'accepted' : 'declined';
@@ -268,14 +256,14 @@ export function propose(s: GameState, from: number, to: number, kind: DiploOffer
   const txt =
     kind === 'peace'
       ? gold > 0
-        ? `${ff.name} biedt vrede aan en betaalt ${gold} goud.`
+        ? tr(`${ff.name} biedt vrede aan en betaalt ${gold} goud.`, `${ff.name} offers peace and pays ${gold} gold.`)
         : gold < 0
-          ? `${ff.name} biedt vrede aan in ruil voor ${-gold} goud.`
-          : `${ff.name} biedt vrede aan.`
+          ? tr(`${ff.name} biedt vrede aan in ruil voor ${-gold} goud.`, `${ff.name} offers peace in exchange for ${-gold} gold.`)
+          : tr(`${ff.name} biedt vrede aan.`, `${ff.name} offers peace.`)
       : kind === 'alliance'
-        ? `${ff.name} stelt een bondgenootschap voor.`
-        : `${ff.name} eist ${gold} goud schatting — of oorlog.`;
-  log(s, to, `✉ ${txt} (Diplomatie, P)`);
+        ? tr(`${ff.name} stelt een bondgenootschap voor.`, `${ff.name} proposes an alliance.`)
+        : tr(`${ff.name} eist ${gold} goud schatting — of oorlog.`, `${ff.name} demands ${gold} gold tribute — or war.`);
+  log(s, to, tr(`✉ ${txt} (Diplomatie, P)`, `✉ ${txt} (Diplomacy, P)`));
   return 'pending';
 }
 
@@ -287,7 +275,7 @@ function applyOffer(s: GameState, o: DiploOffer): void {
     s.factions[o.to].res.gold -= amt;
     s.factions[o.from].res.gold += amt;
     addOpinion(s, o.to, o.from, -15);
-    announce(s, o.from, o.to, `${fname(s, o.to)} betaalt ${Math.round(amt)} goud schatting aan ${fname(s, o.from)}.`);
+    announce(s, o.from, o.to, tr(`${fname(s, o.to)} betaalt ${Math.round(amt)} goud schatting aan ${fname(s, o.from)}.`, `${fname(s, o.to)} pays ${Math.round(amt)} gold tribute to ${fname(s, o.from)}.`));
   }
 }
 
@@ -306,7 +294,7 @@ export function answerOffer(s: GameState, id: number, accept: boolean): boolean 
 
 function rejected(s: GameState, o: DiploOffer): void {
   s.diplo.nextAsk[idx(s, o.from, o.to)] = s.tick + 90 * TICK_RATE;
-  log(s, o.from, `${fname(s, o.to)} wijst het voorstel af.`);
+  log(s, o.from, tr(`${fname(s, o.to)} wijst het voorstel af.`, `${fname(s, o.to)} rejects the proposal.`));
   if (o.kind === 'demand') {
     addOpinion(s, o.from, o.to, -15);
     // Geweigerde eis: de AI maakt zijn dreiging waar.
@@ -467,19 +455,5 @@ export function aiDiplomacy(s: GameState, f: Faction): void {
       }
     }
     if (best) declareWar(s, me, best);
-  }
-
-  // 4. Schatting eisen van een veel zwakkere buur (meestal de speler).
-  if (wars.length === 0 && s.rng.chance(0.05 * ai.aggression)) {
-    for (const c of s.factions) {
-      if (!c.alive || !c.id || c.id === me || !borders(s, me, c.id) || allied(s, me, c.id)) continue;
-      if (truceLeft(s, me, c.id) > 0 || !mayAsk(s, me, c.id)) continue;
-      if (myPow < power(s, c.id) * 2) continue;
-      const gold = Math.round(Math.min(300, Math.max(60, c.res.gold * 0.4)) / 10) * 10;
-      if (c.res.gold < gold) continue;
-      const r = propose(s, me, c.id, 'demand', gold);
-      if (r === 'declined' && canDeclareWar(s, me, c.id).ok) declareWar(s, me, c.id);
-      break;
-    }
   }
 }

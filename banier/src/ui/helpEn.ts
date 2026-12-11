@@ -1,0 +1,43 @@
+/** Engelse uitleg (F1). De Nederlandse staat in index.html. */
+export const HELP_EN = `
+        <h2>How to play Banier</h2>
+        <div class="cols">
+          <div>
+            <h3>Goal</h3>
+            <p>Defeat all other houses, or control 55% of the land.</p>
+            <h3>Territory</h3>
+            <p><b>Neutral land</b> is taken with <b>Expand</b>: pay food, gold and colonists, then click in the direction you want to grow. The border creeps forward, slower through forest, hills and swamp, and stops at mountains and rivers without a pass, ford or bridge.</p>
+            <p><b>Enemy land</b> can only be taken with armies. An army set to <b>Attack</b> pushes the border. The pressure depends on the actual units: attack, numbers, morale, terrain and counters, against what the enemy has on that stretch of front.</p>
+            <p>Land far from your settlements, towers and castles loses control and can turn neutral.</p>
+            <h3>Levy and professional army</h3>
+            <p>You start without barracks. In an emergency you raise the <b>levy</b> (select a settlement, R): free peasants, ready at once, but weak and quick to flee. While they serve they do not work the land: your land yield drops. Send them home after the war (Disband levy). Real soldiers are recruited with <b>barracks</b>, a range, a stable or a siege workshop.</p>
+            <h3>Land and production</h3>
+            <p>Own land around a settlement yields food, wood, stone or gold by itself, depending on terrain: plains food, forest wood, hills stone, heath some gold. One tile is worked per 2 inhabitants. Buildings come on top of that.</p>
+            <h3>Supply</h3>
+            <p>Armies are supplied through own land from settlements, castles and <b>granaries</b>. Roads increase the range. Without supply they lose strength, morale and soldiers.</p>
+            <h3>Terrain</h3>
+            <p><b>Forest</b>: slow, cavalry and siege even slower, infantry fights better (ambush), armies are hidden. <b>Hills</b>: strong defence, more vision, archers stronger. <b>Heath</b>: fast and open, ideal for cavalry, poor farms. <b>Swamp</b>: very slow and sickly (losses). Roads cancel the terrain penalty. Hover a tile for the exact numbers.</p>
+          </div>
+          <div>
+            <h3>Counters</h3>
+            <p>Spearmen beat knights. Swordsmen beat spearmen and militia. Archers beat infantry, especially behind walls. Knights beat archers in the open. Crossbows pierce armour. Cavalry suffers in forest and swamp, defenders get a bonus in hills and forest.</p>
+            <h3>Lines and offensives</h3>
+            <p>Select armies and draw a <b>line</b> (L, click points, Enter). The armies spread out evenly and hold. With <b>Plan</b> you draw an offensive arrow; <b>Execute</b> sends all armies of the line side by side along the arrow. Then the line moves up. Right-click an enemy army to <b>chase</b> it, an own army to <b>reinforce</b> it. ★ Recruits here: new soldiers march to that army.</p>
+            <h3>Diplomacy (P)</h3>
+            <p>Everyone starts at peace: you may not enter peaceful land. Declare war, make peace (the loser pays by war score) and form alliances. Allies come to each other's aid. The AI declares war on weak neighbours and asks for peace when it is losing. Enemy armies you have seen stay on the map for a while as 'last seen'.</p>
+            <h3>Sieges</h3>
+            <p>Stone walls and castles can only be damaged by rams and trebuchets (siege workshop in a town). A settlement falls only when the wall is broken and the garrison defeated.</p>
+            <h3>Controls</h3>
+            <ul>
+              <li>Left-click: select · drag: pan map · scroll: zoom</li>
+              <li>Shift+drag: select armies · Shift+click: add army</li>
+              <li>Right-click: move or attack with selected armies</li>
+              <li>Right-click enemy: chase · own army: reinforce · Shift+right-click: waypoint</li>
+              <li>H: attack · G: defend · Tab: next army · C: capital</li>
+              <li>R: raise levy (settlement) or rally army · L: line · P: diplomacy · Enter: finish drawing</li>
+              <li>Space: pause · 1/2/3: speed · Esc: cancel · WASD: pan</li>
+            </ul>
+          </div>
+        </div>
+        <button data-menu="close-help">Close</button>
+`;

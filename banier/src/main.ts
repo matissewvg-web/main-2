@@ -1,5 +1,5 @@
 import './style.css';
-import { AI, BuildingType, MAP_DEFAULTS, MAP_TYPES, ResKey, TICK_RATE, U, UnitId } from './config/balance';
+import { AI, BuildingType, MAP_DEFAULTS, MAP_TYPES, TICK_RATE, U, UnitId } from './config/balance';
 import { hashSeed } from './core/rng';
 import { Camera, Mode, Renderer, UIState } from './render/renderer';
 import {
@@ -11,16 +11,18 @@ import {
   splitArmy,
   stationArmy,
 } from './sim/armies';
-import { answerOffer, breakAlliance, declareWar, fairTribute, propose, sendGift } from './sim/diplomacy';
+import { answerOffer, breakAlliance, declareWar, fairTribute, propose } from './sim/diplomacy';
 import { assignToFront, createFront, deleteFront, executePlan, getFront, setPlan, unassign } from './sim/fronts';
 import { disbandLevies, raiseAllLevies, raiseLevy } from './sim/levy';
 import { buildBridge, buildRoadTile, buildWalls, canRoad, demolish, growSettlement, placeBuilding, upgradeBuilding } from './sim/buildings';
-import { research, sell } from './sim/economy';
+import { research } from './sim/economy';
 import { newGame, step } from './sim/sim';
 import { Army, GameState, allied, armyPos, atWar, log } from './sim/state';
 import { cancelExpansion, startExpansion } from './sim/territory';
 import { Hud } from './ui/hud';
 import { F } from './world/map';
+import { Lang, setLang, tr } from './i18n';
+import { HELP_EN } from './ui/helpEn';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -237,27 +239,27 @@ class Game {
     const mode = this.ui.mode;
     if (mode.kind === 'build') {
       const b = placeBuilding(s, pid, mode.type, x, y);
-      if (!b) this.flash('Hier kan dat niet');
+      if (!b) this.flash(tr('Hier kan dat niet', 'You cannot do that here'));
       if (!e.shiftKey && b) this.setMode({ kind: 'select' });
       this.hud.forceRefresh();
       return;
     }
     if (mode.kind === 'bridge') {
-      if (!buildBridge(s, pid, s.map.idx(x, y))) this.flash('Hier kan geen brug');
+      if (!buildBridge(s, pid, s.map.idx(x, y))) this.flash(tr('Hier kan geen brug', 'No bridge possible here'));
       else this.setMode({ kind: 'select' });
       return;
     }
     if (mode.kind === 'road') {
       if (!s.map.inBounds(x, y)) return;
       if (mode.start < 0) {
-        if (s.map.owner[s.map.idx(x, y)] !== pid) return this.flash('Begin in je eigen gebied');
+        if (s.map.owner[s.map.idx(x, y)] !== pid) return this.flash(tr('Begin in je eigen gebied', 'Start in your own territory'));
         this.ui.mode = { kind: 'road', start: s.map.idx(x, y) };
         return;
       }
       const line = this.roadLine(mode.start, x, y);
       let built = 0;
       for (const i of line) if (buildRoadTile(s, pid, i)) built++;
-      if (!built) this.flash('Geen weg gebouwd (eigen gebied, geen berg, genoeg hout/steen)');
+      if (!built) this.flash(tr('Geen weg gebouwd (eigen gebied, geen berg, genoeg hout/steen)', 'No road built (own territory, no mountain, enough wood/stone)'));
       this.ui.mode = { kind: 'road', start: s.map.idx(x, y) };
       this.ui.roadPreview = [];
       return;
@@ -269,7 +271,7 @@ class Game {
       return;
     }
     if (mode.kind === 'expand') {
-      if (!startExpansion(s, pid, mode.pkg, x, y)) this.flash('Uitbreiden lukt niet (budget, kolonisten of geen grens met neutraal land)');
+      if (!startExpansion(s, pid, mode.pkg, x, y)) this.flash(tr('Uitbreiden lukt niet (budget, kolonisten of geen grens met neutraal land)', 'Cannot expand (budget, colonists or no border with neutral land)'));
       this.setMode({ kind: 'select' });
       return;
     }
@@ -306,14 +308,14 @@ class Game {
         if (own.length) assignToFront(s, fr, own);
         this.clearSelection();
         this.ui.selFront = fr.id;
-        this.flash(`${fr.name} getekend${own.length ? ` met ${own.length} leger(s)` : ': selecteer legers en klik "Toewijzen"'}.`);
-      } else this.flash('Een linie heeft minstens 2 punten nodig');
+        this.flash(`${fr.name} ${tr('getekend', 'drawn')}${own.length ? tr(` met ${own.length} leger(s)`, ` with ${own.length} army(s)`) : tr(': selecteer legers en klik "Toewijzen"', ': select armies and click "Assign"')}.`);
+      } else this.flash(tr('Een linie heeft minstens 2 punten nodig', 'A line needs at least 2 points'));
     } else if (mode.kind === 'plan') {
       const fr = getFront(s, mode.frontId);
       if (fr && mode.pts.length >= 2) {
         setPlan(fr, mode.pts);
         this.ui.selFront = fr.id;
-        this.flash(`Offensiefplan voor ${fr.name} klaar. Klik "Uitvoeren" om aan te vallen.`);
+        this.flash(tr(`Offensiefplan voor ${fr.name} klaar. Klik "Uitvoeren" om aan te vallen.`, `Offensive plan for ${fr.name} ready. Click "Execute" to attack.`));
       }
     }
     this.setMode({ kind: 'select' });
@@ -352,7 +354,7 @@ class Game {
           const p = armyPos(t);
           orderMove(s, a, Math.floor(p.x), Math.floor(p.y));
         }
-        this.flash(`Op weg om ${armyName(s, t)} te versterken.`);
+        this.flash(tr(`Op weg om ${armyName(s, t)} te versterken.`, `Marching to reinforce ${armyName(s, t)}.`));
         return;
       }
       if (atWar(s, pid, t.owner)) {
@@ -363,7 +365,7 @@ class Game {
           orderMove(s, a, Math.floor(p.x), Math.floor(p.y));
           a.followId = t.id;
         }
-        this.flash(`Achtervolging ingezet op ${armyName(s, t)} van ${s.factions[t.owner].name}.`);
+        this.flash(tr(`Achtervolging ingezet op ${armyName(s, t)} van ${s.factions[t.owner].name}.`, `Chasing ${armyName(s, t)} of ${s.factions[t.owner].name}.`));
         return;
       }
     }
@@ -373,7 +375,7 @@ class Game {
     const ty = stId >= 0 ? s.settlements[stId].y : y;
     const o = s.map.owner[s.map.idx(tx, ty)];
     if (o && o !== pid && !atWar(s, pid, o) && !allied(s, pid, o)) {
-      this.flash(`Geen doortocht: je bent in vrede met ${s.factions[o].name}. Verklaar eerst de oorlog (P) of sluit een bondgenootschap.`);
+      this.flash(tr(`Geen doortocht: je bent in vrede met ${s.factions[o].name}. Verklaar eerst de oorlog (P) of sluit een bondgenootschap.`, `No passage: you are at peace with ${s.factions[o].name}. Declare war first (P) or form an alliance.`));
       return;
     }
     // Shift: tussenpunt toevoegen.
@@ -513,7 +515,7 @@ class Game {
         mergeArmies(s, armies);
         break;
       case 'station':
-        for (const a of armies) if (!stationArmy(s, a)) this.flash('Geen eigen nederzetting of burcht binnen 2 tegels');
+        for (const a of armies) if (!stationArmy(s, a)) this.flash(tr('Geen eigen nederzetting of burcht binnen 2 tegels', 'No own settlement or castle within 2 tiles'));
         this.ui.selArmies = [];
         break;
       case 'stop':
@@ -559,7 +561,7 @@ class Game {
       }
       case 'demolish': {
         const b = s.buildings.get(this.ui.selBuilding);
-        if (b && confirm('Dit gebouw afbreken?')) {
+        if (b && confirm(tr('Dit gebouw afbreken?', 'Demolish this building?'))) {
           demolish(s, b);
           this.ui.selBuilding = -1;
         }
@@ -568,9 +570,6 @@ class Game {
       case 'research':
         research(s, pid, arg as 'weapon' | 'armor');
         break;
-      case 'sell':
-        sell(s, pid, arg as ResKey);
-        break;
       case 'help':
         $('help').classList.toggle('hidden');
         break;
@@ -578,22 +577,22 @@ class Game {
         const f = s.factions[pid];
         const a = armies.find((x) => x.garrisonOf < 0);
         f.rallyArmy = a && f.rallyArmy !== a.id ? a.id : -1;
-        this.flash(f.rallyArmy >= 0 ? `Nieuwe rekruten en heerban marcheren naar ${armyName(s, a!)}.` : 'Rekruten blijven voortaan bij hun nederzetting.');
+        this.flash(f.rallyArmy >= 0 ? tr(`Nieuwe rekruten en heerban marcheren naar ${armyName(s, a!)}.`, `New recruits and levies march to ${armyName(s, a!)}.`) : tr('Rekruten blijven voortaan bij hun nederzetting.', 'Recruits now stay at their settlement.'));
         break;
       }
       case 'levy': {
         const st = s.settlements[this.ui.selSettlement];
         const a = st && raiseLevy(s, st);
-        if (a) this.flash(`${a.name}: ${Math.round(a.comp[U.levy])} boeren onder de wapens.`);
+        if (a) this.flash(`${a.name}: ${Math.round(a.comp[U.levy])} ${tr('boeren onder de wapens.', 'peasants under arms.')}`);
         break;
       }
       case 'levy-all':
-        if (!raiseAllLevies(s, pid)) this.flash('Nergens heerban beschikbaar.');
+        if (!raiseAllLevies(s, pid)) this.flash(tr('Nergens heerban beschikbaar.', 'No levy available anywhere.'));
         break;
       case 'disband': {
         let n = 0;
         for (const a of armies) n += disbandLevies(s, a);
-        this.flash(n ? `${Math.round(n)} boeren keren terug naar hun akkers.` : 'Ontbinden kan alleen op eigen land en niet tijdens een gevecht.');
+        this.flash(n ? `${Math.round(n)} ${tr('boeren keren terug naar hun akkers.', 'peasants return to their fields.')}` : tr('Ontbinden kan alleen op eigen land en niet tijdens een gevecht.', 'Disbanding is only possible on own land and not during battle.'));
         break;
       }
       case 'line':
@@ -618,7 +617,7 @@ class Game {
       case 'front-assign': {
         const fr = getFront(s, Number(arg));
         const own = armies.filter((a) => a.garrisonOf < 0);
-        if (fr && own.length) this.flash(`${assignToFront(s, fr, own)} leger(s) toegewezen aan ${fr.name}.`);
+        if (fr && own.length) this.flash(`${assignToFront(s, fr, own)} ${tr('leger(s) toegewezen aan', 'army(s) assigned to')} ${fr.name}.`);
         break;
       }
       case 'front-plan': {
@@ -628,7 +627,7 @@ class Game {
       }
       case 'front-exec': {
         const fr = getFront(s, Number(arg));
-        if (fr && !executePlan(s, fr)) this.flash('Teken eerst een offensiefplan en wijs legers toe.');
+        if (fr && !executePlan(s, fr)) this.flash(tr('Teken eerst een offensiefplan en wijs legers toe.', 'Draw an offensive plan and assign armies first.'));
         break;
       }
       case 'front-noplan': {
@@ -646,36 +645,25 @@ class Game {
         this.diploOpen = !this.diploOpen;
         break;
       case 'war':
-        if (confirm(`${s.factions[Number(arg)].name} de oorlog verklaren?`)) declareWar(s, pid, Number(arg));
+        if (confirm(tr(`${s.factions[Number(arg)].name} de oorlog verklaren?`, `Declare war on ${s.factions[Number(arg)].name}?`))) declareWar(s, pid, Number(arg));
         break;
-      case 'peace':
-      case 'peace-pay':
-      case 'peace-demand': {
+      case 'peace': {
+        // Eerlijke vrede: wie verliest, betaalt volgens de oorlogsscore.
         const id = Number(arg);
         const fair = fairTribute(s, pid, id);
-        const gold = cmd === 'peace' ? 0 : cmd === 'peace-pay' ? Math.max(50, -fair) : -Math.max(50, fair);
+        const gold = fair > 0 ? -fair : Math.min(-fair, Math.floor(s.factions[pid].res.gold));
         const r = propose(s, pid, id, 'peace', gold);
-        if (r === 'invalid') this.flash('Dat voorstel kan nu niet (genoeg goud?).');
+        if (r === 'invalid') this.flash(tr('Dat voorstel kan nu niet (genoeg goud?).', 'That proposal is not possible now (enough gold?).'));
         break;
       }
       case 'ally': {
         const r = propose(s, pid, Number(arg), 'alliance');
-        if (r === 'invalid') this.flash('Een bondgenootschap kan nu niet.');
+        if (r === 'invalid') this.flash(tr('Een bondgenootschap kan nu niet.', 'An alliance is not possible now.'));
         break;
       }
       case 'break':
         breakAlliance(s, pid, Number(arg));
         break;
-      case 'gift':
-        sendGift(s, pid, Number(arg));
-        break;
-      case 'demand': {
-        const t = s.factions[Number(arg)];
-        const gold = Math.round(Math.min(300, Math.max(50, t.res.gold * 0.4)) / 10) * 10;
-        const r = propose(s, pid, t.id, 'demand', gold);
-        if (r === 'invalid') this.flash('Schatting eisen kan nu niet.');
-        break;
-      }
       case 'offer-yes':
         answerOffer(s, Number(arg), true);
         break;
@@ -747,16 +735,37 @@ class Game {
     const s = this.s;
     const won = s.winner === s.playerId;
     const w = s.factions[s.winner];
-    el.querySelector('.box')!.innerHTML = `<h1>${won ? 'Overwinning!' : 'Nederlaag'}</h1>
-      <p>${won ? 'Je banier wappert over het land.' : w ? `${w.name} heeft gewonnen.` : 'Je rijk is gevallen.'}</p>
-      <p class="muted">Speeltijd ${Math.floor(s.tick / TICK_RATE / 60)} minuten · seed ${s.seed}</p>
-      <div class="row"><button data-menu="continue">Kaart bekijken</button><button data-menu="restart">Nieuw spel</button></div>`;
+    el.querySelector('.box')!.innerHTML = `<h1>${won ? tr('Overwinning!', 'Victory!') : tr('Nederlaag', 'Defeat')}</h1>
+      <p>${won ? tr('Je banier wappert over het land.', 'Your banner flies over the land.') : w ? tr(`${w.name} heeft gewonnen.`, `${w.name} has won.`) : tr('Je rijk is gevallen.', 'Your realm has fallen.')}</p>
+      <p class="muted">${tr('Speeltijd', 'Play time')} ${Math.floor(s.tick / TICK_RATE / 60)} ${tr('minuten', 'minutes')} · seed ${s.seed}</p>
+      <div class="row"><button data-menu="continue">${tr('Kaart bekijken', 'View map')}</button><button data-menu="restart">${tr('Nieuw spel', 'New game')}</button></div>`;
     el.classList.remove('hidden');
   }
 }
 
 // ---------------------------------------------------------------------------
 // Opstart en menu
+
+/**
+ * Vaste teksten in index.html: elk element met data-en krijgt de Engelse tekst;
+ * de Nederlandse wordt de eerste keer bewaard in data-nl. De uitleg (F1) heeft
+ * een eigen Engelse versie.
+ */
+function applyStaticText(l: Lang): void {
+  document.documentElement.lang = l;
+  document.querySelectorAll<HTMLElement>('[data-en]').forEach((el) => {
+    if (el.dataset.nl === undefined) el.dataset.nl = el.innerHTML;
+    el.innerHTML = l === 'en' ? el.dataset.en! : el.dataset.nl;
+  });
+  document.querySelectorAll<HTMLElement>('[data-en-title]').forEach((el) => {
+    if (el.dataset.nlTitle === undefined) el.dataset.nlTitle = el.title;
+    el.title = l === 'en' ? el.dataset.enTitle! : el.dataset.nlTitle;
+  });
+  const help = $('help').querySelector<HTMLElement>('.box')!;
+  if (help.dataset.nl === undefined) help.dataset.nl = help.innerHTML;
+  help.innerHTML = l === 'en' ? HELP_EN : help.dataset.nl;
+  document.title = tr('Banier — middeleeuwse territoriumstrategie', 'Banier — medieval territory strategy');
+}
 
 let game: Game | null = null;
 
@@ -792,9 +801,42 @@ function init(): void {
   mt.addEventListener('change', mtDesc);
   mtDesc();
   const diff = $<HTMLSelectElement>('difficulty');
-  diff.innerHTML = Object.keys(AI.difficulty)
-    .map((d) => `<option value="${d}" ${d === 'normaal' ? 'selected' : ''}>${d[0].toUpperCase() + d.slice(1)}</option>`)
-    .join('');
+  const DIFF_EN: Record<string, string> = { makkelijk: 'Easy', normaal: 'Normal', moeilijk: 'Hard' };
+  const fillMenu = () => {
+    const mtv = mt.value;
+    mt.innerHTML = Object.entries(MAP_TYPES)
+      .map(([k, v]) => `<option value="${k}">${v.name}</option>`)
+      .join('');
+    if (mtv) mt.value = mtv;
+    mtDesc();
+    const dv = diff.value || 'normaal';
+    diff.innerHTML = Object.keys(AI.difficulty)
+      .map((d) => `<option value="${d}">${tr(d[0].toUpperCase() + d.slice(1), DIFF_EN[d] ?? d)}</option>`)
+      .join('');
+    diff.value = dv;
+  };
+  const langSel = $<HTMLSelectElement>('lang');
+  const applyLang = (l: Lang) => {
+    setLang(l);
+    langSel.value = l;
+    try {
+      localStorage.setItem('banier-lang', l);
+    } catch {
+      /* geen opslag */
+    }
+    applyStaticText(l);
+    fillMenu();
+  };
+  langSel.addEventListener('change', () => applyLang(langSel.value as Lang));
+  const q0 = new URLSearchParams(location.search).get('lang');
+  let saved: string | null = null;
+  try {
+    saved = localStorage.getItem('banier-lang');
+  } catch {
+    /* geen opslag */
+  }
+  const startLang = (q0 === 'en' || q0 === 'nl' ? q0 : saved === 'en' ? 'en' : 'nl') as Lang;
+  applyLang(startLang);
 
   document.addEventListener('click', (e) => {
     const t = e.target as HTMLElement;

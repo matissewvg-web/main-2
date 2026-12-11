@@ -2,12 +2,12 @@
  * Legers: rekruteren, bewegen, bevoorrading, gevechten, frontdruk, belegering
  * en het innemen van nederzettingen en burchten.
  */
+import { ordinal, tr } from '../i18n';
 import {
   ARMY,
   DIPLOMACY,
   REINFORCE,
   GRANARY,
-  TAVERN,
   BUILDINGS,
   CAPTURE_SETTLEMENT_LAND,
   CAPTURE_SETTLEMENT_RANGE,
@@ -83,12 +83,12 @@ export function createArmy(s: GameState, owner: number, x: number, y: number, co
 
 /** Naam van een veldleger (wordt bij het eerste gebruik toegekend). */
 export function armyName(s: GameState, a: Army): string {
-  if (a.garrisonOf >= 0) return 'Garnizoen';
+  if (a.garrisonOf >= 0) return tr('Garnizoen', 'Garrison');
   if (!a.name) {
     const f = s.factions[a.owner];
-    if (!f || !a.owner) return 'Leger';
+    if (!f || !a.owner) return tr('Leger', 'Army');
     f.armyCount++;
-    a.name = `${f.armyCount}e Leger`;
+    a.name = tr(`${ordinal(f.armyCount)} Leger`, `${ordinal(f.armyCount)} Army`);
   }
   return a.name;
 }
@@ -240,12 +240,12 @@ export function mergeArmies(s: GameState, list: Army[]): Army | null {
 export function canRecruit(s: GameState, st: Settlement, unit: UnitId): { ok: boolean; reason: string } {
   const def = UNITS[unit];
   const n = COMPANY_SIZE[unit];
-  if (!def.requires) return { ok: false, reason: 'Roep de heerban op bij de nederzetting' };
-  if (!settlementHas(s, st, def.requires)) return { ok: false, reason: `${BUILDINGS[def.requires].name} nodig binnen de invloed` };
-  if (def.requires === 'siegeworks' && st.tier < 2) return { ok: false, reason: 'Alleen in een stad' };
-  if (st.pop - n < MIN_POP_AFTER_RECRUIT) return { ok: false, reason: 'Te weinig bevolking' };
-  if (!canAfford(s.factions[st.owner].res, def.cost, n)) return { ok: false, reason: 'Niet genoeg grondstoffen' };
-  if (st.queue.length >= 8) return { ok: false, reason: 'Wachtrij vol' };
+  if (!def.requires) return { ok: false, reason: tr('Roep de heerban op bij de nederzetting', 'Raise the levy at the settlement') };
+  if (!settlementHas(s, st, def.requires)) return { ok: false, reason: tr(`${BUILDINGS[def.requires].name} nodig binnen de invloed`, `Needs a ${BUILDINGS[def.requires].name.toLowerCase()} within influence`) };
+  if (def.requires === 'siegeworks' && st.tier < 2) return { ok: false, reason: tr('Alleen in een stad', 'Towns only') };
+  if (st.pop - n < MIN_POP_AFTER_RECRUIT) return { ok: false, reason: tr('Te weinig bevolking', 'Not enough population') };
+  if (!canAfford(s.factions[st.owner].res, def.cost, n)) return { ok: false, reason: tr('Niet genoeg grondstoffen', 'Not enough resources') };
+  if (st.queue.length >= 8) return { ok: false, reason: tr('Wachtrij vol', 'Queue full') };
   return { ok: true, reason: '' };
 }
 
@@ -266,9 +266,7 @@ export function tickRecruitment(s: GameState): void {
   for (const st of s.settlements) {
     if (!st.owner || !st.queue.length) continue;
     const o = st.queue[0];
-    const tavern = s.tick % 10 === 0 || o.ticksLeft <= 3 ? settlementHas(s, st, 'tavern') : null;
-    st.tavernBonus = s.tick % 10 === 0 ? (tavern ? TAVERN.recruitSpeedPerLevel * tavern.level : 0) : st.tavernBonus;
-    o.ticksLeft -= 1 + (st.tavernBonus ?? 0);
+    o.ticksLeft -= 1;
     if (o.ticksLeft > 0) continue;
     st.queue.shift();
     // Verzamelleger: de compagnie marcheert ernaartoe.
@@ -297,7 +295,7 @@ export function tickRecruitment(s: GameState): void {
 
 /** Laat een (klein) leger naar een ander marcheren en zich erbij voegen. */
 export function sendReinforcement(s: GameState, det: Army, dest: Army): void {
-  det.name = `Versterking → ${armyName(s, dest)}`;
+  det.name = tr(`Versterking → ${armyName(s, dest)}`, `Reinforcements → ${armyName(s, dest)}`);
   det.joinId = dest.id;
   det.stance = 'hold';
   const p = armyPos(dest);
@@ -777,7 +775,7 @@ export function tickCombat(s: GameState, grid: Map<number, Army[]>): void {
     if (a.inCombat) a.combatTicks++;
     else a.combatTicks = 0;
     if (armySize(a) < ARMY.minSize) {
-      if (a.owner && s.factions[a.owner].isPlayer && a.garrisonOf < 0) log(s, a.owner, 'Een leger is vernietigd', a.x, a.y);
+      if (a.owner && s.factions[a.owner].isPlayer && a.garrisonOf < 0) log(s, a.owner, tr('Een leger is vernietigd', 'An army was destroyed'), a.x, a.y);
       removeArmy(s, a);
       continue;
     }
@@ -819,7 +817,7 @@ function rout(s: GameState, a: Army): void {
     a.path = findPath(s, a.owner, a.x, a.y, best.x, best.y, 20000) ?? [];
     a.pathIdx = 0;
   } else stopArmy(a);
-  if (a.owner && s.factions[a.owner].isPlayer) log(s, a.owner, 'Je leger slaat op de vlucht!', a.x, a.y);
+  if (a.owner && s.factions[a.owner].isPlayer) log(s, a.owner, tr('Je leger slaat op de vlucht!', 'Your army is routing!'), a.x, a.y);
 }
 
 // ---------------------------------------------------------------------------
@@ -909,8 +907,8 @@ export function captureTile(s: GameState, i: number, owner: number, plunder: boo
     const def = BUILDINGS[b.type];
     const res = s.factions[owner].res;
     for (const k of RES_KEYS) res[k] += (def.cost[k] ?? 0) * PRODUCTION.plunderLoot * b.level;
-    if (s.factions[owner].isPlayer) log(s, owner, `${def.name} geplunderd`, b.x, b.y);
-    if (s.factions[b.owner]?.isPlayer) log(s, b.owner, `Vijand plundert je ${def.name.toLowerCase()}!`, b.x, b.y);
+    if (s.factions[owner].isPlayer) log(s, owner, tr(`${def.name} geplunderd`, `${def.name} plundered`), b.x, b.y);
+    if (s.factions[b.owner]?.isPlayer) log(s, b.owner, tr(`Vijand plundert je ${def.name.toLowerCase()}!`, `The enemy is plundering your ${def.name.toLowerCase()}!`), b.x, b.y);
     removeBuilding(s, b);
     return;
   }
@@ -928,7 +926,7 @@ export function captureBuilding(s: GameState, b: Building, owner: number): void 
   }
   if (b.type === 'tower' || b.type === 'castle') s.influenceDirty = true;
   markDirty(s, s.map.idx(b.x, b.y));
-  if (s.factions[prev]?.isPlayer) log(s, prev, `${BUILDINGS[b.type].name} ingenomen door ${s.factions[owner].name}`, b.x, b.y);
+  if (s.factions[prev]?.isPlayer) log(s, prev, tr(`${BUILDINGS[b.type].name} ingenomen door ${s.factions[owner].name}`, `${BUILDINGS[b.type].name} captured by ${s.factions[owner].name}`), b.x, b.y);
 }
 
 // ---------------------------------------------------------------------------
@@ -968,8 +966,8 @@ export function tickSieges(s: GameState, grid: Map<number, Army[]>): void {
           st.wallHp = Math.max(0, st.wallHp - dmg);
           markContested(s, st.x, st.y, 2);
           if (st.wallHp === 0) {
-            log(s, st.owner, `De ${WALLS[st.walls].name.toLowerCase()} van ${st.name} is doorbroken!`, st.x, st.y);
-            for (const a of attackers) if (s.factions[a.owner].isPlayer) log(s, a.owner, `Bres in de muur van ${st.name}`, st.x, st.y);
+            log(s, st.owner, tr(`De ${WALLS[st.walls].name.toLowerCase()} van ${st.name} is doorbroken!`, `The ${WALLS[st.walls].name.toLowerCase()} of ${st.name} has been breached!`), st.x, st.y);
+            for (const a of attackers) if (s.factions[a.owner].isPlayer) log(s, a.owner, tr(`Bres in de muur van ${st.name}`, `Breach in the wall of ${st.name}`), st.x, st.y);
           }
         }
       } else if (!attackers.length && st.owner) {
@@ -995,7 +993,7 @@ export function tickSieges(s: GameState, grid: Map<number, Army[]>): void {
       if (dmg > 0) {
         b.wallHp = Math.max(0, b.wallHp - dmg);
         markContested(s, b.x, b.y, 2);
-        if (b.wallHp === 0) log(s, b.owner, `De muren van ${CASTLE.names[b.level]} zijn doorbroken!`, b.x, b.y);
+        if (b.wallHp === 0) log(s, b.owner, tr(`De muren van ${CASTLE.names[b.level]} zijn doorbroken!`, `The walls of the ${CASTLE.names[b.level].toLowerCase()} have been breached!`), b.x, b.y);
       }
     } else if (!attackers.length && b.wallHp > 0) {
       b.wallHp = Math.min(CASTLE.wallHp[b.level], b.wallHp + SIEGE.wallRepairPerSec / TICK_RATE);
@@ -1029,7 +1027,7 @@ export function captureSettlement(s: GameState, st: Settlement, owner: number): 
   s.influenceDirty = true;
   markDirty(s, m.idx(st.x, st.y));
   const tierName = SETTLEMENT_TIERS[st.tier].name.toLowerCase();
-  log(s, owner, `${s.factions[owner].name} neemt ${tierName} ${st.name} in`, st.x, st.y);
+  log(s, owner, tr(`${s.factions[owner].name} neemt ${tierName} ${st.name} in`, `${s.factions[owner].name} takes ${tierName} ${st.name}`), st.x, st.y);
   if (prev) {
     addWarScore(s, owner, prev, DIPLOMACY.scorePerSettlement[st.tier] + (s.factions[prev].capitalId === st.id ? DIPLOMACY.scoreCapital : 0));
     // Opgeroepen boeren van hier zijn hun thuis kwijt.
@@ -1038,7 +1036,7 @@ export function captureSettlement(s: GameState, st: Settlement, owner: number): 
     if (pf.capitalId === st.id) {
       const other = s.settlements.filter((x) => x.owner === prev).sort((a, b) => b.pop - a.pop)[0];
       pf.capitalId = other ? other.id : -1;
-      log(s, prev, `De hoofdstad van ${pf.name} is gevallen!`, st.x, st.y);
+      log(s, prev, tr(`De hoofdstad van ${pf.name} is gevallen!`, `The capital of ${pf.name} has fallen!`), st.x, st.y);
     }
   }
 }

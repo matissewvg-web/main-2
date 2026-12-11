@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { FOOD_PER_POP_PER_SEC, LEVEL_OUTPUT, MARKET_LOT, MARKET_PRICES, PRODUCTION, RESOURCE, TAX_PER_POP_PER_SEC, U, UNITS } from '../src/config/balance';
+import { FOOD_PER_POP_PER_SEC, LEVEL_OUTPUT, PRODUCTION, RESOURCE, TAX_PER_POP_PER_SEC, U, UNITS } from '../src/config/balance';
 import { createArmy } from '../src/sim/armies';
 import { canPlace, placeBuilding } from '../src/sim/buildings';
-import { buildingOutput, computeRates, economyTick, sell } from '../src/sim/economy';
+import { buildingOutput, computeRates, economyTick } from '../src/sim/economy';
 import { emptyComp } from '../src/sim/state';
 import { addBuilding, addSettlement, flatState } from './helpers';
 
@@ -16,16 +16,13 @@ describe('productie', () => {
     expect(buildingOutput(s, fertile).food).toBeCloseTo(buildingOutput(s, plain).food * PRODUCTION.fertileFarmBonus);
   });
 
-  it('niveaus en molens verhogen de voedselproductie', () => {
+  it('niveaus verhogen de voedselproductie', () => {
     const s = flatState();
     addSettlement(s, 1, 20, 20);
     const farm = addBuilding(s, 1, 'farm', 22, 20);
     const base = buildingOutput(s, farm).food;
     farm.level = 3;
     expect(buildingOutput(s, farm).food).toBeCloseTo(base * LEVEL_OUTPUT[3]);
-    farm.level = 1;
-    const mill = addBuilding(s, 1, 'mill', 23, 21);
-    expect(buildingOutput(s, farm, [mill]).food).toBeCloseTo(base * (1 + PRODUCTION.millBonusPerLevel));
   });
 
   it('een ingenomen gebouw draait eerst op halve productie', () => {
@@ -52,8 +49,8 @@ describe('productie', () => {
     addSettlement(s, 1, 20, 20);
     addSettlement(s, 1, 50, 20);
     const m1 = addBuilding(s, 1, 'market', 21, 20);
-    const alone = buildingOutput(s, m1, [], 1).gold;
-    const trading = buildingOutput(s, m1, [], 2).gold;
+    const alone = buildingOutput(s, m1, 1).gold;
+    const trading = buildingOutput(s, m1, 2).gold;
     expect(trading - alone).toBeCloseTo(PRODUCTION.tradePerMarket);
   });
 });
@@ -107,16 +104,6 @@ describe('verbruik, honger en groei', () => {
     expect(s.factions[1].unrest).toBeGreaterThan(0);
   });
 
-  it('verkopen op de markt vraagt een markt en levert goud op', () => {
-    const s = flatState();
-    addSettlement(s, 1, 20, 20);
-    s.factions[1].res.food = 500;
-    const gold = s.factions[1].res.gold;
-    expect(sell(s, 1, 'food')).toBe(false);
-    addBuilding(s, 1, 'market', 21, 20);
-    expect(sell(s, 1, 'food')).toBe(true);
-    expect(s.factions[1].res.gold).toBeCloseTo(gold + MARKET_LOT * MARKET_PRICES.food!);
-  });
 });
 
 describe('plaatsingsregels', () => {

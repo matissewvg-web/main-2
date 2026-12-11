@@ -12,7 +12,9 @@ npm run build      # statische build in dist/
 npm test           # vitest (pure logica)
 ```
 
-URL-parameters: `?seed=1234&factions=8&start=1` (start meteen zonder menu).
+URL-parameters: `?seed=1234&factions=8&start=1` (start meteen zonder menu), `?lang=en` (Engels).
+
+**Taal / Language:** Nederlands of Engels, te kiezen in het startmenu (wordt onthouden). Alle teksten in het spel, de uitleg (F1) en de namen van gebouwen, eenheden, terrein en huizen worden vertaald. Plaatsnamen blijven Nederlands.
 
 ## Besturing
 
@@ -40,19 +42,20 @@ URL-parameters: `?seed=1234&factions=8&start=1` (start meteen zonder menu).
 
 ## Mechanieken in het kort
 
-- **Territorium**: elke tegel heeft eigenaar + controle (0–100). Ver van nederzettingen/torens/kerken vervalt controle; onder 25 kan land in opstand komen en neutraal worden.
-- **Uitbreiden** naar neutraal land kost voedsel, goud en kolonisten (pakket Klein/Middel/Groot). Het land groeit als een golf in de richting die je aanklikt.
+- **Territorium**: elke tegel heeft eigenaar + controle (0–100). Ver van nederzettingen/torens/burchten vervalt controle; onder 25 kan land in opstand komen en neutraal worden.
+- **Uitbreiden** naar neutraal land kost voedsel, goud en kolonisten (één knop: Uitbreiden). Het land groeit als een golf in de richting die je aanklikt.
 - **Frontdruk**: legers bij de grens duwen de grens op vijandig land in. Sterkte = soldaten × counters × terrein × moreel × bevoorrading, tegen verdediging + versterkingen.
 - **Gevechten**: counter-matrix (speer > ruiter > schutter > speer, enz.), pantser, terrein, muren, moreel en vluchten.
 - **Belegering**: stenen muren en burchten kunnen alleen echt kapot met stormram of blijde; voetvolk tegen intacte muren doet maar de helft.
 - **Bevoorrading**: buiten ~22 tegels via eigen land (wegen tellen goedkoper) verliezen legers moreel en mannen.
-- **Economie**: 18 gebouwen, nederzettingen met slots (gehucht → dorp → stad), belasting, markt om overschot te verkopen. Boerderijen naast elkaar versterken elkaar (akkerbouw).
-- **Nieuwe gebouwen**: *Visserij* (voedsel aan zee, meer of rivier), *Voorraadschuur* (bevoorradingspunt aan het front, legers herstellen er sneller), *Herberg* (goud, sneller rekruteren, minder onrust).
+- **Economie**: 14 gebouwen, nederzettingen met slots (gehucht → dorp → stad), belasting, markt voor goud. Boerderijen naast elkaar versterken elkaar (akkerbouw).
+- **Voorraadschuur**: bevoorradingspunt aan het front, legers herstellen er sneller.
+- **Vereenvoudigd**: molen, kerk, visserij en herberg, verkopen op de markt, geschenken, schatting eisen en de drie uitbreidingspakketten zijn geschrapt. Het militaire deel is onaangetast.
 - **Heerban**: je begint zonder kazerne. Elke nederzetting kan tot 35% van haar inwoners oproepen (max. 30/80/160 per niveau): gratis en meteen, maar zwak (aanval 3, verdediging 2), met lage moraal die anderhalf keer zo snel daalt. Zolang ze dienen, bewerken ze het land niet. Ontbinden op eigen land brengt de overlevenden terug; gesneuvelde boeren zijn weg. Beroepssoldaten vragen een kazerne, schietbaan, stal of belegeringswerkplaats.
 - **Landopbrengst**: eigen land binnen de invloed van een nederzetting levert per terrein (vlakte voedsel, bos hout, heuvels steen/ijzer, heide wat goud, extra op vruchtbare grond en aan het water). Per 2 inwoners wordt één tegel bewerkt. Te zien in het nederzettingspaneel.
 - **Bevelen**: legers kunnen een vijand achtervolgen, zich bij een ander leger voegen, tussenpunten volgen en rekruten naar een verzamelleger sturen.
 - **Linies en plannen**: teken een linie, wijs legers toe; ze verdelen zich gelijkmatig en houden stand. Teken een offensiefpijl en voer hem uit: de legers trekken naast elkaar langs de pijl in de aanval, daarna schuift de linie op.
-- **Diplomatie**: iedereen begint in vrede en vredesland is verboden terrein (neutrale gehuchten niet). Oorlog verklaren, vrede (met schatting volgens oorlogsscore), bondgenootschappen (bondgenoten komen te hulp), geschenken, schatting eisen. Mening drijft naar een basis (grens −10, bondgenoot +25, oorlog −40, gemeenschappelijke vijand +10). De AI verklaart zwakkere buren de oorlog, zoekt bondgenoten tegen gemeenschappelijke vijanden, vraagt vrede als het verliest of bij een patstelling, en eist schatting van veel zwakkere buren.
+- **Diplomatie**: iedereen begint in vrede en vredesland is verboden terrein (neutrale gehuchten niet). Oorlog verklaren, vrede (de verliezer betaalt volgens de oorlogsscore), bondgenootschappen (bondgenoten komen te hulp). Mening drijft naar een basis (grens −10, bondgenoot +25, oorlog −40, gemeenschappelijke vijand +10). De AI verklaart zwakkere buren de oorlog, zoekt bondgenoten tegen gemeenschappelijke vijanden, en vraagt vrede als het verliest of bij een patstelling.
 - **Inlichtingen**: vijandelijke legers die uit zicht verdwijnen, blijven 90 s als ‘laatst gezien’ op de kaart. Een melding als een vijand in oorlog op je land opduikt. Tooltip op legers: naam, eigenaar, relatie, samenstelling, moraal.
 - **Winnen**: 55% van het land, of alle anderen uitgeschakeld.
 

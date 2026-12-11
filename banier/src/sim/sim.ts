@@ -2,6 +2,7 @@
  * Simulatie: opzet van een nieuw spel en één tick (10 per seconde).
  * Deze module kent geen DOM of canvas.
  */
+import { tr } from '../i18n';
 import {
   AI,
   BUILDINGS,
@@ -181,7 +182,7 @@ export function newGame(opts: NewGameOptions): GameState {
   tickLand(s, true);
   recomputeRelations(s);
   updateVisibility(s);
-  log(s, playerId, 'Welkom! Breid uit, bouw je economie en verdedig je hoofdstad.');
+  log(s, playerId, tr('Welkom! Breid uit, bouw je economie en verdedig je hoofdstad.', 'Welcome! Expand, build your economy and defend your capital.'));
   return s;
 }
 
@@ -238,7 +239,7 @@ function checkFactions(s: GameState): void {
       f.alive = false;
       f.expansions = [];
       for (const a of [...s.armies.values()]) if (a.owner === f.id) removeArmy(s, a);
-      log(s, f.id, `${f.name} is verslagen!`);
+      log(s, f.id, tr(`${f.name} is verslagen!`, `${f.name} has been defeated!`));
     }
   }
   const alive = s.factions.filter((f) => f.alive && f.id !== 0);
@@ -257,7 +258,7 @@ function checkFactions(s: GameState): void {
     if (f.landTiles >= s.totalLand * VICTORY.landShare) {
       s.ended = true;
       s.winner = f.id;
-      log(s, f.id, `${f.name} beheerst ${Math.round(VICTORY.landShare * 100)}% van het land!`);
+      log(s, f.id, tr(`${f.name} beheerst ${Math.round(VICTORY.landShare * 100)}% van het land!`, `${f.name} controls ${Math.round(VICTORY.landShare * 100)}% of the land!`));
       return;
     }
   }
@@ -310,7 +311,7 @@ export function updateVisibility(s: GameState): void {
       const i = m.idx(a.x, a.y);
       if (m.owner[i] === pid || s.supportDist[i] === 0) {
         a.spottedTick = s.tick;
-        log(s, pid, `Vijand gezien: ${s.factions[a.owner].name}, ~${Math.round(armySize(a))} man.`, a.x, a.y);
+        log(s, pid, tr(`Vijand gezien: ${s.factions[a.owner].name}, ~${Math.round(armySize(a))} man.`, `Enemy sighted: ${s.factions[a.owner].name}, ~${Math.round(armySize(a))} men.`), a.x, a.y);
       }
     }
     a.visible = vis;

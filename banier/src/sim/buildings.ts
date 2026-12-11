@@ -1,3 +1,4 @@
+import { getLang, tr } from '../i18n';
 import {
   BUILDINGS,
   BuildingType,
@@ -31,7 +32,7 @@ export function refund(res: Resources, cost: Cost, mult = 1): void {
   for (const k of RES_KEYS) res[k] += (cost[k] ?? 0) * mult;
 }
 export function costText(cost: Cost, mult = 1): string {
-  const short: Record<string, string> = { food: 'V', wood: 'H', stone: 'S', iron: 'IJ', gold: 'G' };
+  const short: Record<string, string> = getLang() === 'en' ? { food: 'F', wood: 'W', stone: 'S', iron: 'I', gold: 'G' } : { food: 'V', wood: 'H', stone: 'S', iron: 'IJ', gold: 'G' };
   return RES_KEYS.filter((k) => (cost[k] ?? 0) > 0)
     .map((k) => `${Math.ceil((cost[k] ?? 0) * mult)}${short[k]}`)
     .join(' ');
@@ -104,47 +105,47 @@ const OK: PlaceCheck = { ok: true, reason: '' };
 
 export function canPlace(s: GameState, fid: number, type: BuildingType, x: number, y: number, checkCost = true): PlaceCheck {
   const m = s.map;
-  if (!m.inBounds(x, y)) return fail('Buiten de kaart');
+  if (!m.inBounds(x, y)) return fail(tr('Buiten de kaart', 'Off the map'));
   const i = m.idx(x, y);
-  if (m.owner[i] !== fid) return fail('Niet in je eigen gebied');
-  if (m.building[i]) return fail('Hier staat al een gebouw');
-  if (m.settlement[i]) return fail('Hier ligt een nederzetting');
+  if (m.owner[i] !== fid) return fail(tr('Niet in je eigen gebied', 'Not in your territory'));
+  if (m.building[i]) return fail(tr('Hier staat al een gebouw', 'There is already a building here'));
+  if (m.settlement[i]) return fail(tr('Hier ligt een nederzetting', 'There is a settlement here'));
   const t = m.terrain[i];
-  if (t === T.Water || t === T.River || t === T.Mountain) return fail('Hier kun je niet bouwen');
+  if (t === T.Water || t === T.River || t === T.Mountain) return fail(tr('Hier kun je niet bouwen', 'You cannot build here'));
   const def = BUILDINGS[type];
   const st = settlementFor(s, fid, x, y);
   switch (def.rule) {
     case 'plains':
     case 'plainsOrRiver':
-      if (!isFlat(t)) return fail('Alleen op vlakte of heide');
+      if (!isFlat(t)) return fail(tr('Alleen op vlakte of heide', 'Plains or heath only'));
       break;
     case 'nearWater':
-      if (!m.nearTerrain(x, y, T.Water, 1) && !m.nearTerrain(x, y, T.River, 1)) return fail('Moet aan zee, meer of rivier staan');
+      if (!m.nearTerrain(x, y, T.Water, 1) && !m.nearTerrain(x, y, T.River, 1)) return fail(tr('Moet aan zee, meer of rivier staan', 'Must be next to sea, lake or river'));
       break;
     case 'nearForest':
-      if (t === T.Forest) return fail('Naast bos, niet erin');
-      if (!m.nearTerrain(x, y, T.Forest, 1)) return fail('Moet naast bos staan');
+      if (t === T.Forest) return fail(tr('Naast bos, niet erin', 'Next to forest, not inside it'));
+      if (!m.nearTerrain(x, y, T.Forest, 1)) return fail(tr('Moet naast bos staan', 'Must be next to forest'));
       break;
     case 'hills':
-      if (t !== T.Hills) return fail('Alleen op heuvels');
+      if (t !== T.Hills) return fail(tr('Alleen op heuvels', 'Hills only'));
       break;
     case 'hillsOrMountainEdge':
-      if (t !== T.Hills && !(t === T.Plains && m.nearTerrain(x, y, T.Mountain, 1))) return fail('Op heuvels of aan de rand van een berg');
+      if (t !== T.Hills && !(t === T.Plains && m.nearTerrain(x, y, T.Mountain, 1))) return fail(tr('Op heuvels of aan de rand van een berg', 'On hills or at the edge of a mountain'));
       break;
     case 'goldVein':
-      if (m.resource[i] !== RESOURCE.Gold) return fail('Alleen op een goudader');
+      if (m.resource[i] !== RESOURCE.Gold) return fail(tr('Alleen op een goudader', 'Only on a gold vein'));
       break;
     case 'inVillage':
-      if (!st || st.tier < 1 || Math.hypot(st.x - x, st.y - y) > 4) return fail('Binnen 4 tegels van een dorp of stad');
+      if (!st || st.tier < 1 || Math.hypot(st.x - x, st.y - y) > 4) return fail(tr('Binnen 4 tegels van een dorp of stad', 'Within 4 tiles of a village or town'));
       break;
     case 'inTown':
-      if (!st || st.tier < 2 || Math.hypot(st.x - x, st.y - y) > 4) return fail('Binnen 4 tegels van een stad');
+      if (!st || st.tier < 2 || Math.hypot(st.x - x, st.y - y) > 4) return fail(tr('Binnen 4 tegels van een stad', 'Within 4 tiles of a town'));
       break;
     case 'land':
       break;
   }
   if (def.usesSlot) {
-    if (!st) return fail('Moet binnen de invloed van een eigen nederzetting');
+    if (!st) return fail(tr('Moet binnen de invloed van een eigen nederzetting', 'Must be within the influence of your own settlement'));
     if (slotsUsed(s, st) >= SETTLEMENT_TIERS[st.tier].slots) return fail(`${st.name} heeft geen vrije bouwplek`);
   }
   if (type === 'castle') {
@@ -159,7 +160,7 @@ export function canPlace(s: GameState, fid: number, type: BuildingType, x: numbe
     for (const b of s.buildings.values())
       if (b.type === 'tower' && b.owner === fid && Math.hypot(b.x - x, b.y - y) < 5) return fail('Te dicht bij een andere toren');
   }
-  if (checkCost && !canAfford(s.factions[fid].res, def.cost)) return fail('Niet genoeg grondstoffen');
+  if (checkCost && !canAfford(s.factions[fid].res, def.cost)) return fail(tr('Niet genoeg grondstoffen', 'Not enough resources'));
   return OK;
 }
 
@@ -197,9 +198,9 @@ export function upgradeCost(b: Building): Cost {
 }
 
 export function canUpgrade(s: GameState, b: Building): PlaceCheck {
-  if (b.level >= MAX_BUILDING_LEVEL) return fail('Maximaal niveau');
-  if (b.buildLeft > 0) return fail('Nog in aanbouw');
-  if (!canAfford(s.factions[b.owner].res, upgradeCost(b))) return fail('Niet genoeg grondstoffen');
+  if (b.level >= MAX_BUILDING_LEVEL) return fail(tr('Maximaal niveau', 'Maximum level'));
+  if (b.buildLeft > 0) return fail(tr('Nog in aanbouw', 'Still under construction'));
+  if (!canAfford(s.factions[b.owner].res, upgradeCost(b))) return fail(tr('Niet genoeg grondstoffen', 'Not enough resources'));
   return OK;
 }
 
@@ -245,7 +246,7 @@ export function tickBuildings(s: GameState): void {
           s.influenceDirty = true;
         }
         if (b.type === 'tower') s.influenceDirty = true;
-        if (s.factions[b.owner].isPlayer) log(s, b.owner, `${BUILDINGS[b.type].name} klaar (niveau ${b.level})`, b.x, b.y);
+        if (s.factions[b.owner].isPlayer) log(s, b.owner, tr(`${BUILDINGS[b.type].name} klaar (niveau ${b.level})`, `${BUILDINGS[b.type].name} finished (level ${b.level})`), b.x, b.y);
       }
     }
   }
@@ -256,8 +257,8 @@ export function tickBuildings(s: GameState): void {
 // ---------------------------------------------------------------------------
 
 export function canBuildWalls(s: GameState, st: Settlement): PlaceCheck {
-  if (st.walls >= WALLS.length - 1) return fail('Al de sterkste muur');
-  if (!canAfford(s.factions[st.owner].res, WALLS[st.walls + 1].cost)) return fail('Niet genoeg grondstoffen');
+  if (st.walls >= WALLS.length - 1) return fail(tr('Al de sterkste muur', 'Already the strongest wall'));
+  if (!canAfford(s.factions[st.owner].res, WALLS[st.walls + 1].cost)) return fail(tr('Niet genoeg grondstoffen', 'Not enough resources'));
   return OK;
 }
 
@@ -271,9 +272,9 @@ export function buildWalls(s: GameState, st: Settlement): boolean {
 
 export function canGrow(s: GameState, st: Settlement): PlaceCheck {
   const next = SETTLEMENT_TIERS[st.tier + 1];
-  if (!next) return fail('Al een stad');
-  if (st.pop < next.upgradePop) return fail(`Bevolking ${next.upgradePop} nodig`);
-  if (!canAfford(s.factions[st.owner].res, next.upgradeCost)) return fail('Niet genoeg grondstoffen');
+  if (!next) return fail(tr('Al een stad', 'Already a town'));
+  if (st.pop < next.upgradePop) return fail(tr(`Bevolking ${next.upgradePop} nodig`, `Needs ${next.upgradePop} population`));
+  if (!canAfford(s.factions[st.owner].res, next.upgradeCost)) return fail(tr('Niet genoeg grondstoffen', 'Not enough resources'));
   return OK;
 }
 
@@ -283,7 +284,7 @@ export function growSettlement(s: GameState, st: Settlement): boolean {
   st.tier++;
   s.influenceDirty = true;
   markDirty(s, s.map.idx(st.x, st.y));
-  log(s, st.owner, `${st.name} is gegroeid tot ${SETTLEMENT_TIERS[st.tier].name.toLowerCase()}`, st.x, st.y);
+  log(s, st.owner, tr(`${st.name} is gegroeid tot ${SETTLEMENT_TIERS[st.tier].name.toLowerCase()}`, `${st.name} has grown into a ${SETTLEMENT_TIERS[st.tier].name.toLowerCase()}`), st.x, st.y);
   return true;
 }
 
@@ -309,8 +310,8 @@ export function buildRoadTile(s: GameState, fid: number, i: number): boolean {
 
 export function canBridge(s: GameState, fid: number, i: number): PlaceCheck {
   const m = s.map;
-  if (m.terrain[i] !== T.River) return fail('Alleen op een rivier');
-  if (m.flags[i] & F.Bridge) return fail('Er ligt al een brug');
+  if (m.terrain[i] !== T.River) return fail(tr('Alleen op een rivier', 'Rivers only'));
+  if (m.flags[i] & F.Bridge) return fail(tr('Er ligt al een brug', 'There is already a bridge'));
   const x = i % m.w;
   const y = (i - x) / m.w;
   let adj = false;
@@ -319,8 +320,8 @@ export function canBridge(s: GameState, fid: number, i: number): PlaceCheck {
     const ny = y + dy;
     if (m.inBounds(nx, ny) && m.owner[ny * m.w + nx] === fid) adj = true;
   }
-  if (!adj && m.owner[i] !== fid) return fail('Moet aan je eigen gebied grenzen');
-  if (!canAfford(s.factions[fid].res, BRIDGE_COST)) return fail('Niet genoeg grondstoffen');
+  if (!adj && m.owner[i] !== fid) return fail(tr('Moet aan je eigen gebied grenzen', 'Must border your territory'));
+  if (!canAfford(s.factions[fid].res, BRIDGE_COST)) return fail(tr('Niet genoeg grondstoffen', 'Not enough resources'));
   return OK;
 }
 

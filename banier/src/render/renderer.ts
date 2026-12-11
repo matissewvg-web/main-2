@@ -1,4 +1,4 @@
-import { BuildingType, CAPTURE_SETTLEMENT_LAND, GRANARY, PRODUCTION, SETTLEMENT_TIERS, TOWER, CASTLE } from '../config/balance';
+import { BuildingType, CAPTURE_SETTLEMENT_LAND, GRANARY, SETTLEMENT_TIERS, TOWER, CASTLE } from '../config/balance';
 import { armySize, dominantUnit } from '../sim/armies';
 import { canBridge, canPlace } from '../sim/buildings';
 import { isActive } from '../sim/economy';
@@ -149,7 +149,7 @@ export class Renderer {
     const { ctx, cam } = this;
     if (ui.mode.kind !== 'build') return;
     const t = ui.mode.type;
-    const r = t === 'tower' ? TOWER.radius[1] : t === 'castle' ? CASTLE.radius[1] : t === 'granary' ? GRANARY.radius + 1 : t === 'mill' ? PRODUCTION.millRadius : 0;
+    const r = t === 'tower' ? TOWER.radius[1] : t === 'castle' ? CASTLE.radius[1] : t === 'granary' ? GRANARY.radius + 1 : 0;
     if (!r) return;
     const [x, y] = cam.toScreen(ui.hoverX + 0.5, ui.hoverY + 0.5);
     ctx.strokeStyle = 'rgba(243,234,210,0.7)';

@@ -44,7 +44,7 @@ import {
 } from './buildings';
 import { strength } from './combat';
 import { isFlat } from '../world/map';
-import { canResearch, canSell, research, sell } from './economy';
+import { canResearch, research } from './economy';
 import { Army, Comp, Faction, GameState, Settlement, armyPos, atWar, emptyComp } from './state';
 import { warsOf } from './diplomacy';
 import { canDisband, disbandLevies, raiseLevy } from './levy';
@@ -103,7 +103,6 @@ function findSpot(s: GameState, fid: number, type: BuildingType, near?: { x: num
       if (type === 'quarry' && res === RESOURCE.Stone) score += 6;
       if (type === 'ironmine' && res === RESOURCE.Iron) score += 6;
       if (type === 'lumber') score += m.countTerrain(x, y, T.Forest, 2) * 0.5;
-      if (type === 'fishery') score += (m.countTerrain(x, y, T.Water, 2) + m.countTerrain(x, y, T.River, 2)) * 0.5;
       if (type === 'castle' && t === T.Hills) score += 5;
       if (generic) score += Math.min(20, s.supportDist[i] === 65535 ? 0 : s.supportDist[i]) * 0.2 + Math.hypot(dx, dy) * 0.5;
       if (near) score -= Math.hypot(near.x - x, near.y - y) * 0.6;
@@ -137,7 +136,7 @@ function thinkEconomy(s: GameState, f: Faction): void {
   let freeSlots = 0;
   for (const st of sts) freeSlots += SETTLEMENT_TIERS[st.tier].slots - slotsUsed(s, st);
   const late = (sec: number) => s.tick > sec * TICK_RATE;
-  if (r.food < 0.8 || f.res.food < 100) wants.push('farm', 'fishery');
+  if (r.food < 0.8 || f.res.food < 100) wants.push('farm');
   if (!has('barracks')) wants.push('barracks');
   if (!has('market')) wants.push('market');
   if (has('lumber') < 2) wants.push('lumber');
@@ -149,14 +148,10 @@ function thinkEconomy(s: GameState, f: Faction): void {
   if (!has('stable') && late(200)) wants.push('stable');
   if (freeSlots > 2) {
     if (has('farm') < 2 + Math.floor(pop / 120)) wants.push('farm');
-    if (has('farm') >= 3 && has('mill') < Math.floor(has('farm') / 3)) wants.push('mill');
     if (r.wood < 1.5 && has('lumber') < 3) wants.push('lumber');
     if (r.stone < 1 && has('quarry') < 2) wants.push('quarry');
     if (r.iron < 0.8 && has('ironmine') < 2) wants.push('ironmine');
     if (has('market') < sts.filter((st) => st.tier >= 1).length) wants.push('market');
-    if (!has('church') && pop > 250) wants.push('church');
-    if (!has('tavern') && has('barracks') && late(240)) wants.push('tavern');
-    if (has('fishery') < 2 && r.food < 3) wants.push('fishery');
   }
   if (!has('siegeworks') && sts.some((st) => st.tier >= 2)) wants.push('siegeworks');
   if (late(150) && has('tower') < 1 + Math.floor(f.landTiles / 600)) wants.push('tower');
@@ -194,15 +189,10 @@ function thinkEconomy(s: GameState, f: Faction): void {
 
   // Opwaarderen: vooral als de bouwplekken vol zitten.
   if (freeSlots <= 1 || (f.res.wood > 500 && f.res.gold > 350)) {
-    const order = ['market', 'farm', 'goldmine', 'lumber', 'quarry', 'ironmine', 'smithy', 'mill', 'barracks'];
+    const order = ['market', 'farm', 'goldmine', 'lumber', 'quarry', 'ironmine', 'smithy', 'barracks'];
     const list = buildingsOf(s, f.id).filter((b) => b.buildLeft === 0 && order.includes(b.type));
     list.sort((a, b) => a.level - b.level || order.indexOf(a.type) - order.indexOf(b.type));
     for (const b of list.slice(0, 2)) if (canUpgrade(s, b).ok && f.res.gold > 120) upgradeBuilding(s, b);
-  }
-  // Overschot verkopen op de markt.
-  for (const k of ['food', 'wood', 'stone'] as const) {
-    const keep = k === 'food' ? 1200 : 800;
-    for (let n = 0; n < 5 && f.res[k] > keep && canSell(s, f.id, k); n++) sell(s, f.id, k);
   }
   if (f.res.iron > 150 && f.res.gold > 250) {
     if (canResearch(s, f.id, 'weapon').ok) research(s, f.id, 'weapon');

@@ -1,3 +1,4 @@
+import { tr } from '../i18n';
 import {
   BuildingType,
   CASTLE,
@@ -102,8 +103,6 @@ export interface Settlement {
   garrisonId: number;
   /** Ticks dat de nederzetting nog onrustig is na verovering. */
   capturedTicks: number;
-  /** Herberg: extra rekruteersnelheid (gecachet). */
-  tavernBonus?: number;
   /** Aantal opgeroepen boeren (heerban) dat van hier komt en nog onder de wapens is. */
   levied: number;
   /** Tick tot wanneer er geen nieuwe heerban kan worden opgeroepen. */
@@ -271,7 +270,7 @@ export function newId(s: GameState): number {
 }
 
 export function makeFaction(id: number, isPlayer: boolean): Faction {
-  const st = id === 0 ? { name: 'Neutraal', color: NEUTRAL_COLOR, emblem: 0 } : FACTION_STYLES[(id - 1) % FACTION_STYLES.length];
+  const st = id === 0 ? { name: tr('Neutraal', 'Neutral'), color: NEUTRAL_COLOR, emblem: 0 } : FACTION_STYLES[(id - 1) % FACTION_STYLES.length];
   return {
     id,
     name: st.name,
@@ -405,7 +404,7 @@ export function wallDef(st: Settlement): number {
 }
 
 export function castleName(b: Building): string {
-  return CASTLE.names[b.level] ?? 'Burcht';
+  return CASTLE.names[b.level] ?? tr('Burcht', 'Castle');
 }
 
 export function getArmy(s: GameState, id: number): Army | undefined {

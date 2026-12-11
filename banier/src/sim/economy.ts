@@ -2,18 +2,15 @@
  * Economie: productie, verbruik, bevolking, onderhoud, honger en onrust.
  * `computeRates` is puur (leest alleen); `economyTick` past alles toe.
  */
+import { tr } from '../i18n';
 import {
   BUILDINGS,
-  CHURCH,
   COMBAT,
   FOOD_PER_POP_PER_SEC,
   LAND,
   LAND_YIELD,
   TICK_RATE,
   LEVEL_OUTPUT,
-  MARKET_LOT,
-  MARKET_PRICES,
-  ResKey,
   POP_GROWTH_PER_SEC,
   POP_MIN_GROWTH_PER_SEC,
   POP_STARVE_PER_SEC,
@@ -22,7 +19,6 @@ import {
   RESOURCE,
   SETTLEMENT_TIERS,
   T,
-  TAVERN,
   TAX_PER_POP_PER_SEC,
   TERRAIN,
   UNITS,
@@ -42,7 +38,7 @@ export function isActive(b: Building): boolean {
 }
 
 /** Productie per seconde van één gebouw. */
-export function buildingOutput(s: GameState, b: Building, mills?: Building[], markets = 0): Resources {
+export function buildingOutput(s: GameState, b: Building, markets = 0): Resources {
   const out = zeroRes();
   if (!isActive(b)) return out;
   const def = BUILDINGS[b.type];
@@ -73,30 +69,12 @@ export function buildingOutput(s: GameState, b: Building, mills?: Building[], ma
           if (o && o.type === 'farm' && o.owner === b.owner) near++;
         }
       farm *= 1 + near * PRODUCTION.farmClusterBonus;
-      let millBonus = 0;
-      for (const mill of mills ?? []) {
-        if (mill.owner !== b.owner || !isActive(mill)) continue;
-        if ((mill.x - b.x) ** 2 + (mill.y - b.y) ** 2 <= PRODUCTION.millRadius ** 2) millBonus += PRODUCTION.millBonusPerLevel * mill.level;
-      }
-      out.food = farm * (1 + millBonus);
+      out.food = farm;
       break;
     }
     case 'lumber': {
       const forest = Math.min(PRODUCTION.woodForestCap, m.countTerrain(b.x, b.y, T.Forest, 2));
       out.wood = ((def.produces!.wood ?? 0) + forest * PRODUCTION.woodPerForestTile) * mult;
-      break;
-    }
-    case 'fishery': {
-      let water = 0;
-      for (let dy = -2; dy <= 2; dy++)
-        for (let dx = -2; dx <= 2; dx++) {
-          const x = b.x + dx;
-          const y = b.y + dy;
-          if (!m.inBounds(x, y)) continue;
-          const t = m.terrain[m.idx(x, y)];
-          if (t === T.Water || t === T.River) water++;
-        }
-      out.food = ((def.produces!.food ?? 0) + Math.min(PRODUCTION.fishWaterCap, water) * PRODUCTION.fishPerWaterTile) * mult;
       break;
     }
     case 'quarry':
@@ -133,16 +111,14 @@ export interface Rates {
 export function computeRates(s: GameState, fid: number): Rates {
   const prod = zeroRes();
   const cons = zeroRes();
-  const mills: Building[] = [];
   let markets = 0;
   for (const b of s.buildings.values()) {
     if (b.owner !== fid || !isActive(b)) continue;
-    if (b.type === 'mill') mills.push(b);
     if (b.type === 'market') markets++;
   }
   for (const b of s.buildings.values()) {
     if (b.owner !== fid) continue;
-    const o = buildingOutput(s, b, mills, markets);
+    const o = buildingOutput(s, b, markets);
     for (const k of RES_KEYS) prod[k] += o[k];
   }
   let pop = 0;
@@ -212,12 +188,6 @@ export function tickLand(s: GameState, force = false): void {
   }
 }
 
-function churchNear(s: GameState, st: Settlement): Building | null {
-  for (const b of s.buildings.values())
-    if (b.owner === st.owner && b.type === 'church' && isActive(b) && (b.x - st.x) ** 2 + (b.y - st.y) ** 2 <= CHURCH.radius ** 2) return b;
-  return null;
-}
-
 /** Past de economie toe voor `dt` seconden (wordt elke seconde aangeroepen). */
 export function economyTick(s: GameState, dt: number): void {
   for (const f of s.factions) {
@@ -236,19 +206,13 @@ export function economyTick(s: GameState, dt: number): void {
     // Bevolking per nederzetting.
     const netFood = r.prod.food - r.cons.food;
     const growth = Math.max(0, Math.min(1, netFood / Math.max(1, r.pop * FOOD_PER_POP_PER_SEC * 0.5)));
-    let churches = 0;
-    let taverns = 0;
-    for (const b of s.buildings.values()) if (b.owner === f.id && b.type === 'tavern' && isActive(b)) taverns += b.level;
     for (const st of s.settlements) {
       if (st.owner !== f.id) continue;
       if (st.capturedTicks > 0) st.capturedTicks = Math.max(0, st.capturedTicks - dt * 10);
       const max = SETTLEMENT_TIERS[st.tier].maxPop;
-      const church = churchNear(s, st);
-      if (church) churches++;
       if (f.starving) st.pop -= st.pop * POP_STARVE_PER_SEC * dt;
       else if (st.pop < max) {
-        const bonus = church ? 1 + CHURCH.popGrowthBonus * church.level : 1;
-        st.pop = Math.min(max, st.pop + Math.max(POP_MIN_GROWTH_PER_SEC * growth, st.pop * POP_GROWTH_PER_SEC * growth * bonus) * dt);
+        st.pop = Math.min(max, st.pop + Math.max(POP_MIN_GROWTH_PER_SEC * growth, st.pop * POP_GROWTH_PER_SEC * growth) * dt);
       } else if (st.pop > max) st.pop = Math.max(max, st.pop - st.pop * 0.01 * dt);
       if (st.pop < 1) st.pop = 1;
     }
@@ -256,7 +220,7 @@ export function economyTick(s: GameState, dt: number): void {
     // Onrust.
     if (f.starving) f.unrest += UPKEEP.unrestGainStarvingPerSec * dt;
     if (f.unpaid) f.unrest += UPKEEP.unrestGainUnpaidPerSec * dt;
-    if (!f.starving && !f.unpaid) f.unrest -= (UPKEEP.unrestDecayPerSec + churches * CHURCH.unrestReductionPerSec + Math.min(4, taverns) * TAVERN.unrestReductionPerSec) * dt;
+    if (!f.starving && !f.unpaid) f.unrest -= UPKEEP.unrestDecayPerSec * dt;
     f.unrest = Math.max(0, Math.min(1, f.unrest));
 
     // Legers: desertie bij honger of geen soldij, moraal.
@@ -269,11 +233,11 @@ export function economyTick(s: GameState, dt: number): void {
         for (let u = 0; u < UNIT_COUNT; u++) a.comp[u] *= 1 - desert;
         a.morale = Math.max(0, a.morale - UPKEEP.starveMoraleLossPerSec * dt);
       } else if (!a.inCombat && a.routTicks <= 0) {
-        a.morale = Math.min(1, a.morale + (COMBAT.moraleRegenPerSec + churches * 0.002) * dt);
+        a.morale = Math.min(1, a.morale + COMBAT.moraleRegenPerSec * dt);
       }
     }
     if ((f.starving || f.unpaid) && f.isPlayer && s.tick % 150 < 10)
-      log(s, f.id, f.starving ? 'Honger! Je soldaten deserteren en je bevolking krimpt.' : 'Geen goud voor soldij: soldaten deserteren.');
+      log(s, f.id, f.starving ? tr('Honger! Je soldaten deserteren en je bevolking krimpt.', 'Famine! Your soldiers desert and your population shrinks.') : tr('Geen goud voor soldij: soldaten deserteren.', 'No gold for wages: soldiers are deserting.'));
   }
 }
 
@@ -285,11 +249,11 @@ export function smithyResearchCost(level: number) {
 export function canResearch(s: GameState, fid: number, kind: 'weapon' | 'armor'): { ok: boolean; reason: string } {
   const f = s.factions[fid];
   const cur = kind === 'weapon' ? f.weaponLvl : f.armorLvl;
-  if (cur >= COMBAT.smithyMaxLevel) return { ok: false, reason: 'Maximaal' };
+  if (cur >= COMBAT.smithyMaxLevel) return { ok: false, reason: tr('Maximaal', 'Maximum') };
   const smithy = factionHas(s, fid, 'smithy');
-  if (!smithy) return { ok: false, reason: 'Smidse nodig' };
-  if (smithy.level < cur + 1) return { ok: false, reason: `Smidse niveau ${cur + 1} nodig` };
-  if (!canAfford(f.res, smithyResearchCost(cur + 1))) return { ok: false, reason: 'Niet genoeg grondstoffen' };
+  if (!smithy) return { ok: false, reason: tr('Smidse nodig', 'Needs a smithy') };
+  if (smithy.level < cur + 1) return { ok: false, reason: tr(`Smidse niveau ${cur + 1} nodig`, `Needs smithy level ${cur + 1}`) };
+  if (!canAfford(f.res, smithyResearchCost(cur + 1))) return { ok: false, reason: tr('Niet genoeg grondstoffen', 'Not enough resources') };
   return { ok: true, reason: '' };
 }
 
@@ -303,16 +267,3 @@ export function research(s: GameState, fid: number, kind: 'weapon' | 'armor'): b
   return true;
 }
 
-
-/** Verkoop een partij grondstoffen voor goud op de markt. */
-export function canSell(s: GameState, fid: number, res: ResKey): boolean {
-  return !!MARKET_PRICES[res] && !!factionHas(s, fid, 'market') && s.factions[fid].res[res] >= MARKET_LOT;
-}
-
-export function sell(s: GameState, fid: number, res: ResKey): boolean {
-  if (!canSell(s, fid, res)) return false;
-  const f = s.factions[fid];
-  f.res[res] -= MARKET_LOT;
-  f.res.gold += MARKET_LOT * (MARKET_PRICES[res] ?? 0);
-  return true;
-}

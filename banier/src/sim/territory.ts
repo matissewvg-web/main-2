@@ -2,6 +2,7 @@
  * Territorium: invloed, controle, verval, opstand, uitbreiding in neutraal
  * land, bevoorradingskaart en fortzones.
  */
+import { tr } from '../i18n';
 import {
   CAPTURE_SETTLEMENT_LAND,
   CASTLE,
@@ -285,9 +286,9 @@ export function totalPop(s: GameState, fid: number): number {
 export function canStartExpansion(s: GameState, fid: number, pkg: number): { ok: boolean; reason: string } {
   const p = EXPANSION.packages[pkg];
   const f = s.factions[fid];
-  if (!canAfford(f.res, p.cost)) return { ok: false, reason: 'Niet genoeg voedsel/goud' };
-  if (totalPop(s, fid) < p.colonists + EXPANSION.minPopAfter) return { ok: false, reason: 'Te weinig bevolking voor kolonisten' };
-  if (f.expansions.length >= 3) return { ok: false, reason: 'Al 3 uitbreidingen bezig' };
+  if (!canAfford(f.res, p.cost)) return { ok: false, reason: tr('Niet genoeg voedsel/goud', 'Not enough food/gold') };
+  if (totalPop(s, fid) < p.colonists + EXPANSION.minPopAfter) return { ok: false, reason: tr('Te weinig bevolking voor kolonisten', 'Not enough population for colonists') };
+  if (f.expansions.length >= 3) return { ok: false, reason: tr('Al 3 uitbreidingen bezig', 'Already 3 expansions running') };
   return { ok: true, reason: '' };
 }
 
@@ -413,7 +414,7 @@ export function tickExpansions(s: GameState): void {
           const pkg = EXPANSION.packages[0];
           refund(f.res, pkg.cost, (e.points / pkg.points) * EXPANSION.refundFraction);
           e.points = 0;
-          if (f.isPlayer) log(s, f.id, 'Uitbreiding loopt vast: deel van het budget terug');
+          if (f.isPlayer) log(s, f.id, tr('Uitbreiding loopt vast: deel van het budget terug', 'Expansion stalled: part of the budget refunded'));
           break;
         }
         const i = bestI;
