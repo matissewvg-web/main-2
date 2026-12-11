@@ -1,8 +1,8 @@
-import { BuildingType, CAPTURE_SETTLEMENT_LAND, GRANARY, SETTLEMENT_TIERS, TOWER, CASTLE } from '../config/balance';
+import { BuildingType, CAPTURE_SETTLEMENT_LAND, GRANARY, SETTLEMENT_TIERS, SUPPLY, TOWER, CASTLE } from '../config/balance';
 import { armySize, dominantUnit } from '../sim/armies';
 import { canBridge, canPlace } from '../sim/buildings';
 import { isActive } from '../sim/economy';
-import { Army, GameState, armyPos, atWar, allied } from '../sim/state';
+import { Army, GameState, armyPos, atWar, allied, convoyPos } from '../sim/state';
 import { Pt, frontArmies, lineSlots } from '../sim/fronts';
 import { drawBuilding, drawLevelPips, drawSettlement, drawShield, drawUnitGlyph, rgb } from './icons';
 import { TP, TerrainLayer, TerritoryLayer } from './layers';
@@ -28,7 +28,8 @@ export type Mode =
   | { kind: 'bridge' }
   | { kind: 'expand'; pkg: number }
   | { kind: 'line'; pts: Pt[] }
-  | { kind: 'plan'; frontId: number; pts: Pt[] };
+  | { kind: 'plan'; frontId: number; pts: Pt[] }
+  | { kind: 'trade'; from: number };
 
 export interface UIState {
   selArmies: number[];
@@ -41,6 +42,8 @@ export interface UIState {
   roadPreview: number[];
   /** Geselecteerde linie (-1 = geen). */
   selFront: number;
+  /** Bevoorradingskaart tonen (B). */
+  showSupply: boolean;
 }
 
 /** Laatst geziene positie van een vijandelijk leger. */
@@ -72,6 +75,10 @@ export class Renderer {
   private disp = new Map<number, { x: number; y: number }>();
   /** Inlichtingen: laatst geziene vijandelijke legers. */
   ghosts = new Map<number, Ghost>();
+  /** Bevoorradingskaart: 1 pixel per tegel, af en toe herberekend. */
+  private supplyCanvas: HTMLCanvasElement | null = null;
+  private supplyTick = -1e9;
+  private convoyDisp = new Map<number, { x: number; y: number }>();
   constructor(
     private s: GameState,
     private ctx: CanvasRenderingContext2D,
@@ -106,8 +113,10 @@ export class Renderer {
     }
     const inView = (x: number, y: number, pad = 2) => x >= wx0 - pad && x <= wx1 + pad && y >= wy0 - pad && y <= wy1 + pad;
 
+    this.drawSupplyOverlay(ui, sx0, sy0, sx1, sy1);
     this.drawExpansions(inView);
     this.drawInfluencePreview(ui);
+    this.drawRoutes(ui);
     this.drawBuildings(inView);
     this.drawSettlements(ui, inView);
     this.drawFronts(ui);
@@ -115,6 +124,7 @@ export class Renderer {
     this.smoothArmies(dt);
     this.updateGhosts();
     this.drawGhosts(inView);
+    this.drawConvoys(inView, dt);
     this.drawArmies(ui, inView, time);
     this.updateParticles(dt, inView);
     this.drawCursor(ui);
@@ -142,6 +152,157 @@ export class Renderer {
       ctx.font = '11px Georgia, serif';
       ctx.textAlign = 'center';
       ctx.fillText(`${Math.round(e.points)}`, x, y - 10);
+    }
+  }
+
+  /** Toon de bevoorradingskaart (B, of automatisch bij een geselecteerd eigen leger). */
+  supplyVisible(ui: UIState): boolean {
+    if (ui.showSupply) return true;
+    return ui.selArmies.some((id) => {
+      const a = this.s.armies.get(id);
+      return !!a && a.owner === this.s.playerId && a.garrisonOf < 0;
+    });
+  }
+
+  private drawSupplyOverlay(ui: UIState, sx0: number, sy0: number, sx1: number, sy1: number): void {
+    const { ctx, cam, s } = this;
+    if (!this.supplyVisible(ui) || sx1 <= sx0 || sy1 <= sy0) return;
+    const m = s.map;
+    if (!this.supplyCanvas) {
+      this.supplyCanvas = document.createElement('canvas');
+      this.supplyCanvas.width = m.w;
+      this.supplyCanvas.height = m.h;
+    }
+    if (s.tick - this.supplyTick >= 10 || this.supplyTick > s.tick) {
+      this.supplyTick = s.tick;
+      const c = this.supplyCanvas.getContext('2d')!;
+      const img = c.createImageData(m.w, m.h);
+      const d = img.data;
+      const pid = s.playerId;
+      for (let i = 0; i < m.size; i++) {
+        if (!m.passable(i)) continue;
+        const o = m.owner[i];
+        let r = 0;
+        let g = 0;
+        let b = 0;
+        let a = 0;
+        if (o === pid) {
+          const k = s.supplyCost[i] / SUPPLY.range;
+          if (k <= 0.6) [r, g, b, a] = [70, 210, 70, 105];
+          else if (k <= 1) [r, g, b, a] = [245, 205, 40, 125];
+          else [r, g, b, a] = [235, 50, 35, 140];
+        } else if (o && allied(s, pid, o)) [r, g, b, a] = [60, 40, 30, 70];
+        else [r, g, b, a] = [90, 10, 10, 125];
+        d[i * 4] = r;
+        d[i * 4 + 1] = g;
+        d[i * 4 + 2] = b;
+        d[i * 4 + 3] = a;
+      }
+      c.putImageData(img, 0, 0);
+    }
+    const [dx, dy] = cam.toScreen(sx0, sy0);
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(this.supplyCanvas, sx0, sy0, sx1 - sx0, sy1 - sy0, dx, dy, (sx1 - sx0) * cam.zoom, (sy1 - sy0) * cam.zoom);
+    // Voorraadschuren: herstelzone.
+    ctx.strokeStyle = 'rgba(243,234,210,0.75)';
+    ctx.setLineDash([4, 4]);
+    for (const b of s.buildings.values()) {
+      if (b.type !== 'granary' || b.owner !== s.playerId || !isActive(b)) continue;
+      const [x, y] = cam.toScreen(b.x + 0.5, b.y + 0.5);
+      ctx.beginPath();
+      ctx.arc(x, y, (GRANARY.radius + b.level) * cam.zoom, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    ctx.setLineDash([]);
+  }
+
+  /** Eigen handelsroutes als stippellijn; de geselecteerde nederzetting licht op. */
+  private drawRoutes(ui: UIState): void {
+    const { ctx, cam, s } = this;
+    const m = s.map;
+    for (const r of s.routes) {
+      if (r.owner !== s.playerId || r.path.length < 2) continue;
+      const sel = ui.selSettlement === r.from || ui.selSettlement === r.to;
+      ctx.strokeStyle = r.status === 'ok' ? (sel ? 'rgba(242,201,76,0.95)' : 'rgba(242,201,76,0.5)') : 'rgba(220,70,50,0.8)';
+      ctx.lineWidth = sel ? 2.5 : 1.5;
+      ctx.setLineDash([6, 5]);
+      ctx.beginPath();
+      const st = s.settlements[r.from];
+      let [x, y] = cam.toScreen(st.x + 0.5, st.y + 0.5);
+      ctx.moveTo(x, y);
+      for (const i of r.path) {
+        [x, y] = cam.toScreen((i % m.w) + 0.5, Math.floor(i / m.w) + 0.5);
+        ctx.lineTo(x, y);
+      }
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+    // Handelsmodus: lijn van de nederzetting naar de muis.
+    if (ui.mode.kind === 'trade') {
+      const st = s.settlements[ui.mode.from];
+      const [x0, y0] = cam.toScreen(st.x + 0.5, st.y + 0.5);
+      const [x1, y1] = cam.toScreen(ui.hoverX + 0.5, ui.hoverY + 0.5);
+      ctx.strokeStyle = '#f2c94c';
+      ctx.lineWidth = 2;
+      ctx.setLineDash([8, 6]);
+      ctx.beginPath();
+      ctx.moveTo(x0, y0);
+      ctx.lineTo(x1, y1);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+  }
+
+  /** Karavanen (goud) en bevoorradingskonvooien (zakken) als kleine wagens. */
+  private drawConvoys(inView: (x: number, y: number) => boolean, dt: number): void {
+    const { ctx, cam, s } = this;
+    const z = Math.max(7, Math.min(16, cam.zoom * 1.1));
+    const k = Math.min(1, dt * 12);
+    for (const id of this.convoyDisp.keys()) if (!s.convoys.has(id)) this.convoyDisp.delete(id);
+    for (const c of s.convoys.values()) {
+      const p = convoyPos(c);
+      let d = this.convoyDisp.get(c.id);
+      if (!d || Math.abs(d.x - p.x) + Math.abs(d.y - p.y) > 3) this.convoyDisp.set(c.id, (d = { ...p }));
+      d.x += (p.x - d.x) * k;
+      d.y += (p.y - d.y) * k;
+      if (!c.visible || !inView(d.x, d.y)) continue;
+      const [x, y] = cam.toScreen(d.x, d.y);
+      const f = s.factions[c.owner];
+      // Bevoorradingskonvooi: dunne lijn naar het doel-leger.
+      if (c.kind === 'supply' && c.owner === s.playerId) {
+        const a = s.armies.get(c.armyId);
+        if (a) {
+          const ap = armyPos(a);
+          const [ax, ay] = cam.toScreen(ap.x, ap.y);
+          ctx.strokeStyle = 'rgba(200,170,110,0.6)';
+          ctx.lineWidth = 1;
+          ctx.setLineDash([3, 4]);
+          ctx.beginPath();
+          ctx.moveTo(x, y);
+          ctx.lineTo(ax, ay);
+          ctx.stroke();
+          ctx.setLineDash([]);
+        }
+      }
+      const enemy = c.owner !== s.playerId && atWar(s, s.playerId, c.owner);
+      ctx.fillStyle = '#1b1612';
+      ctx.fillRect(x - z * 0.7 - 1, y - z * 0.45 - 1, z * 1.4 + 2, z * 0.7 + 2);
+      ctx.fillStyle = rgb(f.color);
+      ctx.fillRect(x - z * 0.7, y - z * 0.45, z * 1.4, z * 0.7);
+      ctx.fillStyle = c.kind === 'trade' ? '#f2c94c' : '#c8a66e';
+      ctx.fillRect(x - z * 0.45, y - z * 0.75, z * 0.9, z * 0.4);
+      ctx.fillStyle = '#1b1612';
+      ctx.beginPath();
+      ctx.arc(x - z * 0.4, y + z * 0.3, z * 0.2, 0, Math.PI * 2);
+      ctx.arc(x + z * 0.4, y + z * 0.3, z * 0.2, 0, Math.PI * 2);
+      ctx.fill();
+      if (enemy) {
+        ctx.strokeStyle = '#e2553a';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.arc(x, y, z * 1.1, 0, Math.PI * 2);
+        ctx.stroke();
+      }
     }
   }
 

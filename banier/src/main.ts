@@ -12,12 +12,13 @@ import {
   stationArmy,
 } from './sim/armies';
 import { answerOffer, breakAlliance, declareWar, fairTribute, propose } from './sim/diplomacy';
+import { canCreateRoute, canSendConvoy, createRoute, interceptPoint, removeRoute, sendConvoy } from './sim/convoys';
 import { assignToFront, createFront, deleteFront, executePlan, getFront, setPlan, unassign } from './sim/fronts';
 import { disbandLevies, raiseAllLevies, raiseLevy } from './sim/levy';
 import { buildBridge, buildRoadTile, buildWalls, canRoad, demolish, growSettlement, placeBuilding, upgradeBuilding } from './sim/buildings';
 import { research } from './sim/economy';
 import { newGame, step } from './sim/sim';
-import { Army, GameState, allied, armyPos, atWar, log } from './sim/state';
+import { Army, Convoy, GameState, allied, armyPos, atWar, convoyPos, log } from './sim/state';
 import { cancelExpansion, startExpansion } from './sim/territory';
 import { Hud } from './ui/hud';
 import { F } from './world/map';
@@ -39,6 +40,7 @@ class Game {
     box: null,
     roadPreview: [],
     selFront: -1,
+    showSupply: false,
   };
   diploOpen = false;
   renderer: Renderer;
@@ -165,6 +167,23 @@ class Game {
     return best;
   }
 
+  convoyAt(sx: number, sy: number): Convoy | null {
+    const r = Math.max(8, this.cam.zoom * 0.9);
+    let best: Convoy | null = null;
+    let bestD = Infinity;
+    for (const c of this.s.convoys.values()) {
+      if (!c.visible) continue;
+      const p = convoyPos(c);
+      const [x, y] = this.cam.toScreen(p.x, p.y);
+      const d = Math.hypot(sx - x, sy - y);
+      if (d < r && d < bestD) {
+        bestD = d;
+        best = c;
+      }
+    }
+    return best;
+  }
+
   settlementAtScreen(sx: number, sy: number): number {
     const r = Math.max(12, this.cam.zoom * 1.8);
     for (const st of this.s.settlements) {
@@ -204,7 +223,9 @@ class Game {
     } else {
       const a = this.armyAt(e.clientX, e.clientY);
       const g = a ? null : this.renderer.ghostAt(e.clientX, e.clientY);
+      const cv = a || g ? null : this.convoyAt(e.clientX, e.clientY);
       if (a) this.hud.showArmy(a, e.clientX, e.clientY);
+      else if (cv) this.hud.showConvoy(cv, e.clientX, e.clientY);
       else if (g) this.hud.showGhost(g, e.clientX, e.clientY);
       else this.hud.showTile(this.ui.hoverX, this.ui.hoverY, e.clientX, e.clientY);
     }
@@ -268,6 +289,18 @@ class Game {
       if (!s.map.inBounds(x, y)) return;
       mode.pts.push({ x, y });
       if (mode.kind === 'plan' && mode.pts.length >= 2 && !e.shiftKey) this.finishDrawing();
+      return;
+    }
+    if (mode.kind === 'trade') {
+      const from = s.settlements[mode.from];
+      const toId = this.settlementAtScreen(e.clientX, e.clientY);
+      if (toId < 0) return this.flash(tr('Klik op een dorp of stad om mee te handelen', 'Click a village or town to trade with'));
+      const to = s.settlements[toId];
+      const c = canCreateRoute(s, pid, from, to);
+      if (!c.ok) return this.flash(c.reason);
+      createRoute(s, pid, from, to);
+      this.flash(tr(`Handelsroute ${from.name} → ${to.name} geopend.`, `Trade route ${from.name} → ${to.name} opened.`));
+      this.setMode({ kind: 'select' });
       return;
     }
     if (mode.kind === 'expand') {
@@ -368,6 +401,18 @@ class Game {
         this.flash(tr(`Achtervolging ingezet op ${armyName(s, t)} van ${s.factions[t.owner].name}.`, `Chasing ${armyName(s, t)} of ${s.factions[t.owner].name}.`));
         return;
       }
+    }
+    // Rechtsklik op een vijandelijke karavaan of konvooi: onderscheppen.
+    const cv = this.convoyAt(e.clientX, e.clientY);
+    if (cv && cv.owner !== pid && atWar(s, pid, cv.owner)) {
+      for (const a of own) {
+        this.manual(a);
+        a.stance = 'attack';
+        const p = interceptPoint(s, cv, a);
+        orderMove(s, a, p.x, p.y);
+      }
+      this.flash(tr(`Onderscheppen: ${cv.kind === 'trade' ? 'karavaan' : 'konvooi'} van ${s.factions[cv.owner].name}.`, `Intercepting: ${cv.kind === 'trade' ? 'caravan' : 'convoy'} of ${s.factions[cv.owner].name}.`));
+      return;
     }
     // Doel op een nederzetting? Gebruik het midden ervan.
     const stId = this.settlementAtScreen(...this.cam.toScreen(x + 0.5, y + 0.5));
@@ -595,6 +640,36 @@ class Game {
         this.flash(n ? `${Math.round(n)} ${tr('boeren keren terug naar hun akkers.', 'peasants return to their fields.')}` : tr('Ontbinden kan alleen op eigen land en niet tijdens een gevecht.', 'Disbanding is only possible on own land and not during battle.'));
         break;
       }
+      case 'trade-new': {
+        if (this.ui.selSettlement < 0) break;
+        this.setMode(this.ui.mode.kind === 'trade' ? { kind: 'select' } : { kind: 'trade', from: this.ui.selSettlement });
+        if (this.ui.mode.kind === 'trade') this.flash(tr('Klik op een dorp of stad (eigen of van een huis in vrede). Langer = meer goud, maar meer kans op plundering.', 'Click a village or town (own or of a house at peace). Longer = more gold, but more risk of raids.'));
+        break;
+      }
+      case 'trade-del': {
+        const r = s.routes.find((x) => x.id === Number(arg) && x.owner === pid);
+        if (r) removeRoute(s, r);
+        break;
+      }
+      case 'convoy': {
+        let sent = 0;
+        let reason = '';
+        for (const a of armies.filter((x) => x.garrisonOf < 0)) {
+          const c = canSendConvoy(s, a);
+          if (c.ok && sendConvoy(s, a)) sent++;
+          else reason = c.reason || tr('Geen weg van een eigen nederzetting naar dit leger', 'No route from an own settlement to this army');
+        }
+        this.flash(sent ? tr(`${sent} konvooi(en) vertrokken. Bescherm de weg!`, `${sent} convoy(s) departed. Guard the road!`) : reason);
+        break;
+      }
+      case 'auto-convoy': {
+        const on = !armies.every((a) => a.autoConvoy);
+        for (const a of armies) a.autoConvoy = on;
+        break;
+      }
+      case 'supply-map':
+        this.ui.showSupply = !this.ui.showSupply;
+        break;
       case 'line':
         this.setMode(this.ui.mode.kind === 'line' ? { kind: 'select' } : { kind: 'line', pts: [] });
         break;
@@ -699,6 +774,7 @@ class Game {
       if (this.ui.mode.kind === 'line' || this.ui.mode.kind === 'plan') this.finishDrawing();
     } else if (k === 'p') this.action('diplo');
     else if (k === 'l') this.action('line');
+    else if (k === 'b') this.action('supply-map');
     else if (k === 'r') {
       if (this.ui.selSettlement >= 0) this.action('levy');
       else this.action('rally');

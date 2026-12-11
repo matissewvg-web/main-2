@@ -1,5 +1,6 @@
 /** HTML-interface: bovenbalk, selectiepaneel, bouwbalk, logboek, ranglijst. */
 import {
+  TRADE,
   BUILDINGS,
   BuildingType,
   CASTLE,
@@ -26,11 +27,12 @@ import {
 } from '../config/balance';
 import { armyName, armySize, canRecruit, garrisonOfSettlement } from '../sim/armies';
 import { alliesOf, canAlly, canDeclareWar, fairTribute, opinion, power, truceLeft, warScore, warsOf } from '../sim/diplomacy';
+import { canSendConvoy, canStartRoute, convoyCost, convoyFor, marketCount, routeGoldPerMin, routesFrom } from '../sim/convoys';
 import { frontArmies, getFront } from '../sim/fronts';
 import { canDisband, canRaiseLevy } from '../sim/levy';
 import { BRIDGE_COST, ROAD_COST, canBuildWalls, canGrow, canUpgrade, costText, settlementFor, slotsUsed, upgradeCost } from '../sim/buildings';
 import { buildingOutput, canResearch, isActive, smithyResearchCost } from '../sim/economy';
-import { Army, Comp, GameState, REL, allied, atWar, castleName, emptyComp, relation } from '../sim/state';
+import { Army, Comp, Convoy, GameState, REL, allied, atWar, castleName, emptyComp, relation } from '../sim/state';
 import { totalSoldiers } from '../sim/sim';
 import { canStartExpansion } from '../sim/territory';
 import { F } from '../world/map';
@@ -252,6 +254,7 @@ export class Hud {
       </div>`
           : ''
       }
+      ${a0.garrisonOf < 0 ? this.convoyRow(armies) : ''}
       ${a0.garrisonOf >= 0 ? `<div class="row"><button data-action="sortie">${tr('Uitval (alles)','Sortie (all)')}</button><button data-action="sortie-half">${tr('Uitval (helft)','Sortie (half)')}</button></div>` : ''}
       <p class="hint">${tr(`Rechtsklik: bewegen (in formatie). Shift+rechtsklik: tussenpunt. Rechtsklik op een vijandelijk leger: achtervolgen; op een eigen leger: versterken. Op vijandelijk land of een nederzetting: aanvallen (alleen in oorlog). Buiten bevoorradingsbereik (${SUPPLY.range} tegels van een eigen nederzetting of burcht, door eigen land) verliest een leger kracht en soldaten.`, `Right-click: move (in formation). Shift+right-click: waypoint. Right-click an enemy army: chase; an own army: reinforce. On enemy land or a settlement: attack (only at war). Outside supply range (${SUPPLY.range} tiles from an own settlement or castle, through own land) an army loses strength and soldiers.`)}</p>`;
     }
@@ -293,6 +296,7 @@ export class Hud {
     const lc = canRaiseLevy(s, st);
     html += `<h3>${tr('Heerban', 'Levy')}</h3><div class="row"><button data-action="levy" ${lc.ok ? '' : 'disabled'} title="${esc(lc.ok ? tr(`Roep ${lc.n} boeren op: gratis en meteen, maar zwak. Zolang ze dienen, werken ze het land niet. (R)`, `Call up ${lc.n} peasants: free and instant, but weak. While they serve, they do not work the land. (R)`) : lc.reason)}">${tr('Heerban oproepen', 'Raise levy')}${lc.n ? ` (${lc.n})` : ''}</button></div>
       <p class="hint">${tr(`Hoogstens ${Math.round(LEVY.raiseFraction * 100)}% van de bevolking (max. ${LEVY.maxPerTier[st.tier]}). Voor beroepssoldaten heb je een kazerne, schietbaan of stal nodig.`, `At most ${Math.round(LEVY.raiseFraction * 100)}% of the population (max. ${LEVY.maxPerTier[st.tier]}). Professional soldiers need barracks, a range or a stable.`)}</p>`;
+    html += this.tradeHtml(st);
     html += `<h3>${tr('Rekruteren', 'Recruit')}</h3><div class="recruit">`;
     for (const id of UNIT_IDS) {
       const d = UNITS[id];
@@ -359,10 +363,67 @@ export class Hud {
       <div class="kv"><span>${tr('Onrust','Unrest')}</span><b>${pct(f.unrest)}</b></div>
       ${exp}
       <div class="row"><button data-action="levy-all" title="${tr('Roep in elke nederzetting de heerban op','Raise the levy in every settlement')}">${tr('Alle heerban oproepen','Raise all levies')}</button><button data-action="line" class="${this.g.ui.mode.kind === 'line' ? 'on' : ''}" title="${tr('Teken een linie: klik punten, Enter of rechtsklik om af te ronden (L). Geselecteerde legers worden toegewezen.','Draw a line: click points, Enter or right-click to finish (L). Selected armies are assigned.')}">${tr('Linie tekenen','Draw line')}</button></div>
+      <div class="row"><button data-action="supply-map" class="${this.g.ui.showSupply ? 'on' : ''}" title="${tr('Groen: goed bevoorraad · geel: rand van het bereik · rood: geen bevoorrading (B)', 'Green: well supplied · yellow: edge of range · red: no supply (B)')}">${tr('Bevoorradingskaart', 'Supply map')} (B)</button></div>
+      ${this.routesSummary()}
       ${this.frontsHtml()}
       <h3>${tr('Nederzettingen', 'Settlements')}</h3>
       ${sts.map((st) => `<div class="link" data-goto="${st.x},${st.y}" data-select-settlement="${st.id}">${esc(st.name)} <small>${SETTLEMENT_TIERS[st.tier].name}, ${Math.floor(st.pop)} ${tr('inw.', 'pop.')}</small></div>`).join('')}
       <p class="hint">${tr('Klik op een nederzetting, gebouw of leger. Sleep om te schuiven, scroll om te zoomen. Shift+slepen selecteert legers.','Click a settlement, building or army. Drag to pan, scroll to zoom. Shift+drag selects armies.')}</p>`;
+  }
+
+  private convoyRow(armies: Army[]): string {
+    const { s } = this.g;
+    const a0 = armies[0];
+    const cv = convoyFor(s, a0);
+    const c = canSendConvoy(s, a0);
+    const cost = convoyCost(a0);
+    const auto = armies.every((a) => a.autoConvoy);
+    let html = `<div class="row">
+      <button data-action="convoy" ${c.ok ? '' : 'disabled'} title="${esc(c.ok ? tr('Stuur wagens van de dichtstbijzijnde eigen nederzetting, burcht of voorraadschuur. Bij aankomst is het leger volledig bevoorraad. Vijanden kunnen het konvooi onderweg plunderen.', 'Send wagons from the nearest own settlement, castle or granary. On arrival the army is fully supplied. Enemies can plunder the convoy on the way.') : c.reason)}">${tr('Konvooi sturen', 'Send convoy')} <small>${cost.food}${tr('V', 'F')} ${cost.gold}G</small></button>
+      <button data-action="auto-convoy" class="${auto ? 'on' : ''}" title="${esc(tr('Automatisch een konvooi sturen zodra de bevoorrading laag is', 'Automatically send a convoy when supply runs low'))}">${tr('Auto', 'Auto')}</button>
+    </div>`;
+    if (cv) {
+      const left = cv.path.length - cv.pathIdx;
+      html += `<p class="muted small">${tr(`Konvooi onderweg: nog ~${left} tegels.`, `Convoy on its way: ~${left} tiles to go.`)}</p>`;
+    }
+    return html;
+  }
+
+  private tradeHtml(st: GameState['settlements'][number]): string {
+    const { s, ui } = this.g;
+    const markets = marketCount(s, st);
+    const routes = routesFrom(s, st);
+    let html = `<h3>${tr('Handel', 'Trade')}</h3>`;
+    for (const r of routes) {
+      const to = s.settlements[r.to];
+      const foreign = to.owner !== st.owner;
+      const stat =
+        r.status === 'raided'
+          ? `<span class="warn">${tr('geplunderd', 'raided')}</span>`
+          : r.status === 'blocked'
+            ? `<span class="warn">${tr('geblokkeerd', 'blocked')}</span>`
+            : r.convoyId >= 0
+              ? tr('onderweg', 'on the road')
+              : tr('laden', 'loading');
+      html += `<div class="route"><div><span class="link" data-goto="${to.x},${to.y}">→ ${esc(to.name)}</span>${foreign ? ` <small class="muted">${esc(s.factions[to.owner].name)}</small>` : ''} · ${stat}
+        <button class="x" data-action="trade-del:${r.id}" title="${tr('Route opheffen', 'Cancel route')}">✕</button></div>
+        <small class="muted">${r.path.length} ${tr('tegels', 'tiles')} · ~${Math.round(routeGoldPerMin(s, r))} ${tr('goud/min', 'gold/min')} · ${tr('totaal', 'total')} ${Math.round(r.earned)}</small></div>`;
+    }
+    const c = canStartRoute(s, s.playerId, st);
+    const on = ui.mode.kind === 'trade' && ui.mode.from === st.id;
+    if (markets || routes.length)
+      html += `<div class="row"><button data-action="trade-new" class="${on ? 'on' : ''}" ${c.ok || on ? '' : 'disabled'} title="${esc(c.ok ? tr(`Karavaan: ${TRADE.cargoFood} voedsel per rit wordt goud. Meer goud voor langere routes en voor handel met een ander huis (zij krijgen ook een deel). Vijanden in oorlog plunderen karavanen.`, `Caravan: ${TRADE.cargoFood} food per trip becomes gold. More gold for longer routes and for trade with another house (they get a share too). Enemies at war plunder caravans.`) : c.reason)}">${tr('Nieuwe handelsroute', 'New trade route')}</button></div>`;
+    else html += `<p class="hint">${tr('Bouw een markt om handelsroutes te openen: voedsel wordt goud.', 'Build a market to open trade routes: food becomes gold.')}</p>`;
+    return html;
+  }
+
+  private routesSummary(): string {
+    const { s } = this.g;
+    const rs = s.routes.filter((r) => r.owner === s.playerId);
+    if (!rs.length) return '';
+    const gpm = rs.reduce((n, r) => n + (r.status === 'ok' ? routeGoldPerMin(s, r) : 0), 0);
+    const bad = rs.filter((r) => r.status !== 'ok').length;
+    return `<div class="kv"><span>${tr('Handelsroutes', 'Trade routes')}</span><b>${rs.length} · ~${Math.round(gpm)} ${tr('goud/min', 'gold/min')}${bad ? ` · <span class="warn">${bad} ${tr('verstoord', 'disrupted')}</span>` : ''}</b></div>`;
   }
 
   private frontsHtml(): string {
@@ -595,6 +656,16 @@ export class Hud {
     const { s } = this.g;
     const ago = Math.round((s.tick - g.tick) / TICK_RATE);
     this.placeTip(`<b>${tr('Laatst gezien', 'Last seen')}</b> ${tr(`${ago}s geleden`, `${ago}s ago`)}<br>${esc(s.factions[g.owner].name)}: ~${Math.round(g.size)} ${tr('man, vooral', 'men, mostly')} ${UNITS[UNIT_IDS[g.unit]].name.toLowerCase()}`, sx, sy);
+  }
+
+  showConvoy(c: Convoy, sx: number, sy: number): void {
+    const { s } = this.g;
+    const f = s.factions[c.owner];
+    const what = c.kind === 'trade' ? tr('Karavaan', 'Caravan') : tr('Bevoorradingskonvooi', 'Supply convoy');
+    const enemy = c.owner !== s.playerId && atWar(s, s.playerId, c.owner);
+    const lines = [`<b>${what}</b> <span class="muted">${esc(f.name)}</span>`, `${tr('Waarde', 'Value')} ~${c.value} ${tr('goud', 'gold')}`];
+    if (enemy) lines.push(`<span class="warn">${tr('Rechtsklik met een leger: onderscheppen', 'Right-click with an army: intercept')}</span>`);
+    this.placeTip(lines.join('<br>'), sx, sy);
   }
 
   hideTooltip(): void {

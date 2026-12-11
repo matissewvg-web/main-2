@@ -173,6 +173,51 @@ export interface Army {
   frontId: number;
   /** Laatste tick waarop de speler een melding kreeg over dit (vijandelijke) leger. */
   spottedTick: number;
+  /** Automatisch bevoorradingskonvooien sturen als de bevoorrading laag is. */
+  autoConvoy: boolean;
+}
+
+/** Karavaan (handel) of konvooi (bevoorrading) dat over de kaart rijdt. */
+export interface Convoy {
+  id: number;
+  owner: number;
+  kind: 'trade' | 'supply';
+  /** Huidige tegel, volgende tegel en voortgang (zoals bij legers). */
+  x: number;
+  y: number;
+  nx: number;
+  ny: number;
+  progress: number;
+  path: number[];
+  pathIdx: number;
+  /** Handel: id van de route; heen (true) of terug. */
+  routeId: number;
+  outbound: boolean;
+  /** Bevoorrading: doel-leger. */
+  armyId: number;
+  repathAt: number;
+  /** Waarde (goud) voor de plunderaar. */
+  value: number;
+  visible: boolean;
+}
+
+/** Handelsroute van een eigen nederzetting met markt naar een andere nederzetting. */
+export interface TradeRoute {
+  id: number;
+  owner: number;
+  from: number;
+  to: number;
+  /** Laatst gebruikte pad (voor de kaart). */
+  path: number[];
+  convoyId: number;
+  /** Tick waarop de volgende karavaan vertrekt. */
+  nextDepart: number;
+  status: 'ok' | 'blocked' | 'raided';
+  trips: number;
+  /** Goud van de laatste rit. */
+  lastGold: number;
+  /** Totaal goud verdiend. */
+  earned: number;
 }
 
 /** Een getekende frontlinie met toegewezen legers en eventueel een offensiefplan. */
@@ -263,6 +308,8 @@ export interface GameState {
   totalLand: number;
   diplo: Diplo;
   fronts: Front[];
+  convoys: Map<number, Convoy>;
+  routes: TradeRoute[];
 }
 
 export function newId(s: GameState): number {
@@ -325,6 +372,8 @@ export function createState(map: GameMap, seed: number, factionCount: number, pl
     totalLand: 1,
     diplo: makeDiplo(factionCount + 1),
     fronts: [],
+    convoys: new Map(),
+    routes: [],
   };
 }
 
@@ -418,6 +467,10 @@ export function distSq(ax: number, ay: number, bx: number, by: number): number {
 }
 
 /** Positie van een leger met interpolatie (voor rendering en afstanden). */
+export function convoyPos(c: Convoy): { x: number; y: number } {
+  return { x: c.x + (c.nx - c.x) * c.progress + 0.5, y: c.y + (c.ny - c.y) * c.progress + 0.5 };
+}
+
 export function armyPos(a: Army): { x: number; y: number } {
   return { x: a.x + (a.nx - a.x) * a.progress + 0.5, y: a.y + (a.ny - a.y) * a.progress + 0.5 };
 }

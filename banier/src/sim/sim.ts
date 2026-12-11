@@ -43,10 +43,11 @@ import {
 import { tickBuildings } from './buildings';
 import { aiDiplomacy, recomputeRelations, tickDiplomacy } from './diplomacy';
 import { economyTick, isActive, tickLand } from './economy';
+import { tickConvoySecond, tickConvoys } from './convoys';
 import { tickFronts } from './fronts';
 import { reconcileLevies } from './levy';
 import { NameGen } from './names';
-import { Building, GameState, Settlement, armyPos, atWar, createState, log, newId } from './state';
+import { Building, GameState, Settlement, armyPos, atWar, convoyPos, createState, log, newId } from './state';
 import { claimAround, controlPass, recomputeSupply, recomputeSupport, recomputeZones, tickExpansions } from './territory';
 
 export interface NewGameOptions {
@@ -212,12 +213,14 @@ export function step(s: GameState): void {
   tickFront(s, grid);
   tickSieges(s, grid);
   tickMovement(s);
+  tickConvoys(s);
   tickContested(s);
   controlPass(s, sub, TICK_RATE);
 
   if (sub === 0) {
     economyTick(s, 1);
     tickSupply(s, 1);
+    tickConvoySecond(s);
     tickDiplomacy(s);
     reconcileLevies(s);
     checkFactions(s);
@@ -315,6 +318,19 @@ export function updateVisibility(s: GameState): void {
       }
     }
     a.visible = vis;
+  }
+  for (const c of s.convoys.values()) {
+    if (c.owner === pid || !pid) {
+      c.visible = true;
+      continue;
+    }
+    const p = convoyPos(c);
+    let vis = m.owner[m.idx(c.x, c.y)] === pid;
+    for (const src of sources) {
+      if (vis) break;
+      if ((src.x - p.x) ** 2 + (src.y - p.y) ** 2 <= src.r * src.r) vis = true;
+    }
+    c.visible = vis;
   }
 }
 

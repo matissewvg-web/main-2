@@ -76,6 +76,7 @@ export function createArmy(s: GameState, owner: number, x: number, y: number, co
     waypoints: [],
     frontId: -1,
     spottedTick: -1e9,
+    autoConvoy: !!s.factions[owner]?.ai,
   };
   s.armies.set(a.id, a);
   return a;
@@ -373,6 +374,8 @@ const DIRS = [
 /** Mag factie `fid` deze tegel in een pad opnemen? (vijandig land = duurder) */
 /** Eigenaar van de starttegel van de huidige padzoektocht (gestrande legers mogen eruit). */
 let pathLeaveOwner = 0;
+/** Handelsmodus: vredes- en bondgenotenland is vrij, oorlogsland verboden. */
+let pathTrade = false;
 
 function stepCost(s: GameState, fid: number, i: number): number {
   const m = s.map;
@@ -380,6 +383,7 @@ function stepCost(s: GameState, fid: number, i: number): number {
   if (!isFinite(c)) return Infinity;
   const o = m.owner[i];
   if (o !== 0 && o !== fid) {
+    if (pathTrade) return atWar(s, fid, o) ? Infinity : c;
     // Land van een bondgenoot: vrije doortocht. Vrede: verboden (behalve om eruit te komen). Oorlog: duurder.
     if (allied(s, fid, o)) return c;
     if (!atWar(s, fid, o)) return o === pathLeaveOwner ? c + 2 : Infinity;
@@ -388,8 +392,9 @@ function stepCost(s: GameState, fid: number, i: number): number {
   return c;
 }
 
-export function findPath(s: GameState, fid: number, sx: number, sy: number, tx: number, ty: number, maxNodes = 60000): number[] | null {
+export function findPath(s: GameState, fid: number, sx: number, sy: number, tx: number, ty: number, maxNodes = 60000, trade = false): number[] | null {
   const m = s.map;
+  pathTrade = trade;
   if (gScore.length !== m.size) {
     gScore = new Float32Array(m.size);
     came = new Int32Array(m.size);

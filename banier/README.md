@@ -20,6 +20,7 @@ URL-parameters: `?seed=1234&factions=8&start=1` (start meteen zonder menu), `?la
 
 | Actie | Invoer |
 |---|---|
+| Bevoorradingskaart | B |
 | Kaart verschuiven | slepen (links of middelste muisknop), WASD/pijltjes |
 | Zoomen | scrollwiel |
 | Selecteren | klik op leger / nederzetting / gebouw |
@@ -50,6 +51,9 @@ URL-parameters: `?seed=1234&factions=8&start=1` (start meteen zonder menu), `?la
 - **Bevoorrading**: buiten ~22 tegels via eigen land (wegen tellen goedkoper) verliezen legers moreel en mannen.
 - **Economie**: 14 gebouwen, nederzettingen met slots (gehucht → dorp → stad), belasting, markt voor goud. Boerderijen naast elkaar versterken elkaar (akkerbouw).
 - **Voorraadschuur**: bevoorradingspunt aan het front, legers herstellen er sneller.
+- **Handelsroutes**: elke markt opent één route naar een dorp of stad (eigen of van een huis in vrede). Een karavaan rijdt zichtbaar heen en weer, zet voedsel om in goud (meer voor langere routes en buitenlandse handel; de partner krijgt een deel en mening). Vijandelijke legers binnen 2,2 tegels plunderen haar; rechtsklik op een vijandelijke karavaan om te onderscheppen. De AI opent ook routes en jaagt met stilstaande legers op karavanen in de buurt.
+- **Bevoorradingskonvooien**: een leger buiten bereik krijgt wagens van de dichtstbijzijnde nederzetting/burcht/voorraadschuur (knop *Konvooi sturen* of *Auto*). Bij aankomst volledig bevoorraad; onderweg plunderbaar.
+- **Bevoorradingskaart** (B, of automatisch bij een geselecteerd leger): groen = goed, geel = rand, rood = geen bevoorrading.
 - **Vereenvoudigd**: molen, kerk, visserij en herberg, verkopen op de markt, geschenken, schatting eisen en de drie uitbreidingspakketten zijn geschrapt. Het militaire deel is onaangetast.
 - **Heerban**: je begint zonder kazerne. Elke nederzetting kan tot 35% van haar inwoners oproepen (max. 30/80/160 per niveau): gratis en meteen, maar zwak (aanval 3, verdediging 2), met lage moraal die anderhalf keer zo snel daalt. Zolang ze dienen, bewerken ze het land niet. Ontbinden op eigen land brengt de overlevenden terug; gesneuvelde boeren zijn weg. Beroepssoldaten vragen een kazerne, schietbaan, stal of belegeringswerkplaats.
 - **Landopbrengst**: eigen land binnen de invloed van een nederzetting levert per terrein (vlakte voedsel, bos hout, heuvels steen/ijzer, heide wat goud, extra op vruchtbare grond en aan het water). Per 2 inwoners wordt één tegel bewerkt. Te zien in het nederzettingspaneel.

@@ -578,3 +578,19 @@ button.alert {
 #topbar button {
   white-space: nowrap;
 }
+
+.route {
+  margin: 4px 0;
+  padding: 4px 6px;
+  background: rgba(242, 201, 76, 0.07);
+  border-left: 2px solid #f2c94c;
+}
+.route > div {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.route .x {
+  margin-left: auto;
+  padding: 0 6px;
+}

@@ -14,7 +14,9 @@ export const HELP_EN = `
             <h3>Land and production</h3>
             <p>Own land around a settlement yields food, wood, stone or gold by itself, depending on terrain: plains food, forest wood, hills stone, heath some gold. One tile is worked per 2 inhabitants. Buildings come on top of that.</p>
             <h3>Supply</h3>
-            <p>Armies are supplied through own land from settlements, castles and <b>granaries</b>. Roads increase the range. Without supply they lose strength, morale and soldiers.</p>
+            <p>Armies are supplied through own land from settlements, castles and <b>granaries</b>. Roads increase the range. Without supply they lose strength, morale and soldiers. The <b>supply map</b> (B, or select an army) shows green, yellow and red. Out of range you send a <b>convoy</b> (wagons with food): on arrival the army is supplied again. With <b>Auto</b> this happens by itself. Enemies can plunder convoys.</p>
+            <h3>Trade</h3>
+            <p>Each <b>market</b> opens one trade route (select a settlement → New trade route → click a village or town, your own or of a house you are at peace with). A caravan takes food along and brings back gold: more for longer routes and for trade with another house (which gets a share too and likes you more). An enemy army within 2 tiles of the road plunders the caravan. Right-click an enemy caravan with your army to intercept it.</p>
             <h3>Terrain</h3>
             <p><b>Forest</b>: slow, cavalry and siege even slower, infantry fights better (ambush), armies are hidden. <b>Hills</b>: strong defence, more vision, archers stronger. <b>Heath</b>: fast and open, ideal for cavalry, poor farms. <b>Swamp</b>: very slow and sickly (losses). Roads cancel the terrain penalty. Hover a tile for the exact numbers.</p>
           </div>
@@ -34,7 +36,7 @@ export const HELP_EN = `
               <li>Right-click: move or attack with selected armies</li>
               <li>Right-click enemy: chase · own army: reinforce · Shift+right-click: waypoint</li>
               <li>H: attack · G: defend · Tab: next army · C: capital</li>
-              <li>R: raise levy (settlement) or rally army · L: line · P: diplomacy · Enter: finish drawing</li>
+              <li>R: raise levy (settlement) or rally army · L: line · P: diplomacy · B: supply map · Enter: finish drawing</li>
               <li>Space: pause · 1/2/3: speed · Esc: cancel · WASD: pan</li>
             </ul>
           </div>

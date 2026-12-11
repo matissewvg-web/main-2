@@ -328,7 +328,7 @@ export const BUILDINGS: Record<BuildingType, BuildingDef> = {
   quarry: { name: 'Steengroeve', cost: { wood: 50, gold: 20 }, buildTime: 10, rule: 'hills', produces: { stone: 1.0 }, usesSlot: true, hp: 160, description: 'Steen. +80% op een steenveld.' },
   ironmine: { name: 'IJzermijn', cost: { wood: 70, stone: 30, gold: 30 }, buildTime: 12, rule: 'hillsOrMountainEdge', produces: { iron: 0.55 }, usesSlot: true, hp: 160, description: 'IJzer. +100% op een ijzerader.' },
   goldmine: { name: 'Goudmijn', cost: { wood: 80, stone: 60, gold: 40 }, buildTime: 15, rule: 'goldVein', produces: { gold: 1.6 }, usesSlot: true, hp: 160, description: 'Goud. Alleen op een goudader.' },
-  market: { name: 'Markt', cost: { wood: 100, stone: 40, gold: 60 }, buildTime: 14, rule: 'inVillage', produces: { gold: 1.1 }, usesSlot: true, hp: 150, description: 'Goud + handel: extra goud per andere eigen markt.' },
+  market: { name: 'Markt', cost: { wood: 100, stone: 40, gold: 60 }, buildTime: 14, rule: 'inVillage', produces: { gold: 1.1 }, usesSlot: true, hp: 150, description: 'Goud, meer per andere eigen markt. Elke markt opent één handelsroute (karavaan: voedsel wordt goud).' },
   barracks: { name: 'Kazerne', cost: { wood: 90, stone: 20, gold: 40 }, buildTime: 12, rule: 'land', usesSlot: true, hp: 200, description: 'Militie, speerdragers, zwaardvechters.' },
   range: { name: 'Schuttersbaan', cost: { wood: 110, gold: 50 }, buildTime: 12, rule: 'land', usesSlot: true, hp: 160, description: 'Boogschutters, kruisboogschutters.' },
   stable: { name: 'Stal', cost: { wood: 120, stone: 30, gold: 80 }, buildTime: 15, rule: 'land', usesSlot: true, hp: 180, description: 'Verkenners, ridders.' },
@@ -650,6 +650,50 @@ export const SUPPLY = {
   attritionPerSec: 0.01,
   lowSupplyPowerMult: 0.7,
   lowSupplyMoraleDrainPerSec: 0.01,
+};
+
+/** Bevoorradingskonvooien: wagens die een leger buiten bereik bevoorraden. */
+export const CONVOY = {
+  /** Kost per konvooi: vast + per soldaat. */
+  foodBase: 30,
+  foodPerSoldier: 0.25,
+  gold: 10,
+  /** Snelheid in vlakte-tegels per seconde (wegen tellen zoals bij legers). */
+  speed: 1.9,
+  /** Afstand (tegels) waarop het konvooi het leger bereikt. */
+  reach: 1.6,
+  /** Auto-konvooi: sturen als de bevoorrading hieronder zakt. */
+  autoBelow: 0.55,
+  /** Een vijandelijk leger (in oorlog) binnen deze afstand plundert een konvooi of karavaan. */
+  raidRange: 2.2,
+  /** Maximale padlengte (tegels). */
+  maxPath: 140,
+  /** AI: inactieve legers jagen op karavanen binnen deze afstand. */
+  aiHuntRange: 9,
+};
+
+/** Handelsroutes: karavanen ruilen voedsel voor goud tussen een markt en een andere nederzetting. */
+export const TRADE = {
+  /** Voedsel dat een karavaan bij vertrek meeneemt. */
+  cargoFood: 60,
+  /** Goud bij aankomst: vast + per tegel afstand. */
+  goldBase: 10,
+  goldPerTile: 1.4,
+  /** Handel met een ander huis levert meer op; zij krijgen ook een deel. */
+  foreignMult: 1.35,
+  partnerShare: 0.35,
+  /** Mening van de partner per geslaagde rit. */
+  partnerOpinion: 1.5,
+  speed: 1.5,
+  maxPath: 110,
+  /** Wachttijd (s) na een plundering of blokkade. */
+  retrySec: 25,
+  /** Wachttijd (s) bij vertrek, ook om voedsel te laden. */
+  loadSec: 3,
+  /** Routes per markt. */
+  perMarket: 1,
+  /** Plunderaar krijgt dit deel van de waarde in goud. */
+  lootShare: 0.6,
 };
 
 // ---------------------------------------------------------------------------

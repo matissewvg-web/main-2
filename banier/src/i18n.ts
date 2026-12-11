@@ -47,7 +47,7 @@ const EN_BUILDINGS: Record<BuildingType, [string, string]> = {
   quarry: ['Quarry', 'Stone. +80% on a stone field.'],
   ironmine: ['Iron mine', 'Iron. +100% on an iron vein.'],
   goldmine: ['Gold mine', 'Gold. Only on a gold vein.'],
-  market: ['Market', 'Gold + trade: extra gold for every other market you own.'],
+  market: ['Market', 'Gold, more for every other market you own. Each market opens one trade route (caravan: food becomes gold).'],
   barracks: ['Barracks', 'Militia, spearmen, swordsmen.'],
   range: ['Archery range', 'Archers, crossbowmen.'],
   stable: ['Stable', 'Scouts, knights.'],
