@@ -1,0 +1,282 @@
+/**
+ * Simulatie: opzet van een nieuw spel en één tick (10 per seconde).
+ * Deze module kent geen DOM of canvas.
+ */
+import {
+  AI,
+  BUILDINGS,
+  CASTLE,
+  SETTLEMENT_TIERS,
+  START_GARRISON_MILITIA,
+  START_LAND_RADIUS,
+  START_POP,
+  T,
+  TICK_RATE,
+  TOWER,
+  TERRITORY,
+  U,
+  UNITS,
+  UNIT_COUNT,
+  UNIT_IDS,
+  VICTORY,
+} from '../config/balance';
+import { Rng } from '../core/rng';
+import { generateMap } from '../world/mapgen';
+import { aiThink } from './ai';
+import {
+  armySize,
+  buildGrid,
+  ensureGarrison,
+  removeArmy,
+  resetContested,
+  tickCombat,
+  tickContested,
+  tickFront,
+  tickMovement,
+  tickRecruitment,
+  tickSieges,
+  tickSupply,
+} from './armies';
+import { tickBuildings } from './buildings';
+import { economyTick, isActive } from './economy';
+import { NameGen } from './names';
+import { Building, GameState, Settlement, armyPos, createState, log, newId } from './state';
+import { claimAround, controlPass, recomputeSupply, recomputeSupport, recomputeZones, tickExpansions } from './territory';
+
+export interface NewGameOptions {
+  seed: number;
+  factions: number;
+  difficulty: string;
+  width?: number;
+  height?: number;
+  /** Speler-factie (1..n). 0 = alleen AI (toeschouwer/test). */
+  playerId?: number;
+}
+
+function addSettlement(s: GameState, names: NameGen, x: number, y: number, owner: number, tier: number, pop: number): Settlement {
+  const st: Settlement = {
+    id: s.settlements.length,
+    name: names.next(),
+    x,
+    y,
+    owner,
+    tier,
+    pop,
+    walls: 0,
+    wallHp: 0,
+    queue: [],
+    garrisonId: -1,
+    capturedTicks: 0,
+  };
+  s.settlements.push(st);
+  s.map.settlement[s.map.idx(x, y)] = st.id + 1;
+  return st;
+}
+
+function addReadyBuilding(s: GameState, owner: number, type: Building['type'], x: number, y: number): void {
+  const b: Building = {
+    id: newId(s),
+    type,
+    x,
+    y,
+    owner,
+    level: 1,
+    buildLeft: 0,
+    buildTotal: 0,
+    upgrading: false,
+    hp: BUILDINGS[type].hp,
+    penalty: 0,
+    wallHp: 0,
+    garrisonId: -1,
+  };
+  s.buildings.set(b.id, b);
+  s.map.building[s.map.idx(x, y)] = b.id + 1;
+}
+
+export function newGame(opts: NewGameOptions): GameState {
+  const w = opts.width ?? 400;
+  const h = opts.height ?? 250;
+  const gen = generateMap(opts.seed, w, h, opts.factions);
+  const playerId = opts.playerId ?? 1;
+  const s = createState(gen.map, opts.seed, opts.factions, playerId);
+  s.difficulty = opts.difficulty;
+  resetContested();
+  const rng = new Rng(opts.seed ^ 0x1234567);
+  const names = new NameGen(rng);
+  const m = s.map;
+
+  let land = 0;
+  for (let i = 0; i < m.size; i++) {
+    const t = m.terrain[i];
+    if (t !== T.Water && t !== T.Mountain && t !== T.River) land++;
+  }
+  s.totalLand = land;
+
+  gen.starts.forEach((p, k) => {
+    const fid = k + 1;
+    const f = s.factions[fid];
+    const st = addSettlement(s, names, p.x, p.y, fid, 1, START_POP);
+    st.name = names.next();
+    f.capitalId = st.id;
+    claimAround(s, p.x, p.y, START_LAND_RADIUS, fid, TERRITORY.controlMax);
+    const g = ensureGarrison(s, 'settlement', st.id);
+    g.comp[U.militia] = START_GARRISON_MILITIA;
+    // Startgebouwen: een boerderij (bij voorkeur op vruchtbare grond) en een houthakkershut.
+    let farm: [number, number] | null = null;
+    let lumber: [number, number] | null = null;
+    for (let r = 1; r <= START_LAND_RADIUS - 1; r++)
+      for (let dy = -r; dy <= r; dy++)
+        for (let dx = -r; dx <= r; dx++) {
+          const x = p.x + dx;
+          const y = p.y + dy;
+          if (!m.inBounds(x, y) || (dx === 0 && dy === 0)) continue;
+          const i = m.idx(x, y);
+          if (m.owner[i] !== fid || m.building[i] || m.settlement[i]) continue;
+          if (!farm && m.terrain[i] === T.Plains && m.resource[i] === 1) farm = [x, y];
+          if (!lumber && m.terrain[i] !== T.Forest && m.terrain[i] === T.Plains && m.nearTerrain(x, y, T.Forest, 1)) lumber = [x, y];
+        }
+    if (!farm) farm = [p.x + 1, p.y + 1];
+    addReadyBuilding(s, fid, 'farm', farm[0], farm[1]);
+    if (lumber && (lumber[0] !== farm[0] || lumber[1] !== farm[1])) addReadyBuilding(s, fid, 'lumber', lumber[0], lumber[1]);
+    if (fid !== playerId) {
+      const d = AI.difficulty[opts.difficulty] ?? AI.difficulty.normaal;
+      f.ai = {
+        nextThink: 20 + k * 3,
+        aggression: d.aggression * (0.8 + rng.next() * 0.45),
+        economy: d.economy,
+        targetSettlement: -1,
+        lastAttackTick: 0,
+        buildOrderIndex: 0,
+      };
+    }
+  });
+
+  for (const hm of gen.hamlets) {
+    const st = addSettlement(s, names, hm.x, hm.y, 0, 0, 25 + Math.floor(rng.next() * 30));
+    const g = ensureGarrison(s, 'settlement', st.id);
+    g.comp[U.militia] = Math.round(hm.garrison * 0.7);
+    g.comp[U.spear] = Math.round(hm.garrison * 0.3);
+  }
+
+  recomputeSupport(s);
+  recomputeSupply(s);
+  recomputeZones(s);
+  s.influenceDirty = false;
+  updateVisibility(s);
+  log(s, playerId, 'Welkom! Breid uit, bouw je economie en verdedig je hoofdstad.');
+  return s;
+}
+
+/** Eén simulatietick. */
+export function step(s: GameState): void {
+  if (s.ended) return;
+  s.tick++;
+  const sub = s.tick % TICK_RATE;
+  if (s.influenceDirty || sub === 0) {
+    recomputeSupport(s);
+    s.influenceDirty = false;
+  }
+  if (sub === 5) recomputeSupply(s);
+  if (sub === 0 || sub === 5) recomputeZones(s);
+
+  tickBuildings(s);
+  tickRecruitment(s);
+  tickExpansions(s);
+  const grid = buildGrid(s);
+  tickCombat(s, grid);
+  tickFront(s, grid);
+  tickSieges(s, grid);
+  tickMovement(s);
+  tickContested(s);
+  controlPass(s, sub, TICK_RATE);
+
+  if (sub === 0) {
+    economyTick(s, 1);
+    tickSupply(s, 1);
+    checkFactions(s);
+  }
+  if (sub % 5 === 2) updateVisibility(s);
+  for (const f of s.factions) if (f.alive && f.ai && s.tick >= f.ai.nextThink) aiThink(s, f);
+}
+
+function checkFactions(s: GameState): void {
+  const counts = new Array(s.factions.length).fill(0);
+  for (const st of s.settlements) if (st.owner) counts[st.owner]++;
+  for (const f of s.factions) {
+    if (!f.alive || f.id === 0) continue;
+    if (counts[f.id] === 0) {
+      f.alive = false;
+      f.expansions = [];
+      for (const a of [...s.armies.values()]) if (a.owner === f.id) removeArmy(s, a);
+      log(s, f.id, `${f.name} is verslagen!`);
+    }
+  }
+  const alive = s.factions.filter((f) => f.alive && f.id !== 0);
+  const player = s.factions[s.playerId];
+  if (player && s.playerId && !player.alive) {
+    s.ended = true;
+    s.winner = alive.length === 1 ? alive[0].id : -1;
+    return;
+  }
+  if (alive.length === 1) {
+    s.ended = true;
+    s.winner = alive[0].id;
+    return;
+  }
+  for (const f of alive) {
+    if (f.landTiles >= s.totalLand * VICTORY.landShare) {
+      s.ended = true;
+      s.winner = f.id;
+      log(s, f.id, `${f.name} beheerst ${Math.round(VICTORY.landShare * 100)}% van het land!`);
+      return;
+    }
+  }
+}
+
+/** Welke vijandelijke legers ziet de speler? */
+export function updateVisibility(s: GameState): void {
+  const pid = s.playerId;
+  const sources: { x: number; y: number; r: number }[] = [];
+  for (const st of s.settlements) if (st.owner === pid) sources.push({ x: st.x + 0.5, y: st.y + 0.5, r: SETTLEMENT_TIERS[st.tier].vision });
+  for (const b of s.buildings.values()) {
+    if (b.owner !== pid || !isActive(b)) continue;
+    if (b.type === 'tower') sources.push({ x: b.x + 0.5, y: b.y + 0.5, r: TOWER.vision[b.level] });
+    if (b.type === 'castle') sources.push({ x: b.x + 0.5, y: b.y + 0.5, r: CASTLE.vision[b.level] });
+  }
+  for (const a of s.armies.values()) {
+    if (a.owner !== pid) continue;
+    let v = 3;
+    for (let u = 0; u < UNIT_COUNT; u++) if (a.comp[u] > 0.5) v = Math.max(v, UNITS[UNIT_IDS[u]].vision);
+    const p = armyPos(a);
+    sources.push({ x: p.x, y: p.y, r: v });
+  }
+  const m = s.map;
+  for (const a of s.armies.values()) {
+    if (a.owner === pid || !pid) {
+      a.visible = true;
+      continue;
+    }
+    const p = armyPos(a);
+    let vis = false;
+    for (const src of sources) {
+      if ((src.x - p.x) ** 2 + (src.y - p.y) ** 2 <= src.r * src.r) {
+        vis = true;
+        break;
+      }
+    }
+    if (!vis) {
+      const cx = Math.floor(p.x);
+      const cy = Math.floor(p.y);
+      for (let dy = -2; dy <= 2 && !vis; dy++)
+        for (let dx = -2; dx <= 2 && !vis; dx++)
+          if (m.inBounds(cx + dx, cy + dy) && m.owner[m.idx(cx + dx, cy + dy)] === pid) vis = true;
+    }
+    a.visible = vis;
+  }
+}
+
+export function totalSoldiers(s: GameState, fid: number): number {
+  let n = 0;
+  for (const a of s.armies.values()) if (a.owner === fid) n += armySize(a);
+  return n;
+}

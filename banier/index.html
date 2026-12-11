@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="nl">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Banier — middeleeuwse territoriumstrategie</title>
+  </head>
+  <body>
+    <canvas id="view"></canvas>
+
+    <div id="hud" class="hidden">
+      <div id="topbar"></div>
+      <div id="panel"></div>
+      <div id="side">
+        <canvas id="minimap" width="320" height="200"></canvas>
+        <div id="ranking"></div>
+        <div id="log"></div>
+      </div>
+      <div id="toolbar"></div>
+    </div>
+    <div id="tooltip"></div>
+
+    <div id="menu" class="overlay">
+      <div class="box">
+        <h1>BANIER</h1>
+        <p class="sub">Middeleeuwse territoriumstrategie. Niet het grootste rijk wint, maar het slimste.</p>
+        <label>Seed <span class="row"><input id="seed" /><button data-menu="random" title="Willekeurige seed">⟳</button></span></label>
+        <label>Facties: <b id="factions-label">8</b><input id="factions" type="range" min="2" max="8" /></label>
+        <label>Moeilijkheid <select id="difficulty"></select></label>
+        <label>Jouw huis
+          <select id="color">
+            <option value="1">Huis Valcke (rood)</option>
+            <option value="2">Huis Aerden (blauw)</option>
+            <option value="3">Huis Gruyter (goud)</option>
+            <option value="4">Huis Mertens (groen)</option>
+            <option value="5">Huis Dornick (paars)</option>
+            <option value="6">Huis Lanoy (oranje)</option>
+            <option value="7">Huis Strael (blauwgroen)</option>
+            <option value="8">Huis Brabe (wit)</option>
+          </select>
+        </label>
+        <button class="big" data-menu="start">Ten strijde</button>
+        <p class="muted">Tip: druk F1 in het spel voor uitleg.</p>
+      </div>
+    </div>
+
+    <div id="loading" class="overlay hidden"><div class="box"><h2>Het land wordt in kaart gebracht…</h2></div></div>
+    <div id="endscreen" class="overlay hidden"><div class="box"></div></div>
+
+    <div id="help" class="overlay hidden">
+      <div class="box wide">
+        <h2>Zo speel je Banier</h2>
+        <div class="cols">
+          <div>
+            <h3>Doel</h3>
+            <p>Versla alle andere huizen, of beheers 55% van het land.</p>
+            <h3>Territorium</h3>
+            <p><b>Neutraal land</b> neem je met <b>Uitbreiden</b>: kies een pakket (voedsel + goud + kolonisten) en klik in de richting waarin je wil groeien. De grens kruipt vooruit, trager door bos, heuvels en moeras, en stopt bij bergen en rivieren zonder pas, doorwaadbare plaats of brug.</p>
+            <p><b>Vijandelijk land</b> neem je alleen met legers. Een leger in <b>Aanvallen</b> drukt op de grens. De druk hangt af van de echte eenheden: aanval, aantal, moraal, terrein en counters, tegen wat de vijand in dat stuk front heeft staan.</p>
+            <p>Land ver van je nederzettingen, torens en burchten verliest controle en kan neutraal worden.</p>
+            <h3>Bevoorrading</h3>
+            <p>Legers worden bevoorraad via eigen land vanuit nederzettingen en burchten. Wegen vergroten het bereik. Zonder bevoorrading verliezen ze kracht, moraal en soldaten.</p>
+          </div>
+          <div>
+            <h3>Counters</h3>
+            <p>Speerdragers verslaan ridders. Zwaardvechters verslaan speerdragers en militie. Boogschutters verslaan infanterie, vooral achter muren. Ridders verslaan schutters in open veld. Kruisbogen doorboren pantser. Cavalerie lijdt in bos en moeras, verdedigers krijgen een bonus in heuvels en bos.</p>
+            <h3>Belegering</h3>
+            <p>Stenen muren en burchten beschadig je alleen met stormrammen en trebuchets (belegeringswerkplaats in een stad). Een nederzetting val je pas als de muur kapot is en het garnizoen verslagen.</p>
+            <h3>Besturing</h3>
+            <ul>
+              <li>Linksklik: selecteren · slepen: kaart schuiven · scroll: zoomen</li>
+              <li>Shift+slepen: legers selecteren · Shift+klik: leger toevoegen</li>
+              <li>Rechtsklik: geselecteerde legers bewegen of aanvallen</li>
+              <li>H: aanvallen · G: verdedigen · Tab: volgend leger · C: hoofdstad</li>
+              <li>Spatie: pauze · 1/2/3: snelheid · Esc: annuleren · WASD: schuiven</li>
+            </ul>
+          </div>
+        </div>
+        <button data-menu="close-help">Sluiten</button>
+      </div>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

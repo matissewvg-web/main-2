@@ -7,6 +7,8 @@ on:
     paths-ignore:
       - 'studyover/**'
       - '.github/workflows/studyover-windows.yml'
+      # Banier (browsergame) is a separate project.
+      - 'banier/**'
   workflow_dispatch:
 
 jobs:

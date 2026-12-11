@@ -1,0 +1,438 @@
+/**
+ * AI voor computerfacties. Eenvoudig maar volledig: economie opbouwen,
+ * uitbreiden, rekruteren met counters, gehuchten innemen en zwakke buren
+ * aanvallen met een veldleger (met belegeringswapens als er muren zijn).
+ */
+import {
+  AI,
+  BUILDINGS,
+  BuildingType,
+  EXPANSION,
+  SETTLEMENT_TIERS,
+  SUPPLY,
+  T,
+  TICK_RATE,
+  U,
+  UNIT_COUNT,
+  UnitId,
+  WALLS,
+  RESOURCE,
+} from '../config/balance';
+import {
+  armySize,
+  armyStrength,
+  canRecruit,
+  ensureGarrison,
+  garrisonOfSettlement,
+  mergeArmies,
+  orderMove,
+  recruit,
+  stationArmy,
+} from './armies';
+import {
+  buildWalls,
+  buildingsOf,
+  canBuildWalls,
+  canGrow,
+  canPlace,
+  canUpgrade,
+  growSettlement,
+  placeBuilding,
+  slotsUsed,
+  upgradeBuilding,
+} from './buildings';
+import { strength } from './combat';
+import { canResearch, canSell, research, sell } from './economy';
+import { Army, Comp, Faction, GameState, Settlement, armyPos, emptyComp } from './state';
+import { canStartExpansion, claimable, startExpansion, totalPop } from './territory';
+
+function count(s: GameState, fid: number, type: BuildingType): number {
+  let n = 0;
+  for (const b of s.buildings.values()) if (b.owner === fid && b.type === type) n++;
+  return n;
+}
+
+/** Zoek een goede plek voor een gebouw binnen de eigen nederzettingen. */
+function findSpot(s: GameState, fid: number, type: BuildingType): [number, number] | null {
+  const m = s.map;
+  let best: [number, number] | null = null;
+  let bestScore = -Infinity;
+  const sts = s.settlements.filter((st) => st.owner === fid);
+  const generic = type === 'tower' || type === 'castle';
+  for (const st of sts) {
+    const r = generic ? SETTLEMENT_TIERS[st.tier].radius + 6 : SETTLEMENT_TIERS[st.tier].radius;
+    for (let k = 0; k < 120; k++) {
+      const dx = Math.round((s.rng.next() * 2 - 1) * r);
+      const dy = Math.round((s.rng.next() * 2 - 1) * r);
+      const x = st.x + dx;
+      const y = st.y + dy;
+      if (!m.inBounds(x, y)) continue;
+      const i = m.idx(x, y);
+      if (m.owner[i] !== fid || m.building[i] || m.settlement[i]) continue;
+      const t = m.terrain[i];
+      // Snelle voorfilter op terrein.
+      const rule = BUILDINGS[type].rule;
+      if ((rule === 'plains' || rule === 'plainsOrRiver') && t !== T.Plains) continue;
+      if (rule === 'hills' && t !== T.Hills) continue;
+      if (rule === 'goldVein' && m.resource[i] !== RESOURCE.Gold) continue;
+      if (!canPlace(s, fid, type, x, y).ok) continue;
+      let score = -Math.hypot(dx, dy) * 0.3 + s.rng.next();
+      const res = m.resource[i];
+      if (type === 'farm' && res === RESOURCE.Fertile) score += 6;
+      if (type === 'quarry' && res === RESOURCE.Stone) score += 6;
+      if (type === 'ironmine' && res === RESOURCE.Iron) score += 6;
+      if (type === 'lumber') score += m.countTerrain(x, y, T.Forest, 2) * 0.5;
+      if (type === 'castle' && t === T.Hills) score += 5;
+      if (generic) score += Math.min(20, s.supportDist[i] === 65535 ? 0 : s.supportDist[i]) * 0.2 + Math.hypot(dx, dy) * 0.5;
+      if (score > bestScore) {
+        bestScore = score;
+        best = [x, y];
+      }
+    }
+  }
+  return best;
+}
+
+function tryBuild(s: GameState, f: Faction, type: BuildingType): boolean {
+  const spot = findSpot(s, f.id, type);
+  if (!spot) return false;
+  return placeBuilding(s, f.id, type, spot[0], spot[1]) !== null;
+}
+
+// ---------------------------------------------------------------------------
+// Economie
+// ---------------------------------------------------------------------------
+
+function thinkEconomy(s: GameState, f: Faction): void {
+  const pop = totalPop(s, f.id);
+  const has = (t: BuildingType) => count(s, f.id, t);
+  const r = f.rates;
+  const wants: BuildingType[] = [];
+  const sts = s.settlements.filter((st) => st.owner === f.id);
+  let freeSlots = 0;
+  for (const st of sts) freeSlots += SETTLEMENT_TIERS[st.tier].slots - slotsUsed(s, st);
+  const late = (sec: number) => s.tick > sec * TICK_RATE;
+  if (r.food < 0.8 || f.res.food < 100) wants.push('farm');
+  if (!has('barracks')) wants.push('barracks');
+  if (!has('market')) wants.push('market');
+  if (has('lumber') < 2) wants.push('lumber');
+  if (!has('quarry')) wants.push('quarry');
+  if (!has('range') && late(60)) wants.push('range');
+  if (!has('ironmine') && late(60)) wants.push('ironmine');
+  wants.push('goldmine');
+  if (!has('smithy') && late(180)) wants.push('smithy');
+  if (!has('stable') && late(200)) wants.push('stable');
+  if (freeSlots > 2) {
+    if (has('farm') < 2 + Math.floor(pop / 120)) wants.push('farm');
+    if (has('farm') >= 3 && has('mill') < Math.floor(has('farm') / 3)) wants.push('mill');
+    if (r.wood < 1.5 && has('lumber') < 3) wants.push('lumber');
+    if (r.stone < 1 && has('quarry') < 2) wants.push('quarry');
+    if (r.iron < 0.8 && has('ironmine') < 2) wants.push('ironmine');
+    if (has('market') < sts.filter((st) => st.tier >= 1).length) wants.push('market');
+    if (!has('church') && pop > 250) wants.push('church');
+  }
+  if (!has('siegeworks') && sts.some((st) => st.tier >= 2)) wants.push('siegeworks');
+  if (late(150) && has('tower') < 1 + Math.floor(f.landTiles / 600)) wants.push('tower');
+  if (late(360) && has('castle') < Math.floor(f.landTiles / 1400)) wants.push('castle');
+
+  let actions = 0;
+  for (const t of wants) {
+    if (actions >= 2) break;
+    if (tryBuild(s, f, t)) actions++;
+  }
+
+  // Nederzettingen laten groeien.
+  for (const st of s.settlements) if (st.owner === f.id && canGrow(s, st).ok && s.rng.chance(0.6)) growSettlement(s, st);
+
+  // Muren: eerst de hoofdstad, daarna grensnederzettingen.
+  if (s.tick > 200 * TICK_RATE && f.res.wood > 300) {
+    for (const st of s.settlements) {
+      if (st.owner !== f.id || st.walls >= (st.tier >= 1 ? 2 : 1)) continue;
+      if (st.walls === 1 && f.res.stone < 450) continue;
+      if (canBuildWalls(s, st).ok) {
+        buildWalls(s, st);
+        break;
+      }
+    }
+  }
+
+  // Opwaarderen: vooral als de bouwplekken vol zitten.
+  if (freeSlots <= 1 || (f.res.wood > 500 && f.res.gold > 350)) {
+    const order = ['market', 'farm', 'goldmine', 'lumber', 'quarry', 'ironmine', 'smithy', 'mill', 'barracks'];
+    const list = buildingsOf(s, f.id).filter((b) => b.buildLeft === 0 && order.includes(b.type));
+    list.sort((a, b) => a.level - b.level || order.indexOf(a.type) - order.indexOf(b.type));
+    for (const b of list.slice(0, 2)) if (canUpgrade(s, b).ok && f.res.gold > 120) upgradeBuilding(s, b);
+  }
+  // Overschot verkopen op de markt.
+  for (const k of ['food', 'wood', 'stone'] as const) {
+    const keep = k === 'food' ? 1200 : 800;
+    for (let n = 0; n < 5 && f.res[k] > keep && canSell(s, f.id, k); n++) sell(s, f.id, k);
+  }
+  if (f.res.iron > 150 && f.res.gold > 250) {
+    if (canResearch(s, f.id, 'weapon').ok) research(s, f.id, 'weapon');
+    else if (canResearch(s, f.id, 'armor').ok) research(s, f.id, 'armor');
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Uitbreiding
+// ---------------------------------------------------------------------------
+
+function thinkExpansion(s: GameState, f: Faction): void {
+  if (f.expansions.length) return;
+  const cap = s.settlements[f.capitalId];
+  if (!cap) return;
+  let pop = 0;
+  let maxPop = 0;
+  for (const st of s.settlements)
+    if (st.owner === f.id) {
+      pop += st.pop;
+      maxPop += SETTLEMENT_TIERS[st.tier].maxPop;
+    }
+  if (pop < maxPop * 0.5) return;
+  let pkg = -1;
+  for (let p = EXPANSION.packages.length - 1; p >= 0; p--) {
+    const c = EXPANSION.packages[p].cost;
+    if (f.res.food > (c.food ?? 0) + 100 && f.res.gold > (c.gold ?? 0) + 50 && canStartExpansion(s, f.id, p).ok) {
+      pkg = p;
+      break;
+    }
+  }
+  if (pkg < 0) return;
+  // Kies een richting: neutraal land dicht bij een eigen nederzetting.
+  const m = s.map;
+  let best: [number, number] | null = null;
+  let bestScore = -Infinity;
+  const sts = s.settlements.filter((st) => st.owner === f.id);
+  for (let k = 0; k < 160; k++) {
+    const st = s.rng.pick(sts);
+    const ang = s.rng.next() * Math.PI * 2;
+    const d = 8 + s.rng.next() * 22;
+    const x = Math.round(st.x + Math.cos(ang) * d);
+    const y = Math.round(st.y + Math.sin(ang) * d);
+    if (!m.inBounds(x, y)) continue;
+    const i = m.idx(x, y);
+    if (!claimable(s, i)) continue;
+    let score = -d * 0.4 + s.rng.next() * 2;
+    const res = m.resource[i];
+    if (res) score += 4;
+    // Richting een neutraal gehucht is aantrekkelijk (daarna innemen).
+    for (const h of s.settlements) if (!h.owner && Math.hypot(h.x - x, h.y - y) < 8) score += 3;
+    if (score > bestScore) {
+      bestScore = score;
+      best = [x, y];
+    }
+  }
+  if (best) startExpansion(s, f.id, pkg, best[0], best[1]);
+}
+
+// ---------------------------------------------------------------------------
+// Leger
+// ---------------------------------------------------------------------------
+
+function enemyCompNear(s: GameState, f: Faction, x: number, y: number, r: number): Comp {
+  const c = emptyComp();
+  for (const a of s.armies.values()) {
+    if (a.owner === f.id || !a.owner) continue;
+    const p = armyPos(a);
+    if ((p.x - x) ** 2 + (p.y - y) ** 2 > r * r) continue;
+    for (let u = 0; u < UNIT_COUNT; u++) c[u] += a.comp[u];
+  }
+  return c;
+}
+
+/** Welke eenheid rekruteren, gegeven wat de vijand in de buurt heeft? */
+function pickUnit(s: GameState, f: Faction, enemy: Comp, own: Comp): UnitId[] {
+  const total = enemy.reduce((a, b) => a + b, 0);
+  const share = (u: number) => (total > 0 ? enemy[u] / total : 0);
+  const cav = share(U.knight) + share(U.scout);
+  const ranged = share(U.archer) + share(U.crossbow);
+  const armored = share(U.sword) + share(U.knight);
+  const infantry = share(U.militia) + share(U.spear);
+  const ownTotal = own.reduce((a, b) => a + b, 0) || 1;
+  const pref: UnitId[] = [];
+  if (cav > 0.25) pref.push('spear');
+  if (armored > 0.3) pref.push('crossbow');
+  if (ranged > 0.3) pref.push('knight', 'scout');
+  if (infantry > 0.4) pref.push('sword', 'archer');
+  // Basismix.
+  const mix: [UnitId, number][] = [
+    ['spear', 0.25],
+    ['sword', 0.25],
+    ['archer', 0.2],
+    ['crossbow', 0.1],
+    ['knight', 0.15],
+    ['scout', 0.05],
+  ];
+  mix.sort((a, b) => own[U[a[0]]] / ownTotal - a[1] - (own[U[b[0]]] / ownTotal - b[1]));
+  for (const [u] of mix) pref.push(u);
+  pref.push('militia');
+  return pref;
+}
+
+function thinkMilitary(s: GameState, f: Faction): void {
+  const ai = f.ai!;
+  const cap = s.settlements[f.capitalId];
+  if (!cap) return;
+  const pop = totalPop(s, f.id);
+  const field: Army[] = [];
+  let soldiers = 0;
+  const own = emptyComp();
+  for (const a of s.armies.values()) {
+    if (a.owner !== f.id) continue;
+    soldiers += armySize(a);
+    for (let u = 0; u < UNIT_COUNT; u++) own[u] += a.comp[u];
+    if (a.garrisonOf < 0) field.push(a);
+  }
+
+  // 1. Rekruteren tot het doel.
+  const target = Math.max(30, pop * AI.armyPerPop * ai.aggression);
+  if (soldiers < target && f.res.food > 80) {
+    const enemy = enemyCompNear(s, f, cap.x, cap.y, 60);
+    const prefs = pickUnit(s, f, enemy, own);
+    const wantSiege = ai.targetSettlement >= 0 && targetNeedsSiege(s, ai.targetSettlement) && own[U.ram] + own[U.trebuchet] < 2;
+    if (wantSiege) prefs.unshift('ram', 'trebuchet');
+    let done = 0;
+    for (const st of s.settlements.filter((x) => x.owner === f.id).sort((a, b) => b.pop - a.pop)) {
+      if (done >= 2) break;
+      if (st.queue.length >= 2) continue;
+      for (const u of prefs) {
+        if (canRecruit(s, st, u).ok) {
+          recruit(s, st, u);
+          done++;
+          break;
+        }
+      }
+    }
+  }
+
+  // 2. Garnizoenen: elke nederzetting een minimum; hoofdstad meer.
+  for (const st of s.settlements) {
+    if (st.owner !== f.id) continue;
+    const g = garrisonOfSettlement(s, st);
+    const want = st.id === f.capitalId ? 25 : 12;
+    if ((g ? armySize(g) : 0) >= want) continue;
+    const local = field.find((a) => a.x === st.x && a.y === st.y && !a.path.length && armySize(a) <= want * 1.5);
+    if (local) {
+      ensureGarrison(s, 'settlement', st.id);
+      stationArmy(s, local);
+      field.splice(field.indexOf(local), 1);
+    }
+  }
+
+  // 3. Veldlegers verzamelen bij de hoofdstad.
+  const idle = field.filter((a) => !a.path.length && a.routTicks <= 0 && !a.inCombat && s.armies.has(a.id));
+  const home = idle.filter((a) => Math.hypot(a.x - cap.x, a.y - cap.y) < 10);
+  if (home.length > 1) mergeArmies(s, home);
+  for (const a of idle) {
+    if (!s.armies.has(a.id)) continue;
+    if (Math.hypot(a.x - cap.x, a.y - cap.y) >= 10 && (a.targetSettlement < 0 || a.supply < SUPPLY.lowThreshold)) orderMove(s, a, cap.x + 1, cap.y + 1);
+  }
+
+  // 4. Terugtrekken bij slechte bevoorrading of moraal.
+  for (const a of field) {
+    if (!s.armies.has(a.id) || a.inCombat) continue;
+    if (a.supply < 0.2 || a.morale < 0.35) {
+      a.stance = 'hold';
+      a.targetSettlement = -1;
+      orderMove(s, a, cap.x + 1, cap.y + 1);
+    }
+  }
+
+  // 5. Verdedigen: vijand bij een eigen nederzetting?
+  const main = [...s.armies.values()]
+    .filter((a) => a.owner === f.id && a.garrisonOf < 0 && a.routTicks <= 0)
+    .sort((a, b) => armySize(b) - armySize(a))[0];
+  if (!main) return;
+  for (const st of s.settlements) {
+    if (st.owner !== f.id) continue;
+    const threat = enemyCompNear(s, f, st.x, st.y, 10);
+    const tsize = threat.reduce((a, b) => a + b, 0);
+    if (tsize > 5) {
+      const ours = armyStrength(s, main, threat);
+      const theirs = strength({ comp: threat, morale: 1, supply: 1, weaponLvl: 0, armorLvl: 0, terrain: T.Plains, fortDef: 1, behindWalls: false, onFord: false }, main.comp);
+      if (ours > theirs * 0.9 && main.targetSettlement < 0) {
+        main.stance = 'attack';
+        orderMove(s, main, st.x, st.y);
+        return;
+      }
+    }
+  }
+
+  // 6. Aanvallen: gehucht of vijandelijke nederzetting.
+  const size = armySize(main);
+  if (main.targetSettlement >= 0) {
+    const tgt = s.settlements[main.targetSettlement];
+    if (!tgt || tgt.owner === f.id) main.targetSettlement = -1;
+    return;
+  }
+  if (size < 20 || main.path.length) return;
+  const peace = s.tick < AI.peaceSeconds * TICK_RATE / Math.max(0.5, ai.aggression);
+  let bestT: Settlement | null = null;
+  let bestScore = -Infinity;
+  for (const st of s.settlements) {
+    if (st.owner === f.id) continue;
+    if (st.owner && (peace || size < AI.minAttackSize)) continue;
+    const d = Math.hypot(st.x - cap.x, st.y - cap.y);
+    if (d > AI.maxTargetDistance) continue;
+    if (gapToOwnLand(s, f.id, st.x, st.y, st.owner ? AI.maxBorderGap : AI.maxHamletGap) < 0) continue;
+    const g = garrisonOfSettlement(s, st);
+    const defComp = g ? g.comp.slice() : emptyComp();
+    const nearEnemy = st.owner ? enemyCompNear(s, f, st.x, st.y, 8) : emptyComp();
+    for (let u = 0; u < UNIT_COUNT; u++) defComp[u] = Math.max(defComp[u], nearEnemy[u]);
+    const defSide = { comp: defComp, morale: 1, supply: 1, weaponLvl: 0, armorLvl: 0, terrain: s.map.terrain[s.map.idx(st.x, st.y)], fortDef: st.walls ? WALLS[st.walls].defense : 1, behindWalls: st.walls > 0, onFord: false };
+    const theirs = strength(defSide, main.comp) + 20;
+    const ours = armyStrength(s, main, defComp);
+    if (ours < theirs * AI.attackRatio) continue;
+    if (st.walls >= 2 && st.wallHp > 0 && own[U.ram] + own[U.trebuchet] < 1) {
+      ai.targetSettlement = st.id; // onthouden: belegeringswapens bouwen
+      continue;
+    }
+    const score = -d + (st.owner ? 10 * ai.aggression : 15) + st.pop * 0.05;
+    if (score > bestScore) {
+      bestScore = score;
+      bestT = st;
+    }
+  }
+  if (bestT) {
+    // Alle veldlegers in de buurt van de hoofdstad meenemen.
+    mergeArmies(s, [main, ...field.filter((a) => a !== main && Math.hypot(a.x - main.x, a.y - main.y) < 4)]);
+    main.stance = 'attack';
+    orderMove(s, main, bestT.x, bestT.y);
+    main.targetSettlement = bestT.id;
+    ai.lastAttackTick = s.tick;
+  }
+}
+
+/** Afstand van (x,y) tot het dichtstbijzijnde eigen land, of -1 als verder dan maxGap. */
+function gapToOwnLand(s: GameState, fid: number, x: number, y: number, maxGap: number): number {
+  const m = s.map;
+  for (let r = 0; r <= maxGap; r += 2) {
+    for (let k = 0; k < Math.max(8, r * 6); k++) {
+      const a = (k / Math.max(8, r * 6)) * Math.PI * 2;
+      const xx = Math.round(x + Math.cos(a) * r);
+      const yy = Math.round(y + Math.sin(a) * r);
+      if (m.inBounds(xx, yy) && m.owner[yy * m.w + xx] === fid) return r;
+    }
+  }
+  return -1;
+}
+
+function targetNeedsSiege(s: GameState, id: number): boolean {
+  const st = s.settlements[id];
+  return !!st && st.walls >= 2 && st.wallHp > 0;
+}
+
+export function aiThink(s: GameState, f: Faction): void {
+  const ai = f.ai!;
+  ai.nextThink = s.tick + Math.round(AI.thinkEverySec * TICK_RATE * (0.8 + s.rng.next() * 0.4));
+  if (!f.alive) return;
+  if (!s.settlements[f.capitalId] || s.settlements[f.capitalId].owner !== f.id) {
+    const other = s.settlements.find((st) => st.owner === f.id);
+    f.capitalId = other ? other.id : -1;
+    if (!other) return;
+  }
+  thinkEconomy(s, f);
+  thinkExpansion(s, f);
+  thinkMilitary(s, f);
+}

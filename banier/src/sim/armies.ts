@@ -1,0 +1,898 @@
+/**
+ * Legers: rekruteren, bewegen, bevoorrading, gevechten, frontdruk, belegering
+ * en het innemen van nederzettingen en burchten.
+ */
+import {
+  ARMY,
+  BUILDINGS,
+  CAPTURE_SETTLEMENT_LAND,
+  CAPTURE_SETTLEMENT_RANGE,
+  CASTLE,
+  COMBAT,
+  COMPANY_SIZE,
+  FRONT,
+  MIN_POP_AFTER_RECRUIT,
+  PRODUCTION,
+  RES_KEYS,
+  SETTLEMENT_TIERS,
+  SIEGE,
+  SUPPLY,
+  T,
+  TERRAIN,
+  TERRITORY,
+  TICK_RATE,
+  TOWER,
+  U,
+  UNITS,
+  UNIT_COUNT,
+  UNIT_IDS,
+  UnitId,
+  WALLS,
+} from '../config/balance';
+import { MinHeap } from '../core/heap';
+import { F } from '../world/map';
+import { canAfford, pay, removeBuilding, settlementHas } from './buildings';
+import { Side, moraleAfterLoss, applyLosses, casualties, strength } from './combat';
+import { isActive } from './economy';
+import { Army, Building, Comp, GameState, Settlement, armyPos, compTotal, emptyComp, log, markDirty, newId, setOwner, wallDef } from './state';
+import { claimAround } from './territory';
+
+// ---------------------------------------------------------------------------
+// Aanmaken en beheren
+// ---------------------------------------------------------------------------
+
+export function createArmy(s: GameState, owner: number, x: number, y: number, comp: Comp): Army {
+  const a: Army = {
+    id: newId(s),
+    owner,
+    x,
+    y,
+    nx: x,
+    ny: y,
+    progress: 0,
+    comp: comp.slice(),
+    morale: 1,
+    supply: 1,
+    stance: 'hold',
+    target: null,
+    path: [],
+    pathIdx: 0,
+    targetSettlement: -1,
+    garrisonOf: -1,
+    garrisonKind: null,
+    routTicks: 0,
+    combatTicks: 0,
+    inCombat: false,
+    visible: false,
+    repathAt: 0,
+  };
+  s.armies.set(a.id, a);
+  return a;
+}
+
+export function armySize(a: Army): number {
+  return compTotal(a.comp);
+}
+
+/** Het type met de meeste soldaten (voor het fiche). */
+export function dominantUnit(a: Army): number {
+  let best = 0;
+  for (let u = 1; u < UNIT_COUNT; u++) if (a.comp[u] > a.comp[best]) best = u;
+  return best;
+}
+
+export function armySpeed(a: Army): number {
+  let slow = Infinity;
+  for (let u = 0; u < UNIT_COUNT; u++) if (a.comp[u] > 0.5) slow = Math.min(slow, UNITS[UNIT_IDS[u]].speed);
+  if (!isFinite(slow)) slow = 1;
+  return ARMY.baseSpeed * slow * (a.supply < SUPPLY.lowThreshold ? ARMY.lowSupplySpeedMult : 1);
+}
+
+function stopArmy(a: Army): void {
+  a.path = [];
+  a.pathIdx = 0;
+  a.nx = a.x;
+  a.ny = a.y;
+  a.progress = 0;
+}
+
+export function removeArmy(s: GameState, a: Army): void {
+  s.armies.delete(a.id);
+  if (a.garrisonOf >= 0) {
+    if (a.garrisonKind === 'settlement') {
+      const st = s.settlements[a.garrisonOf];
+      if (st && st.garrisonId === a.id) st.garrisonId = -1;
+    } else {
+      const b = s.buildings.get(a.garrisonOf);
+      if (b && b.garrisonId === a.id) b.garrisonId = -1;
+    }
+  }
+}
+
+export function garrisonOfSettlement(s: GameState, st: Settlement): Army | null {
+  const g = st.garrisonId >= 0 ? s.armies.get(st.garrisonId) : undefined;
+  return g ?? null;
+}
+
+/** Garnizoen ophalen of aanmaken. */
+export function ensureGarrison(s: GameState, kind: 'settlement' | 'castle', id: number): Army {
+  if (kind === 'settlement') {
+    const st = s.settlements[id];
+    const g = garrisonOfSettlement(s, st);
+    if (g) return g;
+    const a = createArmy(s, st.owner, st.x, st.y, emptyComp());
+    a.garrisonOf = id;
+    a.garrisonKind = 'settlement';
+    st.garrisonId = a.id;
+    return a;
+  }
+  const b = s.buildings.get(id)!;
+  const g = b.garrisonId >= 0 ? s.armies.get(b.garrisonId) : undefined;
+  if (g) return g;
+  const a = createArmy(s, b.owner, b.x, b.y, emptyComp());
+  a.garrisonOf = id;
+  a.garrisonKind = 'castle';
+  b.garrisonId = a.id;
+  return a;
+}
+
+/** Zet een veldleger in garnizoen in een nabije eigen nederzetting of burcht. */
+export function stationArmy(s: GameState, a: Army): boolean {
+  if (a.garrisonOf >= 0) return false;
+  const p = armyPos(a);
+  for (const st of s.settlements)
+    if (st.owner === a.owner && Math.hypot(st.x + 0.5 - p.x, st.y + 0.5 - p.y) <= 2.5) {
+      mergeInto(s, a, ensureGarrison(s, 'settlement', st.id));
+      return true;
+    }
+  for (const b of s.buildings.values())
+    if (b.type === 'castle' && b.owner === a.owner && isActive(b) && Math.hypot(b.x + 0.5 - p.x, b.y + 0.5 - p.y) <= 2.5) {
+      mergeInto(s, a, ensureGarrison(s, 'castle', b.id));
+      return true;
+    }
+  return false;
+}
+
+function mergeInto(s: GameState, from: Army, into: Army): void {
+  const n1 = armySize(from);
+  const n2 = armySize(into);
+  for (let u = 0; u < UNIT_COUNT; u++) into.comp[u] += from.comp[u];
+  if (n1 + n2 > 0) {
+    into.morale = (into.morale * n2 + from.morale * n1) / (n1 + n2);
+    into.supply = (into.supply * n2 + from.supply * n1) / (n1 + n2);
+  }
+  removeArmy(s, from);
+}
+
+/** Uitval: haal een deel van het garnizoen naar buiten als veldleger. */
+export function sortie(s: GameState, g: Army, frac = 1): Army | null {
+  if (g.garrisonOf < 0 || armySize(g) < 1) return null;
+  const comp = g.comp.map((c) => Math.floor(c * frac));
+  if (compTotal(comp) < 1) return null;
+  for (let u = 0; u < UNIT_COUNT; u++) g.comp[u] -= comp[u];
+  const a = createArmy(s, g.owner, g.x, g.y, comp);
+  a.morale = g.morale;
+  if (armySize(g) < 0.5) removeArmy(s, g);
+  return a;
+}
+
+export function splitArmy(s: GameState, a: Army, frac = 0.5): Army | null {
+  if (a.garrisonOf >= 0) return sortie(s, a, frac);
+  const comp = a.comp.map((c) => Math.floor(c * frac));
+  if (compTotal(comp) < 1 || compTotal(comp) >= armySize(a)) return null;
+  for (let u = 0; u < UNIT_COUNT; u++) a.comp[u] -= comp[u];
+  const b = createArmy(s, a.owner, a.x, a.y, comp);
+  b.morale = a.morale;
+  b.supply = a.supply;
+  return b;
+}
+
+/** Voeg eigen veldlegers binnen bereik samen in het eerste. */
+export function mergeArmies(s: GameState, list: Army[]): Army | null {
+  const field = list.filter((a) => a.garrisonOf < 0 && s.armies.has(a.id));
+  if (field.length < 2) return field[0] ?? null;
+  const base = field[0];
+  const bp = armyPos(base);
+  for (const a of field.slice(1)) {
+    const p = armyPos(a);
+    if (a.owner === base.owner && Math.hypot(p.x - bp.x, p.y - bp.y) <= ARMY.mergeRange + 2) mergeInto(s, a, base);
+  }
+  return base;
+}
+
+// ---------------------------------------------------------------------------
+// Rekruteren
+// ---------------------------------------------------------------------------
+
+export function canRecruit(s: GameState, st: Settlement, unit: UnitId): { ok: boolean; reason: string } {
+  const def = UNITS[unit];
+  const n = COMPANY_SIZE[unit];
+  if (!settlementHas(s, st, def.requires)) return { ok: false, reason: `${BUILDINGS[def.requires].name} nodig binnen de invloed` };
+  if (def.requires === 'siegeworks' && st.tier < 2) return { ok: false, reason: 'Alleen in een stad' };
+  if (st.pop - n < MIN_POP_AFTER_RECRUIT) return { ok: false, reason: 'Te weinig bevolking' };
+  if (!canAfford(s.factions[st.owner].res, def.cost, n)) return { ok: false, reason: 'Niet genoeg grondstoffen' };
+  if (st.queue.length >= 8) return { ok: false, reason: 'Wachtrij vol' };
+  return { ok: true, reason: '' };
+}
+
+export function recruit(s: GameState, st: Settlement, unit: UnitId): boolean {
+  if (!canRecruit(s, st, unit).ok) return false;
+  const def = UNITS[unit];
+  const n = COMPANY_SIZE[unit];
+  pay(s.factions[st.owner].res, def.cost, n);
+  st.pop -= n;
+  const t = Math.round(def.trainTime * TICK_RATE);
+  st.queue.push({ unit, count: n, ticksLeft: t, ticksTotal: t });
+  return true;
+}
+
+export function tickRecruitment(s: GameState): void {
+  for (const st of s.settlements) {
+    if (!st.owner || !st.queue.length) continue;
+    const o = st.queue[0];
+    if (--o.ticksLeft > 0) continue;
+    st.queue.shift();
+    // Bij een bestaand stilstaand veldleger op de nederzetting voegen, anders nieuw.
+    let target: Army | null = null;
+    for (const a of s.armies.values())
+      if (a.owner === st.owner && a.garrisonOf < 0 && a.x === st.x && a.y === st.y && !a.path.length && a.routTicks <= 0) {
+        target = a;
+        break;
+      }
+    if (!target) target = createArmy(s, st.owner, st.x, st.y, emptyComp());
+    target.comp[U[o.unit]] += o.count;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Padvinden (A*, 8 richtingen, geen hoeken afsnijden)
+// ---------------------------------------------------------------------------
+
+let gScore = new Float32Array(0);
+let came = new Int32Array(0);
+let stamp = new Uint32Array(0);
+let closedStamp = new Uint32Array(0);
+let gen = 0;
+const heap = new MinHeap(4096);
+const DIRS = [
+  [1, 0, 1],
+  [-1, 0, 1],
+  [0, 1, 1],
+  [0, -1, 1],
+  [1, 1, Math.SQRT2],
+  [1, -1, Math.SQRT2],
+  [-1, 1, Math.SQRT2],
+  [-1, -1, Math.SQRT2],
+];
+
+/** Mag factie `fid` deze tegel in een pad opnemen? (vijandig land = duurder) */
+function stepCost(s: GameState, fid: number, i: number): number {
+  const m = s.map;
+  const c = m.moveCost(i);
+  if (!isFinite(c)) return Infinity;
+  const o = m.owner[i];
+  if (o !== 0 && o !== fid) return c + 3;
+  return c;
+}
+
+export function findPath(s: GameState, fid: number, sx: number, sy: number, tx: number, ty: number, maxNodes = 60000): number[] | null {
+  const m = s.map;
+  if (gScore.length !== m.size) {
+    gScore = new Float32Array(m.size);
+    came = new Int32Array(m.size);
+    stamp = new Uint32Array(m.size);
+    closedStamp = new Uint32Array(m.size);
+  }
+  gen++;
+  // Doel onbegaanbaar? Zoek de dichtstbijzijnde begaanbare tegel.
+  let goal = m.idx(tx, ty);
+  if (!m.passable(goal)) {
+    let found = -1;
+    for (let r = 1; r <= 6 && found < 0; r++)
+      for (let dy = -r; dy <= r && found < 0; dy++)
+        for (let dx = -r; dx <= r && found < 0; dx++) {
+          const x = tx + dx;
+          const y = ty + dy;
+          if (m.inBounds(x, y) && m.passable(y * m.w + x)) found = y * m.w + x;
+        }
+    if (found < 0) return null;
+    goal = found;
+  }
+  const gx = goal % m.w;
+  const gy = (goal - gx) / m.w;
+  const start = m.idx(sx, sy);
+  if (start === goal) return [];
+  heap.clear();
+  gScore[start] = 0;
+  stamp[start] = gen;
+  came[start] = -1;
+  const h = (x: number, y: number) => {
+    const dx = Math.abs(x - gx);
+    const dy = Math.abs(y - gy);
+    return (Math.max(dx, dy) + (Math.SQRT2 - 1) * Math.min(dx, dy)) * 0.8;
+  };
+  heap.push(h(sx, sy), start);
+  let expanded = 0;
+  let bestNode = start;
+  let bestH = Infinity;
+  while (heap.size) {
+    const c = heap.pop();
+    if (closedStamp[c] === gen) continue;
+    closedStamp[c] = gen;
+    if (c === goal) break;
+    if (++expanded > maxNodes) break;
+    const cx = c % m.w;
+    const cy = (c - cx) / m.w;
+    const hc = h(cx, cy);
+    if (hc < bestH) {
+      bestH = hc;
+      bestNode = c;
+    }
+    for (const [dx, dy, mult] of DIRS) {
+      const nx = cx + dx;
+      const ny = cy + dy;
+      if (nx < 0 || ny < 0 || nx >= m.w || ny >= m.h) continue;
+      const j = ny * m.w + nx;
+      if (closedStamp[j] === gen) continue;
+      if (dx && dy && (!m.passable(cy * m.w + nx) || !m.passable(ny * m.w + cx))) continue;
+      const sc = stepCost(s, fid, j);
+      if (!isFinite(sc)) continue;
+      const ng = gScore[c] + sc * mult;
+      if (stamp[j] !== gen || ng < gScore[j]) {
+        stamp[j] = gen;
+        gScore[j] = ng;
+        came[j] = c;
+        heap.push(ng + h(nx, ny), j);
+      }
+    }
+  }
+  let end = closedStamp[goal] === gen ? goal : bestNode;
+  const path: number[] = [];
+  while (end !== start && end >= 0) {
+    path.push(end);
+    end = came[end];
+  }
+  path.reverse();
+  return path;
+}
+
+// ---------------------------------------------------------------------------
+// Bevelen
+// ---------------------------------------------------------------------------
+
+export function settlementAt(s: GameState, x: number, y: number, r = 1.5): Settlement | null {
+  for (const st of s.settlements) if (Math.hypot(st.x - x, st.y - y) <= r) return st;
+  return null;
+}
+
+export function orderMove(s: GameState, a: Army, tx: number, ty: number): void {
+  if (a.garrisonOf >= 0 || a.routTicks > 0) return;
+  const m = s.map;
+  tx = Math.max(0, Math.min(m.w - 1, tx));
+  ty = Math.max(0, Math.min(m.h - 1, ty));
+  a.target = { x: tx, y: ty };
+  a.targetSettlement = -1;
+  const st = settlementAt(s, tx, ty);
+  if (st && st.owner !== a.owner) {
+    a.targetSettlement = st.id;
+    if (a.stance === 'hold') a.stance = 'attack';
+  } else {
+    const o = m.owner[m.idx(tx, ty)];
+    if (o !== 0 && o !== a.owner && a.stance === 'hold') a.stance = 'attack';
+  }
+  const path = findPath(s, a.owner, a.x, a.y, tx, ty);
+  a.path = path ?? [];
+  a.pathIdx = 0;
+  a.repathAt = s.tick + 30;
+  if (a.progress === 0) {
+    a.nx = a.x;
+    a.ny = a.y;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Beweging en bevoorrading
+// ---------------------------------------------------------------------------
+
+function isHostileTile(s: GameState, fid: number, i: number): boolean {
+  const o = s.map.owner[i];
+  return o !== 0 && o !== fid;
+}
+
+export function tickMovement(s: GameState): void {
+  const m = s.map;
+  for (const a of s.armies.values()) {
+    if (a.garrisonOf >= 0) continue;
+    if (a.routTicks > 0) a.routTicks--;
+    if (a.inCombat && a.routTicks <= 0) continue;
+    if (a.pathIdx >= a.path.length) {
+      if (a.path.length) {
+        a.path = [];
+        a.pathIdx = 0;
+      }
+      a.progress = 0;
+      a.nx = a.x;
+      a.ny = a.y;
+      continue;
+    }
+    const next = a.path[a.pathIdx];
+    if (isHostileTile(s, a.owner, next) && a.routTicks <= 0) {
+      // Vijandelijk land: wachten tot de frontdruk de tegel inneemt.
+      a.progress = 0;
+      a.nx = a.x;
+      a.ny = a.y;
+      if (a.stance === 'hold') stopArmy(a);
+      else if (s.tick >= a.repathAt && a.target) {
+        // Af en toe een betere weg zoeken (de front verschuift).
+        a.repathAt = s.tick + 40;
+        const p = findPath(s, a.owner, a.x, a.y, a.target.x, a.target.y, 20000);
+        if (p) {
+          a.path = p;
+          a.pathIdx = 0;
+        }
+      }
+      continue;
+    }
+    const nx = next % m.w;
+    const ny = (next - nx) / m.w;
+    a.nx = nx;
+    a.ny = ny;
+    let cost = m.moveCost(next);
+    if (!isFinite(cost)) {
+      stopArmy(a);
+      continue;
+    }
+    if (nx !== a.x && ny !== a.y) cost *= Math.SQRT2;
+    a.progress += armySpeed(a) / TICK_RATE / cost;
+    if (a.progress >= 1) {
+      a.x = nx;
+      a.y = ny;
+      a.progress = 0;
+      a.pathIdx++;
+      if (a.pathIdx >= a.path.length) {
+        a.nx = a.x;
+        a.ny = a.y;
+        a.path = [];
+        a.pathIdx = 0;
+      }
+    }
+  }
+}
+
+/** Elke seconde: bevoorrading en uitputting. */
+export function tickSupply(s: GameState, dt: number): void {
+  const m = s.map;
+  for (const a of s.armies.values()) {
+    if (!a.owner) continue;
+    if (a.garrisonOf >= 0) {
+      a.supply = 1;
+      continue;
+    }
+    const i = m.idx(a.x, a.y);
+    const inRange = m.owner[i] === a.owner && s.supplyCost[i] <= SUPPLY.range;
+    if (inRange) a.supply = Math.min(1, a.supply + SUPPLY.refillPerSec * dt);
+    else a.supply = Math.max(0, a.supply - SUPPLY.drainPerSec * dt);
+    if (a.supply < SUPPLY.lowThreshold) {
+      const loss = SUPPLY.attritionPerSec * dt * (1 - a.supply / SUPPLY.lowThreshold);
+      for (let u = 0; u < UNIT_COUNT; u++) a.comp[u] *= 1 - loss;
+      a.morale = Math.max(0, a.morale - SUPPLY.lowSupplyMoraleDrainPerSec * dt);
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Gevechten
+// ---------------------------------------------------------------------------
+
+function fortFor(s: GameState, a: Army): { def: number; walls: boolean } {
+  let def = 1;
+  let walls = false;
+  if (a.garrisonOf >= 0) {
+    if (a.garrisonKind === 'settlement') {
+      const st = s.settlements[a.garrisonOf];
+      if (st) {
+        def *= wallDef(st);
+        walls = st.walls > 0 && st.wallHp > 0;
+      }
+    } else {
+      const b = s.buildings.get(a.garrisonOf);
+      if (b && b.wallHp > 0) {
+        def *= CASTLE.defense[b.level] * (s.map.terrain[s.map.idx(b.x, b.y)] === T.Hills ? CASTLE.hillsBonus : 1);
+        walls = true;
+      }
+    }
+  }
+  if (a.stance === 'hold' && a.garrisonOf < 0) def *= COMBAT.holdDefenseBonus;
+  // Wachttoren in de buurt.
+  for (const b of s.buildings.values()) {
+    if (b.type !== 'tower' || b.owner !== a.owner || !isActive(b)) continue;
+    if ((b.x - a.x) ** 2 + (b.y - a.y) ** 2 <= TOWER.defenseRadius ** 2) {
+      def *= TOWER.defense[b.level];
+      break;
+    }
+  }
+  return { def, walls };
+}
+
+export function sideOf(s: GameState, a: Army): Side {
+  const f = s.factions[a.owner];
+  const i = s.map.idx(a.x, a.y);
+  const fort = fortFor(s, a);
+  return {
+    comp: a.comp,
+    morale: a.morale,
+    supply: a.supply,
+    weaponLvl: f.weaponLvl,
+    armorLvl: f.armorLvl,
+    terrain: s.map.terrain[i],
+    fortDef: fort.def,
+    behindWalls: fort.walls,
+    onFord: s.map.terrain[i] === T.River && (s.map.flags[i] & F.Ford) !== 0 && !(s.map.flags[i] & F.Bridge),
+  };
+}
+
+export function hostile(a: Army, b: Army): boolean {
+  if (a.owner === b.owner) return false;
+  if (a.owner === 0) return a.garrisonKind === 'settlement' && b.targetSettlement === a.garrisonOf;
+  if (b.owner === 0) return b.garrisonKind === 'settlement' && a.targetSettlement === b.garrisonOf;
+  return true;
+}
+
+const GRID = 8;
+
+/** Ruimtelijk raster voor snelle nabijheidszoekopdrachten. */
+export function buildGrid(s: GameState): Map<number, Army[]> {
+  const grid = new Map<number, Army[]>();
+  for (const a of s.armies.values()) {
+    const p = armyPos(a);
+    const key = Math.floor(p.x / GRID) * 1000 + Math.floor(p.y / GRID);
+    let list = grid.get(key);
+    if (!list) grid.set(key, (list = []));
+    list.push(a);
+  }
+  return grid;
+}
+
+export function armiesNear(grid: Map<number, Army[]>, x: number, y: number, r: number, out: Army[] = []): Army[] {
+  out.length = 0;
+  const x0 = Math.floor((x - r) / GRID);
+  const x1 = Math.floor((x + r) / GRID);
+  const y0 = Math.floor((y - r) / GRID);
+  const y1 = Math.floor((y + r) / GRID);
+  for (let gx = x0; gx <= x1; gx++)
+    for (let gy = y0; gy <= y1; gy++) {
+      const list = grid.get(gx * 1000 + gy);
+      if (!list) continue;
+      for (const a of list) {
+        const p = armyPos(a);
+        if ((p.x - x) ** 2 + (p.y - y) ** 2 <= r * r) out.push(a);
+      }
+    }
+  return out;
+}
+
+function markContested(s: GameState, x: number, y: number, r: number): void {
+  const m = s.map;
+  const ticks = FRONT.contestedSeconds * TICK_RATE;
+  for (let dy = -r; dy <= r; dy++)
+    for (let dx = -r; dx <= r; dx++) {
+      const xx = Math.floor(x) + dx;
+      const yy = Math.floor(y) + dy;
+      if (!m.inBounds(xx, yy) || dx * dx + dy * dy > r * r) continue;
+      const i = yy * m.w + xx;
+      if (!m.owner[i]) continue;
+      if (s.contested[i] === 0) {
+        contestedList.push(i);
+        markDirty(s, i);
+      }
+      s.contested[i] = ticks;
+    }
+}
+
+let contestedList: number[] = [];
+export function resetContested(): void {
+  contestedList = [];
+}
+
+export function tickContested(s: GameState): void {
+  let w = 0;
+  for (let k = 0; k < contestedList.length; k++) {
+    const i = contestedList[k];
+    if (s.contested[i] > 0) s.contested[i]--;
+    if (s.contested[i] === 0) markDirty(s, i);
+    else contestedList[w++] = i;
+  }
+  contestedList.length = w;
+}
+
+const near: Army[] = [];
+
+export function tickCombat(s: GameState, grid: Map<number, Army[]>): void {
+  const pairs: [Army, Army][] = [];
+  const enemies = new Map<number, number>();
+  for (const a of s.armies.values()) a.inCombat = false;
+  for (const a of s.armies.values()) {
+    if (a.routTicks > 0 || armySize(a) < ARMY.minSize) continue;
+    const p = armyPos(a);
+    armiesNear(grid, p.x, p.y, COMBAT.engageRange, near);
+    for (const b of near) {
+      if (b.id <= a.id || b.routTicks > 0 || !hostile(a, b) || armySize(b) < ARMY.minSize) continue;
+      pairs.push([a, b]);
+      enemies.set(a.id, (enemies.get(a.id) ?? 0) + 1);
+      enemies.set(b.id, (enemies.get(b.id) ?? 0) + 1);
+    }
+  }
+  for (const [a, b] of pairs) {
+    const sa = sideOf(s, a);
+    const sb = sideOf(s, b);
+    const opening = Math.min(a.combatTicks, b.combatTicks) < COMBAT.rangedOpeningTicks;
+    const casB = casualties(sa, sb, opening, 1 / (enemies.get(a.id) ?? 1));
+    const casA = casualties(sb, sa, opening, 1 / (enemies.get(b.id) ?? 1));
+    const lossA = applyLosses(a.comp, casA);
+    const lossB = applyLosses(b.comp, casB);
+    a.morale = moraleAfterLoss(a.morale, lossA);
+    b.morale = moraleAfterLoss(b.morale, lossB);
+    a.inCombat = b.inCombat = true;
+    const pa = armyPos(a);
+    const pb = armyPos(b);
+    markContested(s, (pa.x + pb.x) / 2, (pa.y + pb.y) / 2, 2);
+  }
+  for (const a of [...s.armies.values()]) {
+    if (a.inCombat) a.combatTicks++;
+    else a.combatTicks = 0;
+    if (armySize(a) < ARMY.minSize) {
+      if (a.owner && s.factions[a.owner].isPlayer && a.garrisonOf < 0) log(s, a.owner, 'Een leger is vernietigd', a.x, a.y);
+      removeArmy(s, a);
+      continue;
+    }
+    if (a.inCombat && a.morale < COMBAT.routMorale && a.garrisonOf < 0) rout(s, a);
+    if (a.garrisonOf >= 0) a.morale = Math.max(a.morale, COMBAT.routMorale);
+  }
+}
+
+function rout(s: GameState, a: Army): void {
+  a.routTicks = COMBAT.routSeconds * TICK_RATE;
+  a.morale = COMBAT.moraleAfterRout;
+  a.stance = 'hold';
+  a.targetSettlement = -1;
+  // Extra verliezen bij het vluchten.
+  for (let u = 0; u < UNIT_COUNT; u++) a.comp[u] *= 1 - 0.08 * COMBAT.routDamageMult;
+  let best: Settlement | null = null;
+  let bd = Infinity;
+  for (const st of s.settlements) {
+    if (st.owner !== a.owner) continue;
+    const d = (st.x - a.x) ** 2 + (st.y - a.y) ** 2;
+    if (d < bd) {
+      bd = d;
+      best = st;
+    }
+  }
+  if (best) {
+    a.target = { x: best.x, y: best.y };
+    a.path = findPath(s, a.owner, a.x, a.y, best.x, best.y, 20000) ?? [];
+    a.pathIdx = 0;
+  } else stopArmy(a);
+  if (a.owner && s.factions[a.owner].isPlayer) log(s, a.owner, 'Je leger slaat op de vlucht!', a.x, a.y);
+}
+
+// ---------------------------------------------------------------------------
+// Frontdruk: vijandelijk land innemen
+// ---------------------------------------------------------------------------
+
+const frontCarry = new Map<number, number>();
+
+export function tickFront(s: GameState, grid: Map<number, Army[]>): void {
+  const m = s.map;
+  const R = FRONT.radius;
+  const cand: { i: number; d: number }[] = [];
+  for (const a of s.armies.values()) {
+    if (!a.owner || a.garrisonOf >= 0 || a.routTicks > 0 || a.stance === 'hold') continue;
+    if (a.inCombat) continue; // eerst het gevecht winnen
+    const ax = a.x;
+    const ay = a.y;
+    cand.length = 0;
+    const enemyOwners = new Set<number>();
+    let terrainSum = 0;
+    for (let dy = -R; dy <= R; dy++)
+      for (let dx = -R; dx <= R; dx++) {
+        const x = ax + dx;
+        const y = ay + dy;
+        if (!m.inBounds(x, y)) continue;
+        const d2 = dx * dx + dy * dy;
+        if (d2 > R * R) continue;
+        const i = y * m.w + x;
+        const o = m.owner[i];
+        if (o === 0 || o === a.owner) continue;
+        if (s.fortZone[i] === o) continue;
+        enemyOwners.add(o);
+        cand.push({ i, d: d2 });
+        terrainSum += TERRAIN[m.terrain[i]]?.capture ?? 1;
+      }
+    if (!cand.length) {
+      frontCarry.delete(a.id);
+      continue;
+    }
+    // Verdedigers in dit frontsegment.
+    const defenders = armiesNear(grid, ax + 0.5, ay + 0.5, FRONT.defenseRadius, []).filter(
+      (d) => enemyOwners.has(d.owner) && d.routTicks <= 0,
+    );
+    const defComp = emptyComp();
+    for (const d of defenders) for (let u = 0; u < UNIT_COUNT; u++) defComp[u] += d.comp[u];
+    const avgTerrain = m.terrain[cand[0].i];
+    const att = strength(sideOf(s, a), defComp, avgTerrain);
+    let def = FRONT.landResistance * (terrainSum / cand.length);
+    for (const d of defenders) def += strength(sideOf(s, d), a.comp, m.terrain[m.idx(a.x, a.y)]);
+    markContested(s, ax, ay, 2);
+    const net = att - def;
+    if (net <= 0) continue;
+    let carry = (frontCarry.get(a.id) ?? 0) + Math.min(FRONT.maxTilesPerSec, net * FRONT.tilesPerPowerPerSec) / TICK_RATE;
+    // Volgorde: eerst de volgende tegel op het pad, dan het dichtstbij en richting doel.
+    const next = a.pathIdx < a.path.length ? a.path[a.pathIdx] : -1;
+    const tx = a.target ? a.target.x : ax;
+    const ty = a.target ? a.target.y : ay;
+    cand.sort((p, q) => {
+      if (p.i === next) return -1;
+      if (q.i === next) return 1;
+      const px = p.i % m.w;
+      const qx = q.i % m.w;
+      const pt = (px - tx) ** 2 + (Math.floor(p.i / m.w) - ty) ** 2;
+      const qt = (qx - tx) ** 2 + (Math.floor(q.i / m.w) - ty) ** 2;
+      return p.d - q.d + (pt - qt) * 0.05;
+    });
+    for (const c of cand) {
+      const cost = (TERRAIN[m.terrain[c.i]]?.capture ?? 1) * (0.5 + m.control[c.i] / 200);
+      if (carry < cost) break;
+      carry -= cost;
+      captureTile(s, c.i, a.owner, a.stance === 'plunder');
+    }
+    frontCarry.set(a.id, Math.min(carry, 3));
+  }
+}
+
+/** Tegel gaat over naar een nieuwe eigenaar (verovering). */
+export function captureTile(s: GameState, i: number, owner: number, plunder: boolean): void {
+  const m = s.map;
+  setOwner(s, i, owner, TERRITORY.conqueredControl);
+  const bid = m.building[i];
+  if (!bid) return;
+  const b = s.buildings.get(bid - 1);
+  if (!b || b.owner === owner) return;
+  if (plunder) {
+    const def = BUILDINGS[b.type];
+    const res = s.factions[owner].res;
+    for (const k of RES_KEYS) res[k] += (def.cost[k] ?? 0) * PRODUCTION.plunderLoot * b.level;
+    if (s.factions[owner].isPlayer) log(s, owner, `${def.name} geplunderd`, b.x, b.y);
+    if (s.factions[b.owner]?.isPlayer) log(s, b.owner, `Vijand plundert je ${def.name.toLowerCase()}!`, b.x, b.y);
+    removeBuilding(s, b);
+    return;
+  }
+  captureBuilding(s, b, owner);
+}
+
+export function captureBuilding(s: GameState, b: Building, owner: number): void {
+  const prev = b.owner;
+  b.owner = owner;
+  b.penalty = Math.round(PRODUCTION.capturedPenaltySec * TICK_RATE);
+  if (b.garrisonId >= 0) {
+    const g = s.armies.get(b.garrisonId);
+    if (g) removeArmy(s, g);
+    b.garrisonId = -1;
+  }
+  if (b.type === 'tower' || b.type === 'castle') s.influenceDirty = true;
+  markDirty(s, s.map.idx(b.x, b.y));
+  if (s.factions[prev]?.isPlayer) log(s, prev, `${BUILDINGS[b.type].name} ingenomen door ${s.factions[owner].name}`, b.x, b.y);
+}
+
+// ---------------------------------------------------------------------------
+// Belegering en innemen van nederzettingen/burchten
+// ---------------------------------------------------------------------------
+
+function siegeDamage(a: Army, dist: number, stone: boolean): number {
+  let dmg = 0;
+  for (let u = 0; u < UNIT_COUNT; u++) {
+    if (a.comp[u] <= 0) continue;
+    const def = UNITS[UNIT_IDS[u]];
+    if (dist > def.siegeRange) continue;
+    if (stone && SIEGE.onlySiegeDamagesStone && def.cls !== 'siege') continue;
+    dmg += a.comp[u] * def.siege;
+  }
+  return dmg / TICK_RATE;
+}
+
+function besieging(a: Army, fortOwner: number, settlementId: number): boolean {
+  if (a.owner === fortOwner || !a.owner || a.routTicks > 0 || a.garrisonOf >= 0) return false;
+  return a.stance !== 'hold' || a.targetSettlement === settlementId;
+}
+
+export function tickSieges(s: GameState, grid: Map<number, Army[]>): void {
+  const list: Army[] = [];
+  for (const st of s.settlements) {
+    const cx = st.x + 0.5;
+    const cy = st.y + 0.5;
+    armiesNear(grid, cx, cy, 8, list);
+    const attackers = list.filter((a) => besieging(a, st.owner, st.id));
+    if (st.walls > 0) {
+      if (st.wallHp > 0 && attackers.length) {
+        let dmg = 0;
+        for (const a of attackers) dmg += siegeDamage(a, Math.hypot(armyPos(a).x - cx, armyPos(a).y - cy), st.walls >= 2);
+        if (dmg > 0) {
+          st.wallHp = Math.max(0, st.wallHp - dmg);
+          markContested(s, st.x, st.y, 2);
+          if (st.wallHp === 0) {
+            log(s, st.owner, `De ${WALLS[st.walls].name.toLowerCase()} van ${st.name} is doorbroken!`, st.x, st.y);
+            for (const a of attackers) if (s.factions[a.owner].isPlayer) log(s, a.owner, `Bres in de muur van ${st.name}`, st.x, st.y);
+          }
+        }
+      } else if (!attackers.length && st.owner) {
+        st.wallHp = Math.min(WALLS[st.walls].hp, st.wallHp + SIEGE.wallRepairPerSec / TICK_RATE);
+      }
+    }
+    // Innemen: geen garnizoen meer, muren kapot, aanvaller dichtbij.
+    const g = garrisonOfSettlement(s, st);
+    if (g && armySize(g) >= ARMY.minSize) continue;
+    if (st.walls > 0 && st.wallHp > 0) continue;
+    const taker = attackers.find((a) => Math.hypot(armyPos(a).x - cx, armyPos(a).y - cy) <= CAPTURE_SETTLEMENT_RANGE + 0.8);
+    if (taker) captureSettlement(s, st, taker.owner);
+  }
+  for (const b of [...s.buildings.values()]) {
+    if (b.type !== 'castle' || !isActive(b)) continue;
+    const cx = b.x + 0.5;
+    const cy = b.y + 0.5;
+    armiesNear(grid, cx, cy, 9, list);
+    const attackers = list.filter((a) => besieging(a, b.owner, -2));
+    if (b.wallHp > 0 && attackers.length) {
+      let dmg = 0;
+      for (const a of attackers) dmg += siegeDamage(a, Math.hypot(armyPos(a).x - cx, armyPos(a).y - cy) - 1, true);
+      if (dmg > 0) {
+        b.wallHp = Math.max(0, b.wallHp - dmg);
+        markContested(s, b.x, b.y, 2);
+        if (b.wallHp === 0) log(s, b.owner, `De muren van ${CASTLE.names[b.level]} zijn doorbroken!`, b.x, b.y);
+      }
+    } else if (!attackers.length && b.wallHp > 0) {
+      b.wallHp = Math.min(CASTLE.wallHp[b.level], b.wallHp + SIEGE.wallRepairPerSec / TICK_RATE);
+    }
+    const g = b.garrisonId >= 0 ? s.armies.get(b.garrisonId) : undefined;
+    if (g && armySize(g) >= ARMY.minSize) continue;
+    if (b.wallHp > 0) continue;
+    const taker = attackers.find((a) => Math.hypot(armyPos(a).x - cx, armyPos(a).y - cy) <= CAPTURE_SETTLEMENT_RANGE + 1.8);
+    if (taker) {
+      captureBuilding(s, b, taker.owner);
+      claimAround(s, b.x, b.y, CAPTURE_SETTLEMENT_LAND, taker.owner, TERRITORY.conqueredControl, undefined);
+    }
+  }
+}
+
+export function captureSettlement(s: GameState, st: Settlement, owner: number): void {
+  const prev = st.owner;
+  const g = garrisonOfSettlement(s, st);
+  if (g) removeArmy(s, g);
+  st.owner = owner;
+  st.queue = [];
+  st.capturedTicks = 600;
+  st.pop = Math.max(5, st.pop * 0.7);
+  st.wallHp = 0;
+  const m = s.map;
+  claimAround(s, st.x, st.y, CAPTURE_SETTLEMENT_LAND, owner, TERRITORY.conqueredControl, prev);
+  // Gebouwen in het overgenomen kerngebied.
+  const r = CAPTURE_SETTLEMENT_LAND;
+  for (const b of s.buildings.values())
+    if (b.owner === prev && (b.x - st.x) ** 2 + (b.y - st.y) ** 2 <= r * r && m.owner[m.idx(b.x, b.y)] === owner) captureBuilding(s, b, owner);
+  s.influenceDirty = true;
+  markDirty(s, m.idx(st.x, st.y));
+  const tierName = SETTLEMENT_TIERS[st.tier].name.toLowerCase();
+  log(s, owner, `${s.factions[owner].name} neemt ${tierName} ${st.name} in`, st.x, st.y);
+  if (prev) {
+    const pf = s.factions[prev];
+    if (pf.capitalId === st.id) {
+      const other = s.settlements.filter((x) => x.owner === prev).sort((a, b) => b.pop - a.pop)[0];
+      pf.capitalId = other ? other.id : -1;
+      log(s, prev, `De hoofdstad van ${pf.name} is gevallen!`, st.x, st.y);
+    }
+  }
+}
+
+/** Sterkte-inschatting voor de AI: kracht van een leger tegen een samenstelling. */
+export function armyStrength(s: GameState, a: Army, vs: Comp): number {
+  return strength(sideOf(s, a), vs);
+}
+
