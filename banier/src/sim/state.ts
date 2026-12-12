@@ -58,8 +58,29 @@ export interface AIState {
   stuck?: number;
 }
 
+/** Aanvalsgolf (spelstijl Territoriaal). */
+export interface Wave {
+  id: number;
+  troops: number;
+  /** Troepen bij vertrek (voor de weergave). */
+  sent: number;
+  tx: number;
+  ty: number;
+  ox: number;
+  oy: number;
+  carry: number;
+  frontier: number[];
+  inFrontier: Set<number>;
+  wide: boolean;
+}
+
 export interface Faction {
   id: number;
+  /** Territoriaal: troepen, plafond, groei per seconde, lopende golven. */
+  troops?: number;
+  troopCap?: number;
+  troopGrowth?: number;
+  waves?: Wave[];
   /** Markthandel: prijsdruk per grondstof (koop > 0, verkoop < 0). */
   exPressure?: Record<string, number>;
   name: string;
@@ -190,6 +211,8 @@ export interface Army {
   target: { x: number; y: number } | null;
   path: number[];
   pathIdx: number;
+  /** Territoriaal: landingsleger dat bij aankomst een golf wordt. */
+  landing?: boolean;
   /** Doel-nederzetting (aanval op gehucht/stad) of -1. */
   targetSettlement: number;
   /** -1 voor veldlegers, anders het id van de nederzetting/burcht. */
@@ -317,6 +340,8 @@ export interface GameState {
   pace?: 'snel' | 'normaal';
   /** Spelmodus: 'oorlog' = iedereen in oorlog, gratis versterkingen. */
   mode?: 'normaal' | 'oorlog';
+  /** Spelstijl: 'territoriaal' = één troepenpool en aanvalsgolven (eenvoudig); anders klassiek. */
+  style?: 'territoriaal' | 'klassiek';
   /** Klimaat van de kaart (alleen kleuren). */
   climate?: string;
   /** Vorm van de kaart (eilanden enz.). */
@@ -480,6 +505,10 @@ export function atWar(s: GameState, a: number, b: number): boolean {
 
 export function isFast(s: GameState): boolean {
   return s.pace === 'snel';
+}
+
+export function isSimple(s: GameState): boolean {
+  return s.style === 'territoriaal';
 }
 
 export function isWarMode(s: GameState): boolean {

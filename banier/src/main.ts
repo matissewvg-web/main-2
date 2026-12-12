@@ -16,7 +16,9 @@ import {
   splitArmy,
   stationArmy,
 } from './sim/armies';
-import { annex, answerOffer, breakAlliance, declareWar, fairTribute, propose, releaseVassal } from './sim/diplomacy';
+import { annex, answerOffer, breakAlliance, canDeclareWar, declareWar, fairTribute, propose, releaseVassal } from './sim/diplomacy';
+import { SimpleBuild, canLand, canLaunch, cancelWave, launchLanding, launchWave, reachableByLand, simpleBuild, troops, canSimpleBuild } from './sim/waves';
+import { TERR } from './config/balance';
 import { canCreateRoute, canSendConvoy, createRoute, interceptPoint, removeRoute, sendConvoy } from './sim/convoys';
 import { assignToFront, createFront, deleteFront, executePlan, getFront, setPlan, unassign } from './sim/fronts';
 import { disbandLevies, raiseAllLevies, raiseLevy } from './sim/levy';
@@ -53,6 +55,7 @@ class Game {
     showSupply: false,
     drawArrow: null,
     selFleet: -1,
+    ratio: 0.5,
   };
   diploOpen = false;
   renderer: Renderer;
@@ -361,6 +364,14 @@ class Game {
       cb?.(x, y);
       return;
     }
+    if (mode.kind === 'sbuild') {
+      const c = canSimpleBuild(s, pid, mode.type, x, y);
+      if (!c.ok) return this.flash(c.reason);
+      simpleBuild(s, pid, mode.type, x, y);
+      if (!e.shiftKey) this.setMode({ kind: 'select' });
+      this.hud.forceRefresh();
+      return;
+    }
     if (mode.kind === 'build') {
       const b = placeBuilding(s, pid, mode.type, x, y);
       if (!b) this.flash(tr('Hier kan dat niet', 'You cannot do that here'));
@@ -422,6 +433,10 @@ class Game {
         return;
       }
     }
+    if (!a && s.style === 'territoriaal' && s.map.inBounds(x, y) && s.map.owner[s.map.idx(x, y)] !== pid) {
+      this.simpleAttack(x, y);
+      return;
+    }
     if (!a && !e.shiftKey) {
       // Linksklik op een neutraal of vijandelijk gehucht/dorp: heerban valt aan.
       const stQ = this.settlementAtScreen(e.clientX, e.clientY);
@@ -455,6 +470,42 @@ class Game {
       if (bid) this.ui.selBuilding = bid - 1;
     }
     this.hud.forceRefresh();
+  }
+
+  /** Territoriaal: stuur het gekozen deel van de troepen naar (x, y). */
+  simpleAttack(x: number, y: number): void {
+    const s = this.s;
+    const pid = s.playerId;
+    const m = s.map;
+    const i = m.idx(x, y);
+    if (!m.isLand(i)) return this.flash(tr('Klik op land om aan te vallen', 'Click land to attack'));
+    const o = m.owner[i];
+    if (o !== 0 && !atWar(s, pid, o)) {
+      const of = s.factions[o];
+      const c = canDeclareWar(s, pid, o);
+      if (!c.ok) return this.flash(c.reason);
+      if (!confirm(tr(`Oorlog verklaren aan ${of.name}?`, `Declare war on ${of.name}?`))) return;
+      if (!declareWar(s, pid, o)) return this.flash(tr('Oorlog verklaren lukt niet', 'Cannot declare war'));
+    }
+    const f = s.factions[pid];
+    const amt = Math.floor(troops(f) * (this.ui.ratio ?? 0.5));
+    const c = canLaunch(s, pid, amt);
+    if (!c.ok) return this.flash(c.reason);
+    if (reachableByLand(s, pid, x, y)) {
+      if (launchWave(s, pid, amt, x, y)) {
+        this.hud.forceRefresh();
+        return;
+      }
+    }
+    if (canLand(s, pid)) {
+      if (launchLanding(s, pid, amt, x, y)) {
+        this.flash(tr(`Landingsleger van ${amt} vaart uit.`, `Landing force of ${amt} sets sail.`));
+        this.hud.forceRefresh();
+        return;
+      }
+      return this.flash(tr('Geen vaarroute naar daar', 'No sea route to there'));
+    }
+    this.flash(tr('Geen grens met dat land. Over zee? Bouw eerst een haven.', 'No border with that land. Across the sea? Build a harbour first.'));
   }
 
   /** Linie of plan afwerken (Enter of rechtsklik). */
@@ -509,6 +560,11 @@ class Game {
     }
     const own = this.selectedOwn().filter((a) => a.garrisonOf < 0);
     if (!own.length) {
+      if (s.style === 'territoriaal') {
+        this.clearSelection();
+        this.hud.forceRefresh();
+        return;
+      }
       this.quickOrder(e);
       return;
     }
@@ -637,6 +693,7 @@ class Game {
    * dichtstbijzijnde nederzettingen aan, op neutraal land breid je uit.
    */
   quickOrder(e: MouseEvent): void {
+    if (this.s.style === 'territoriaal') return;
     const s = this.s;
     const pid = s.playerId;
     const x = this.ui.hoverX;
@@ -799,6 +856,15 @@ class Game {
         break;
       case 'cancel-expansion':
         cancelExpansion(s, pid, Number(arg));
+        break;
+      case 'cancel-wave':
+        cancelWave(s, pid, Number(arg));
+        break;
+      case 'ratio':
+        this.ui.ratio = Number(arg);
+        break;
+      case 'sbuild':
+        this.setMode(this.ui.mode.kind === 'sbuild' && this.ui.mode.type === arg ? { kind: 'select' } : { kind: 'sbuild', type: arg as SimpleBuild });
         break;
       case 'stance':
         for (const a of armies) a.stance = arg as Army['stance'];
@@ -1101,7 +1167,14 @@ class Game {
       $('help').classList.add('hidden');
     } else if (k === 'enter') {
       if (this.ui.mode.kind === 'line' || this.ui.mode.kind === 'plan') this.finishDrawing();
+    } else if ((k === 'z' || k === 'x') && s.style === 'territoriaal') {
+      const rs = TERR.ratios;
+      let j = rs.findIndex((q) => Math.abs(q - (this.ui.ratio ?? 0.5)) < 0.001);
+      if (j < 0) j = 2;
+      j = Math.max(0, Math.min(rs.length - 1, j + (k === 'x' ? 1 : -1)));
+      this.ui.ratio = rs[j];
     } else if (k === 'p') this.action('diplo');
+    else if (s.style === 'territoriaal' && (k === 'l' || k === 'b' || k === 'r' || k === 'h' || k === 'g')) return;
     else if (k === 'l') this.action('line');
     else if (k === 'b') this.action('supply-map');
     else if (k === 'r') {
@@ -1323,6 +1396,7 @@ function startGame(): void {
     custom,
     pace: $<HTMLSelectElement>('pace').value as 'snel' | 'normaal',
     mode: $<HTMLSelectElement>('mode').value as 'normaal' | 'oorlog',
+    style: $<HTMLSelectElement>('style').value as 'territoriaal' | 'klassiek',
   };
   const launch = (o: NewGameOptions, choose: boolean) => {
     $('loading').classList.remove('hidden');
@@ -1392,6 +1466,17 @@ function init(): void {
           : tr('Bouw je land op, breid uit, sluit vrede of verklaar oorlog. Maak zwakkere landen tot vazal.', 'Build your realm, expand, make peace or declare war. Turn weaker realms into vassals.'));
     md.onchange = mdesc;
     mdesc();
+    const st = $<HTMLSelectElement>('style');
+    const stv = st.value || 'territoriaal';
+    st.innerHTML = `<option value="territoriaal">${tr('Territoriaal (eenvoudig)', 'Territorial (simple)')}</option><option value="klassiek">${tr('Klassiek (legers en economie)', 'Classic (armies and economy)')}</option>`;
+    st.value = stv;
+    const sdesc = () =>
+      ($('style-desc').textContent =
+        st.value === 'territoriaal'
+          ? tr('Eén troepenpool die vanzelf groeit. Klik op land om een golf te sturen met het gekozen percentage. Steden, forten en havens koop je met troepen. Heuvels, bergen, forten en dichte verdediging maken oorlogen zwaar.', 'One troop pool that grows by itself. Click land to send a wave with the chosen share. Cities, forts and harbours are bought with troops. Hills, mountains, forts and dense defence make wars hard.')
+          : tr('Goud, voedsel, gebouwen, legers, bevoorrading en tactische veldslagen.', 'Gold, food, buildings, armies, supply and tactical battles.'));
+    st.onchange = sdesc;
+    sdesc();
     const pc = $<HTMLSelectElement>('pace');
     const pcv = pc.value || 'snel';
     pc.innerHTML = `<option value="snel">${tr('Snel en eenvoudig', 'Fast and simple')}</option><option value="normaal">${tr('Normaal', 'Normal')}</option>`;

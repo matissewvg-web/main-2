@@ -26,10 +26,12 @@ import {
   Perk,
   UnitId,
   WAR_MODE,
+  TERR,
 } from '../config/balance';
 import { Rng } from '../core/rng';
 import { generateMap } from '../world/mapgen';
 import { aiThink } from './ai';
+import { tickLandings, tickTroops, tickWaves } from './waves';
 import { tickFleetMovement, tickNaval, tickShipyards, updateFleetVisibility } from './naval';
 import {
   armySize,
@@ -82,6 +84,8 @@ export interface NewGameOptions {
   pace?: 'snel' | 'normaal';
   /** 'normaal' of 'oorlog'. */
   mode?: 'normaal' | 'oorlog';
+  /** Spelstijl: 'territoriaal' (eenvoudig: troepen en aanvalsgolven) of 'klassiek'. */
+  style?: 'territoriaal' | 'klassiek';
 }
 
 function colorDist(a: [number, number, number], b: [number, number, number]): number {
@@ -177,6 +181,8 @@ export function newGame(opts: NewGameOptions): GameState {
   s.shape = gen.shape;
   s.pace = opts.pace ?? 'snel';
   s.mode = opts.mode ?? 'normaal';
+  s.style = opts.style ?? 'klassiek';
+  const simple = s.style === 'territoriaal';
   const fast = s.pace === 'snel';
   const war = s.mode === 'oorlog';
   for (const f of s.factions) {
@@ -260,6 +266,7 @@ export function newGame(opts: NewGameOptions): GameState {
     }
   });
 
+  if (simple) for (const f of s.factions) if (f.id) f.troops = TERR.startTroops;
   // Startbonus van de speler.
   if (me && cu?.perk) {
     const cap = s.settlements[me.capitalId];
@@ -269,6 +276,8 @@ export function newGame(opts: NewGameOptions): GameState {
     } else if (cu.perk === 'bouw') {
       me.res.wood += 250;
       me.res.stone += 200;
+    } else if (cu.perk === 'krijg' && simple) {
+      me.troops = (me.troops ?? 0) + 250;
     } else if (cu.perk === 'krijg' && cap) {
       const a = createArmy(s, playerId, cap.x + 1, cap.y + 1, compOf({ militia: 25, spear: 20, archer: 10 }));
       a.name = tr('Lijfwacht', 'Household guard');
@@ -283,7 +292,8 @@ export function newGame(opts: NewGameOptions): GameState {
     for (const f of s.factions) {
       if (!f.id) continue;
       const cap = s.settlements[f.capitalId];
-      if (cap) {
+      if (simple) f.troops = (f.troops ?? 0) + 400;
+      else if (cap) {
         const a = createArmy(s, f.id, cap.x + 1, cap.y, compOf(WAR_MODE.army));
         a.name = tr('Hoofdleger', 'Main army');
       }
@@ -306,7 +316,8 @@ export function newGame(opts: NewGameOptions): GameState {
   tickLand(s, true);
   recomputeRelations(s);
   updateVisibility(s);
-  log(s, playerId, tr('Welkom! Breid uit, bouw je economie en verdedig je hoofdstad.', 'Welcome! Expand, build your economy and defend your capital.'));
+  if (s.style === 'territoriaal') log(s, playerId, tr('Welkom! Kies onderaan een aanvalsgrootte en klik op neutraal land om uit te breiden.', 'Welcome! Pick an attack size at the bottom and click neutral land to expand.'));
+  else log(s, playerId, tr('Welkom! Breid uit, bouw je economie en verdedig je hoofdstad.', 'Welcome! Expand, build your economy and defend your capital.'));
   return s;
 }
 
@@ -315,14 +326,16 @@ export function step(s: GameState): void {
   if (s.ended || s.pendingBattle) return;
   s.tick++;
   const sub = s.tick % TICK_RATE;
+  const simple = s.style === 'territoriaal';
   // Invloed elke 2 s (of meteen na een wijziging), bevoorrading per derde van
   // de facties elke seconde: de kaarten hoeven niet tick-precies te zijn.
   const second = (s.tick - sub) / TICK_RATE;
-  if (s.influenceDirty || (sub === 0 && second % 2 === 0)) {
+  // Territoriaal: geen bevoorrading en geen verval, invloed is minder belangrijk.
+  if ((s.influenceDirty && (!simple || sub === 0)) || (sub === 0 && second % (simple ? 6 : 2) === 0)) {
     recomputeSupport(s);
     s.influenceDirty = false;
   }
-  if (sub === 3) recomputeSupply(s, second % 3, 3);
+  if (sub === 3 && !simple) recomputeSupply(s, second % 3, 3);
   if (sub === 0 || sub === 5) recomputeZones(s);
 
   tickBuildings(s);
@@ -333,6 +346,7 @@ export function step(s: GameState): void {
     tickFronts(s);
   }
   tickExpansions(s);
+  if (simple) tickWaves(s);
   const grid = buildGrid(s);
   tickCombat(s, grid);
   tickFront(s, grid);
@@ -344,7 +358,15 @@ export function step(s: GameState): void {
   tickContested(s);
   controlPass(s, sub, TICK_RATE);
 
-  if (sub === 0) {
+  if (sub === 0 && simple) {
+    tickTroops(s);
+    tickLandings(s);
+    tickSupply(s, 1);
+    tickNaval(s);
+    tickVassals(s);
+    tickDiplomacy(s);
+    checkFactions(s);
+  } else if (sub === 0) {
     economyTick(s, 1);
     tickSupply(s, 1);
     tickNaval(s);

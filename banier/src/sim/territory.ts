@@ -22,7 +22,7 @@ import { MinHeap } from '../core/heap';
 import { F, neighbors4 } from '../world/map';
 import { canAfford, pay, refund } from './buildings';
 import { isActive } from './economy';
-import { isFast, Expansion, GameState, armyPos, log, markDirty, newId, setOwner } from './state';
+import { isFast, isSimple, Expansion, GameState, armyPos, log, markDirty, newId, setOwner } from './state';
 
 const N4 = new Int32Array(4);
 
@@ -174,12 +174,13 @@ export function controlPass(s: GameState, strip: number, strips: number): void {
   const y0 = strip * rows;
   const y1 = Math.min(m.h, y0 + rows);
   const dt = strips / TICK_RATE;
+  const simple = isSimple(s);
   for (let i = y0 * m.w; i < y1 * m.w; i++) {
     const o = m.owner[i];
     if (!o) continue;
     const d = s.supportDist[i];
     let c = m.control[i];
-    if (d === 0 || s.held[i] === o) {
+    if (simple || d === 0 || s.held[i] === o) {
       c = Math.min(TERRITORY.controlMax, c + TERRITORY.regenPerSec * dt);
     } else {
       const f = s.factions[o];

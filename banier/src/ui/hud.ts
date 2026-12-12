@@ -35,7 +35,9 @@ import { frontArmies, getFront } from '../sim/fronts';
 import { canDisband, canRaiseLevy } from '../sim/levy';
 import { BRIDGE_COST, ROAD_COST, canBuildWalls, canGrow, canUpgrade, costText, settlementFor, slotsUsed, upgradeCost } from '../sim/buildings';
 import { buildingOutput, canResearch, isActive, smithyResearchCost } from '../sim/economy';
-import { Army, Comp, Convoy, GameState, REL, allied, atWar, castleName, emptyComp, isWarMode, relation, vassalOf } from '../sim/state';
+import { Army, Comp, Convoy, GameState, REL, allied, atWar, castleName, emptyComp, isSimple, isWarMode, relation, vassalOf } from '../sim/state';
+import { SimpleBuild, canLand, simpleCost, tileCost, troopCap, troops } from '../sim/waves';
+import { TERR } from '../config/balance';
 import { totalSoldiers } from '../sim/sim';
 import { blockaded, canBuildShip, fleetsOf } from '../sim/naval';
 import { NAVAL } from '../config/balance';
@@ -213,7 +215,24 @@ export class Hud {
     const speeds = [0, 1, 2, 4]
       .map((sp) => `<button data-action="speed:${sp}" class="${(sp === 0 ? this.g.paused : !this.g.paused && this.g.speed === sp) ? 'on' : ''}" title="${sp === 0 ? tr('Pauze (spatie)', 'Pause (space)') : `${sp}×`}">${sp === 0 ? '❚❚' : `${sp}×`}</button>`)
       .join('');
-    this.top.innerHTML = `
+    const simple = isSimple(s);
+    const cap = f.troopCap ?? troopCap(s, f);
+    const resHtml = simple
+      ? `<span class="res big" title="${tr('Troepen / maximum. Groeit vanzelf, het snelst rond de helft van het maximum.', 'Troops / maximum. Grows by itself, fastest around half the maximum.')}">${resIcon('soldiers')}<span class="v">${fmt(troops(f))}</span><small>/${fmt(cap)}</small><small class="${(f.troopGrowth ?? 0) < 0 ? 'neg' : 'pos'}">${rate(f.troopGrowth ?? 0)}</small></span>
+         <span class="res" title="${tr('Aanvallen bezig', 'Attacks running')}">${ic('swords')}<span class="v">${f.waves?.length ?? 0}</span><small>/${TERR.maxWaves}</small></span>
+         <span class="res" title="${tr('Jouw deel van het land (55% = overwinning)', 'Your share of the land (55% = victory)')}">${resIcon('land')}<span class="v">${land.toFixed(1)}%</span></span>`
+      : '';
+    this.top.innerHTML = simple
+      ? `
+      <span class="brand" style="--c: rgb(${f.color.join(',')})">BANIER</span>
+      <span class="resgroup">${resHtml}</span>
+      <span class="spacer"></span>
+      <button data-action="diplo" class="dbtn ${this.g.diploOpen ? 'on' : ''} ${offers ? 'alert' : ''}" title="${tr('Diplomatie', 'Diplomacy')} (P)">${ic('flag')}<span>${tr('Diplomatie', 'Diplomacy')}</span>${offers ? `<b class="badge">${offers}</b>` : ''}${wars ? `<span class="warc" title="${tr('Oorlogen', 'Wars')}">${ic('swords')}${wars}</span>` : ''}</button>
+      <span class="time">${time}</span>
+      <span class="speeds">${speeds}</span>
+      <button data-action="save" class="iconbtn" title="${tr('Opslaan (Ctrl+S). Elke 2 minuten ook automatisch.', 'Save (Ctrl+S). Also automatic every 2 minutes.')}">${ic('check')}</button>
+      <button data-action="help" class="iconbtn" title="${tr('Uitleg en toetsen (F1)', 'Help and keys (F1)')}">${ic('help')}</button>`
+      : `
       <span class="brand" style="--c: rgb(${f.color.join(',')})">BANIER</span>
       <span class="resgroup">${res}</span>
       <span class="resgroup">
@@ -356,6 +375,13 @@ export class Hud {
     const f = s.factions[st.owner];
     const tier = SETTLEMENT_TIERS[st.tier];
     const own = st.owner === s.playerId && s.playerId !== 0;
+    if (isSimple(s)) {
+      let h = this.header(st.owner ? f.color : [140, 140, 140], esc(st.name), `${tier.name} · ${st.owner ? esc(f.name) : tr('neutraal', 'neutral')}`);
+      h += `<div class="kv"><span>${ic('shield')}${tr('Extra troepen voor het troepenmaximum', 'Extra troop maximum')}</span><b>+${TERR.capPerTier[st.tier] ?? 0}</b></div>`;
+      if (st.owner && !own) h += `<div class="kv"><span>${resIcon('soldiers')}${tr('Troepen van dit land', 'Troops of this realm')}</span><b>${fmt(troops(f))}</b></div>`;
+      h += `<p class="hint">${own ? tr('Een stad verhoogt je troepenmaximum. Verlies je je hoofdstad, dan verhuist die naar een andere stad.', 'A city raises your troop maximum. Lose your capital and it moves to another city.') : tr('Klik op land eromheen om aan te vallen. Een nederzetting innemen kost extra troepen.', 'Click the land around it to attack. Taking a settlement costs extra troops.')}</p>`;
+      return h;
+    }
     const g = garrisonOfSettlement(s, st);
     const capital = st.owner && f.capitalId === st.id;
     let html = this.header(f.color, esc(st.name), `${tier.name}${capital ? tr(' · hoofdstad', ' · capital') : ''} · ${st.owner ? esc(f.name) : tr('neutraal', 'neutral')}`);
@@ -496,6 +522,7 @@ export class Hud {
     if (!f) return '';
     const fronts = s.fronts.filter((x) => x.owner === s.playerId).length;
     let html = this.header(f.color, esc(f.name), tr('jouw huis', 'your house'));
+    if (isSimple(s)) return html + this.simpleOverview();
     html += this.tabBar('o', [
       ['realm', 'castle', tr('Rijk', 'Realm')],
       ['war', 'swords', tr('Oorlog', 'War'), fronts || undefined],
@@ -532,6 +559,29 @@ export class Hud {
         .join('')}</div>
       <p class="hint">${tr('Klik op een nederzetting, gebouw of leger. Sleep om te schuiven, scroll om te zoomen. Shift+slepen selecteert legers.', 'Click a settlement, building or army. Drag to pan, scroll to zoom. Shift+drag selects armies.')}</p></div>`;
     return html;
+  }
+
+  private simpleOverview(): string {
+    const { s } = this.g;
+    const f = s.factions[s.playerId];
+    const sts = s.settlements.filter((st) => st.owner === f.id);
+    const cap = f.troopCap ?? troopCap(s, f);
+    const waves = (f.waves ?? [])
+      .map((w) => `<div class="queue link" data-goto="${Math.round(w.tx)},${Math.round(w.ty)}">${ic('swords')} ${tr('Golf', 'Wave')}: ${fmt(w.troops)} / ${fmt(w.sent)} <button class="x" data-action="cancel-wave:${w.id}" title="${tr('Terugroepen: de overgebleven troepen komen terug', 'Recall: the remaining troops return')}">${ic('close')}</button></div>`)
+      .join('');
+    const landings = [...s.armies.values()].filter((a) => a.owner === f.id && a.landing).length;
+    const wars = warsOf(s, f.id);
+    return `<div class="tabc">
+      <div class="stat"><span>${resIcon('soldiers')}${tr('Troepen', 'Troops')} ${fmt(troops(f))}/${fmt(cap)}</span>${bar(troops(f) / Math.max(1, cap), 0.2)}</div>
+      <div class="kv"><span>${ic('expand')}${tr('Groei', 'Growth')}</span><b>${rate(f.troopGrowth ?? 0)}/s</b></div>
+      <div class="kv"><span>${ic('castle')}${tr('Steden', 'Cities')}</span><b>${sts.length}</b></div>
+      <div class="kv"><span>${resIcon('land')}${tr('Land', 'Land')}</span><b>${((f.landTiles / s.totalLand) * 100).toFixed(1)}%</b></div>
+      ${landings ? `<div class="kv"><span>${ic('ship')}${tr('Landingen onderweg', 'Landings under way')}</span><b>${landings}</b></div>` : ''}
+      ${waves ? `<h3>${tr('Aanvallen', 'Attacks')}</h3>${waves}` : ''}
+      ${wars.length ? `<h3>${tr('Oorlogen', 'Wars')}</h3>${wars.map((o) => `<div class="kv"><span style="color: rgb(${s.factions[o].color.join(',')})">${esc(s.factions[o].name)}</span><b>${tr('score', 'score')} ${Math.round(warScore(s, f.id, o))}</b></div>`).join('')}` : ''}
+      <h3>${tr('Steden', 'Cities')}</h3>
+      <div class="slist">${sts.map((st) => `<div class="sitem link" data-goto="${st.x},${st.y}" data-select-settlement="${st.id}">${ic(st.id === f.capitalId ? 'star' : 'castle')}<span>${esc(st.name)}</span></div>`).join('')}</div>
+      <p class="hint">${tr('Troepen groeien het snelst als je pool rond de helft van het maximum zit: wie altijd vol zit, verspilt groei. Neutraal land is goedkoop; vijandelijk land kost veel meer, zeker in heuvels, bergen, bossen en bij forten. Hoe meer troepen de vijand heeft, hoe duurder elke tegel.', 'Troops grow fastest when your pool sits around half the maximum: sitting full wastes growth. Neutral land is cheap; enemy land costs much more, especially in hills, mountains, forests and near forts. The more troops the enemy has, the dearer each tile.')}</p></div>`;
   }
 
   /** Cultuur en uitrusting per eenheidstype. */
@@ -753,6 +803,7 @@ export class Hud {
     const { s, ui } = this.g;
     const f = s.factions[s.playerId];
     if (!f) return;
+    if (isSimple(s)) return this.renderSimpleToolbar();
     const TAB_ICONS = ['econ', 'army', 'tower', 'road', 'expand'];
     const groups = [...BUILD_GROUPS.map((g) => tr(g.name[0], g.name[1])), tr('Uitbreiden', 'Expand')];
     const tab = Math.min(this.toolTab, groups.length - 1);
@@ -781,6 +832,35 @@ export class Hud {
       });
     }
     html += '</div>';
+    if (html !== this.lastToolbar) {
+      this.toolbar.innerHTML = html;
+      this.lastToolbar = html;
+    }
+  }
+
+  /** Bouwbalk in Territoriaal: aanvalsgrootte en bouwen met troepen. */
+  private renderSimpleToolbar(): void {
+    const { s, ui } = this.g;
+    const f = s.factions[s.playerId];
+    const t = troops(f);
+    const r = ui.ratio ?? 0.5;
+    const ratios = TERR.ratios
+      .map((q, k) => `<button data-action="ratio:${q}" class="bcard ratio ${Math.abs(q - r) < 0.001 ? 'on' : ''}" title="${tr('Stuur dit deel van je troepen per klik', 'Send this share of your troops per click')} (Z/X)"><span class="bn">${Math.round(q * 100)}%</span><small>${fmt(Math.floor(t * q))}</small>${k === 0 ? '' : ''}</button>`)
+      .join('');
+    const cards: [SimpleBuild, string, string, string][] = [
+      ['city', 'castle', tr('Stad', 'City'), tr('Nieuwe stad: hoger troepenmaximum en snellere groei. Elke stad kost meer. Minstens 11 tegels van een andere nederzetting.', 'New city: higher troop maximum and faster growth. Each city costs more. At least 11 tiles from another settlement.')],
+      ['fort', 'tower', tr('Fort', 'Fort'), tr('Fort: vijandelijke golven betalen in de buurt veel meer per tegel. Bouw ze aan je grens.', 'Fort: enemy waves pay much more per tile nearby. Build them on your border.')],
+      ['harbour', 'ship', tr('Haven', 'Harbour'), tr('Haven aan de kust: klik dan op land over zee om een landing te sturen, en bouw oorlogsschepen.', 'Harbour on the coast: then click land across the sea to send a landing, and build warships.')],
+    ];
+    const builds = cards
+      .map(([k, icon, name, tip]) => {
+        const c = simpleCost(s, s.playerId, k);
+        const on = ui.mode.kind === 'sbuild' && ui.mode.type === k;
+        return `<button data-action="sbuild:${k}" class="bcard ${on ? 'on' : ''} ${t >= c ? '' : 'poor'}" title="${esc(tip)}"><span class="bi">${ic(icon)}</span><span class="bn">${name}</span><small>${resIcon('soldiers')}${fmt(c)}</small></button>`;
+      })
+      .join('');
+    const land = canLand(s, s.playerId);
+    const html = `<div class="ttabs"><span class="tlabel">${tr('Aanvalsgrootte', 'Attack size')}</span></div><div class="titems">${ratios}<span class="tsep"></span>${builds}</div><p class="thint">${tr('Linksklik op neutraal of vijandelijk land: golf sturen.', 'Left-click neutral or enemy land: send a wave.')}${land ? tr(' Over zee: landing vanuit je haven.', ' Across the sea: landing from your harbour.') : ''}</p>`;
     if (html !== this.lastToolbar) {
       this.toolbar.innerHTML = html;
       this.lastToolbar = html;
@@ -819,7 +899,7 @@ export class Hud {
     const rows = top
       .map(
         (f) =>
-          `<div class="rank ${f.alive ? '' : 'dead'} ${f.id === s.playerId ? 'me' : ''}"><i style="background: rgb(${f.color.join(',')})"></i><span class="rn">${esc(f.name)}${f.overlord ? ` <small class="muted" title="${tr('Vazal van', 'Vassal of')} ${esc(s.factions[f.overlord].name)}">⚑</small>` : ''}</span>${f.id !== s.playerId && atWar(s, s.playerId, f.id) ? `<span class="tag war" title="${tr('In oorlog', 'At war')}">${ic('swords')}</span>` : ''}${f.id !== s.playerId && allied(s, s.playerId, f.id) ? `<span class="tag ally" title="${tr('Bondgenoot', 'Ally')}">${ic('ally')}</span>` : ''}<span class="rbar"><span style="width:${Math.round((f.landTiles / max) * 100)}%;background: rgb(${f.color.join(',')})"></span></span><b>${((f.landTiles / s.totalLand) * 100).toFixed(1)}%</b></div>`,
+          `<div class="rank ${f.alive ? '' : 'dead'} ${f.id === s.playerId ? 'me' : ''}"><i style="background: rgb(${f.color.join(',')})"></i><span class="rn">${esc(f.name)}${f.overlord ? ` <small class="muted" title="${tr('Vazal van', 'Vassal of')} ${esc(s.factions[f.overlord].name)}">⚑</small>` : ''}</span>${f.id !== s.playerId && atWar(s, s.playerId, f.id) ? `<span class="tag war" title="${tr('In oorlog', 'At war')}">${ic('swords')}</span>` : ''}${f.id !== s.playerId && allied(s, s.playerId, f.id) ? `<span class="tag ally" title="${tr('Bondgenoot', 'Ally')}">${ic('ally')}</span>` : ''}<span class="rbar"><span style="width:${Math.round((f.landTiles / max) * 100)}%;background: rgb(${f.color.join(',')})"></span></span><b title="${isSimple(s) ? `${tr('Troepen', 'Troops')}: ${fmt(troops(f))}` : ''}">${((f.landTiles / s.totalLand) * 100).toFixed(1)}%</b></div>`,
       )
       .join('');
     this.ranking.innerHTML = rows;
@@ -842,6 +922,21 @@ export class Hud {
     if (fl & F.Bridge) name = tr('Brug', 'Bridge');
     if (t === T.Water && fl & F.Lake) name = tr('Meer', 'Lake');
     const parts = [`<b>${name}</b>${fl & F.Road ? tr(' · weg', ' · road') : ''}`];
+    if (isSimple(s)) {
+      const o = m.owner[i];
+      const pid = s.playerId;
+      const def = TERRAIN[t]?.defense ?? 1;
+      if (t !== T.Water) parts.push(`<span class="muted">${tr('verdediging', 'defence')} ×${def.toFixed(2)}${s.fortZone[i] && s.fortZone[i] === o ? tr(' · fort ×', ' · fort ×') + TERR.fortMult : ''}</span>`);
+      if (o) parts.push(esc(s.factions[o].name));
+      else parts.push(tr('Neutraal', 'Neutral'));
+      if (o !== pid && t !== T.Water) {
+        const c = tileCost(s, pid, i);
+        if (isFinite(c)) parts.push(`${tr('Kost per tegel', 'Cost per tile')} ≈ <b>${Math.round(c)}</b> ${tr('troepen', 'troops')}`);
+        else if (o && !atWar(s, pid, o)) parts.push(`<span class="muted">${allied(s, pid, o) ? tr('Bondgenoot', 'Ally') : tr('In vrede: klikken = oorlog verklaren', 'At peace: click = declare war')}</span>`);
+      }
+      this.placeTip(parts.join('<br>'), sx, sy);
+      return;
+    }
     const stats = terrainStats(m, i);
     if (stats) parts.push(`<span class="muted">${stats}</span>`);
     if (m.resource[i]) parts.push(RESOURCE_NAMES[m.resource[i]]);

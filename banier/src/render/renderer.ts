@@ -3,6 +3,7 @@ import { BuildingType, CAPTURE_SETTLEMENT_LAND, GRANARY, SETTLEMENT_TIERS, SUPPL
 import { armySize, dominantUnit } from '../sim/armies';
 import { canBridge, canPlace } from '../sim/buildings';
 import { isActive } from '../sim/economy';
+import { canSimpleBuild } from '../sim/waves';
 import { Army, GameState, armyPos, atWar, allied, convoyPos } from '../sim/state';
 import { Pt, frontArmies, lineSlots } from '../sim/fronts';
 import { drawBuilding, drawLevelPips, drawSettlement, drawShield, drawUnitGlyph, rgb } from './icons';
@@ -31,7 +32,8 @@ export type Mode =
   | { kind: 'line'; pts: Pt[] }
   | { kind: 'plan'; frontId: number; pts: Pt[] }
   | { kind: 'trade'; from: number }
-  | { kind: 'pickstart' };
+  | { kind: 'pickstart' }
+  | { kind: 'sbuild'; type: 'city' | 'fort' | 'harbour' };
 
 export interface UIState {
   selArmies: number[];
@@ -50,6 +52,8 @@ export interface UIState {
   selFleet: number;
   /** Pijl die de speler nu met rechts-slepen tekent. */
   drawArrow?: Pt[] | null;
+  /** Territoriaal: deel van de troepen per aanval. */
+  ratio?: number;
 }
 
 /** Laatst geziene positie van een vijandelijk leger. */
@@ -120,7 +124,8 @@ export class Renderer {
     const inView = (x: number, y: number, pad = 2) => x >= wx0 - pad && x <= wx1 + pad && y >= wy0 - pad && y <= wy1 + pad;
 
     this.drawSupplyOverlay(ui, sx0, sy0, sx1, sy1);
-    this.drawExpansions(inView);
+    if (s.style === 'territoriaal') this.drawWaves();
+    else this.drawExpansions(inView);
     this.drawInfluencePreview(ui);
     this.drawRoutes(ui);
     this.drawBuildings(inView);
@@ -140,6 +145,69 @@ export class Renderer {
       ctx.setLineDash([4, 3]);
       ctx.strokeRect(ui.box.x0, ui.box.y0, ui.box.x1 - ui.box.x0, ui.box.y1 - ui.box.y0);
       ctx.setLineDash([]);
+    }
+  }
+
+  /** Territoriaal: pijl per golf met het aantal troepen aan de kop. */
+  private drawWaves(): void {
+    const { ctx, cam, s } = this;
+    const pid = s.playerId;
+    const m = s.map;
+    for (const f of s.factions) {
+      if (!f.waves?.length || !f.alive) continue;
+      const mine = f.id === pid;
+      if (!mine && !atWar(s, pid, f.id)) continue;
+      for (const w of f.waves) {
+        let hx = 0;
+        let hy = 0;
+        let n = 0;
+        const step = Math.max(1, Math.floor(w.frontier.length / 24));
+        for (let k = 0; k < w.frontier.length; k += step) {
+          const i = w.frontier[k];
+          hx += i % m.w;
+          hy += Math.floor(i / m.w);
+          n++;
+        }
+        if (!n) continue;
+        hx = hx / n + 0.5;
+        hy = hy / n + 0.5;
+        // Vijandelijke golven alleen als ze bij eigen land zijn.
+        if (!mine && m.owner[m.idx(Math.floor(hx), Math.floor(hy))] !== pid && !w.frontier.some((i) => m.owner[i] === pid)) continue;
+        const [x0, y0] = cam.toScreen(w.ox + 0.5, w.oy + 0.5);
+        const [x1, y1] = cam.toScreen(hx, hy);
+        const [x2, y2] = cam.toScreen(w.tx + 0.5, w.ty + 0.5);
+        ctx.lineCap = 'round';
+        ctx.strokeStyle = mine ? 'rgba(243,234,210,0.35)' : 'rgba(226,85,58,0.35)';
+        ctx.lineWidth = 2;
+        ctx.setLineDash([4, 5]);
+        ctx.beginPath();
+        ctx.moveTo(x1, y1);
+        ctx.lineTo(x2, y2);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.strokeStyle = mine ? rgb(f.color, 1.3, 0.95) : 'rgba(226,85,58,0.9)';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(x0, y0);
+        ctx.lineTo(x1, y1);
+        ctx.stroke();
+        const a = Math.atan2(y1 - y0, x1 - x0);
+        ctx.fillStyle = ctx.strokeStyle;
+        ctx.beginPath();
+        ctx.moveTo(x1 + Math.cos(a) * 8, y1 + Math.sin(a) * 8);
+        ctx.lineTo(x1 + Math.cos(a + 2.4) * 8, y1 + Math.sin(a + 2.4) * 8);
+        ctx.lineTo(x1 + Math.cos(a - 2.4) * 8, y1 + Math.sin(a - 2.4) * 8);
+        ctx.closePath();
+        ctx.fill();
+        ctx.font = 'bold 12px Georgia, serif';
+        ctx.textAlign = 'center';
+        const label = String(Math.round(w.troops));
+        ctx.lineWidth = 3;
+        ctx.strokeStyle = 'rgba(20,16,10,0.85)';
+        ctx.strokeText(label, x1, y1 - 10);
+        ctx.fillStyle = mine ? '#f3ead2' : '#ffb4a0';
+        ctx.fillText(label, x1, y1 - 10);
+      }
     }
   }
 
@@ -896,6 +964,13 @@ export class Renderer {
       ctx.fillStyle = ok ? 'rgba(120,220,120,0.45)' : 'rgba(220,70,60,0.45)';
       ctx.fillRect(x, y, z, z);
       if (z >= 3) drawBuilding(ctx, ui.mode.type, x + z / 2, y + z / 2, Math.max(8, z), s.factions[s.playerId].color, false);
+    } else if (ui.mode.kind === 'sbuild') {
+      const ok = canSimpleBuild(s, s.playerId, ui.mode.type, ui.hoverX, ui.hoverY).ok;
+      ctx.fillStyle = ok ? 'rgba(120,220,120,0.45)' : 'rgba(220,70,60,0.45)';
+      const r = ui.mode.type === 'fort' ? 3 : 1;
+      ctx.fillRect(x - (r - 1) * z, y - (r - 1) * z, z * (2 * r - 1), z * (2 * r - 1));
+      ctx.strokeStyle = '#f3ead2';
+      ctx.strokeRect(x, y, z, z);
     } else if (ui.mode.kind === 'bridge') {
       const ok = canBridge(s, s.playerId, m.idx(ui.hoverX, ui.hoverY)).ok;
       ctx.fillStyle = ok ? 'rgba(120,220,120,0.5)' : 'rgba(220,70,60,0.45)';

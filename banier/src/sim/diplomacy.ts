@@ -359,7 +359,7 @@ export function recomputeRelations(s: GameState): void {
     for (let u = 0; u < a.comp.length; u++) sz += a.comp[u] * (u === U.levy ? 0.5 : 1);
     P[a.owner] += sz;
   }
-  for (const f of s.factions) if (f.id) P[f.id] += f.landTiles * 0.04 + f.res.gold * 0.02;
+  for (const f of s.factions) if (f.id) P[f.id] += f.landTiles * 0.04 + (s.style === 'territoriaal' ? (f.troops ?? 0) * 0.5 : f.res.gold * 0.02);
 }
 
 /** Eén keer per seconde. */

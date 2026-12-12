@@ -5,6 +5,9 @@ export const HELP_EN = `
           <div>
             <h3>Goal</h3>
             <p>Defeat all other houses, or control 55% of the land.</p>
+            <h3>Territorial style (default)</h3>
+            <p>No gold, buildings or armies to manage: you have <b>one troop pool</b> that grows by itself, fastest around half your maximum (more land and cities = higher maximum). Pick the <b>attack size</b> at the bottom (10–100%, or Z/X) and <b>left-click</b> neutral or enemy land: that share of your troops goes that way as a wave and takes tile after tile until the troops run out. Whatever is left returns. At most 4 waves at once; click ✕ in the overview to recall one.</p>
+            <p><b>War</b> is expensive: enemy land costs much more than neutral land, multiplied by the terrain's defence (hills, forests, mountains), plus the enemy's troop density. Within reach of a <b>fort</b> each tile costs 2.5× as much, and taking a city costs extra. Click a realm you are at peace with and the game asks whether to declare war. <b>City</b>, <b>Fort</b> and <b>Harbour</b> are bought with troops; with a harbour, click land across the sea for a landing.</p>
             <h3>Territory</h3>
             <p><b>Neutral land</b> is taken with <b>Expand</b>: pay food, gold and colonists, then click in the direction you want to grow. The border creeps forward, slower through forest, hills and swamp, and stops at mountains and rivers without a pass, ford or bridge.</p>
             <p><b>Enemy land</b> can only be taken with armies. An army set to <b>Attack</b> pushes the border. The pressure depends on the actual units: attack, numbers, morale, terrain and counters, against what the enemy has on that stretch of front.</p>

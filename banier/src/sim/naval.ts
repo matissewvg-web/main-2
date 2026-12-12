@@ -5,11 +5,11 @@
  * - Vloten vechten tegen vijandelijke vloten, slachten ingescheepte legers af en
  *   blokkeren vijandelijke havens (geen goud).
  */
-import { NAVAL, T, TICK_RATE, UNIT_COUNT, Cost } from '../config/balance';
+import { NAVAL, T, TERR, TICK_RATE, UNIT_COUNT, Cost } from '../config/balance';
 import { tr } from '../i18n';
 import { MinHeap } from '../core/heap';
 import { canAfford, pay } from './buildings';
-import { Army, Building, Fleet, GameState, allied, armyPos, atWar, log, newId } from './state';
+import { Army, Building, Fleet, GameState, allied, armyPos, atWar, isSimple, log, newId } from './state';
 import { armySize } from './armies';
 
 export function fleetsOf(s: GameState): Map<number, Fleet> {
@@ -62,13 +62,16 @@ export function canBuildShip(s: GameState, b: Building): { ok: boolean; reason: 
   if (b.type !== 'harbour') return { ok: false, reason: '' };
   if (!isActiveB(b)) return { ok: false, reason: tr('De haven is nog niet af', 'The harbour is not finished') };
   if ((b.shipQueue ?? 0) >= NAVAL.maxQueue) return { ok: false, reason: tr('Wachtrij vol', 'Queue full') };
-  if (!canAfford(s.factions[b.owner].res, NAVAL.ship.cost)) return { ok: false, reason: tr('Niet genoeg grondstoffen', 'Not enough resources') };
+  if (isSimple(s)) {
+    if ((s.factions[b.owner].troops ?? 0) < TERR.shipCost) return { ok: false, reason: tr('Te weinig troepen', 'Not enough troops') };
+  } else if (!canAfford(s.factions[b.owner].res, NAVAL.ship.cost)) return { ok: false, reason: tr('Niet genoeg grondstoffen', 'Not enough resources') };
   return { ok: true, reason: '' };
 }
 
 export function buildShip(s: GameState, b: Building): boolean {
   if (!canBuildShip(s, b).ok) return false;
-  pay(s.factions[b.owner].res, NAVAL.ship.cost as Cost);
+  if (isSimple(s)) s.factions[b.owner].troops = (s.factions[b.owner].troops ?? 0) - TERR.shipCost;
+  else pay(s.factions[b.owner].res, NAVAL.ship.cost as Cost);
   if (!b.shipQueue) b.shipLeft = NAVAL.ship.buildTime * TICK_RATE;
   b.shipQueue = (b.shipQueue ?? 0) + 1;
   return true;
@@ -375,7 +378,7 @@ export function aiNaval(s: GameState, fid: number): void {
     const islands = s.shape === 'archipel' || s.shape === 'kust';
     const atWarAny = s.factions.some((o) => o.id && o.id !== fid && o.alive && atWar(s, fid, o.id));
     const want = (islands ? 4 : 2) + (atWarAny ? 2 : 0) + Math.floor(f.landTiles / 1500);
-    if (ships < want && f.res.gold > 250 && f.res.wood > 250) {
+    if (ships < want && (isSimple(s) ? (f.troops ?? 0) > 800 : f.res.gold > 250 && f.res.wood > 250)) {
       const h = harbours[Math.floor(s.rng.next() * harbours.length)];
       buildShip(s, h);
     }

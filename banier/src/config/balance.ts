@@ -383,6 +383,49 @@ export const NAVAL = {
   vision: 9,
 };
 
+/**
+ * Spelstijl Territoriaal: één troepenpool per huis die vanzelf groeit. Je stuurt
+ * een deel van je troepen als golf over de grens; elke tegel kost troepen.
+ */
+export const TERR = {
+  startTroops: 350,
+  capBase: 500,
+  capPerTile: 2.2,
+  /** Extra plafond per nederzetting (gehucht, dorp, stad). */
+  capPerTier: [150, 500, 1200],
+  growthBase: 2,
+  /** Groei per seconde als fractie van de troepen, minder naarmate het plafond nadert. */
+  growthRate: 0.045,
+  growthPerTile: 0.004,
+  /** Kost per tegel neutraal land (× terreinkost). */
+  neutralCost: 1,
+  /** Vijandelijke tegel: basis × terreinverdediging, plus de troependichtheid van de verdediger. */
+  enemyMult: 2,
+  densityMult: 2,
+  /** Deel van de dichtheid dat de verdediger per verloren tegel echt kwijt is. */
+  defenderLoss: 0.85,
+  fortMult: 2.5,
+  /** Nederzetting innemen: (niveau+1) × dit, × 1,5 voor een hoofdstad, + 50% per muurniveau. */
+  settlementCost: 90,
+  hamletPerDefender: 1.6,
+  speedBase: 6,
+  speedPerSqrtTroop: 0.5,
+  speedMax: 40,
+  maxWaves: 4,
+  ratios: [0.1, 0.25, 0.5, 0.75, 1],
+  cityCost: 400,
+  /** Elke volgende stad kost zoveel keer meer. */
+  cityCostGrowth: 1.35,
+  cityMinDist: 11,
+  fortCost: 350,
+  harbourCost: 300,
+  shipCost: 120,
+  /** Overschot boven het plafond verdwijnt met dit deel per seconde. */
+  overCapDecay: 0.02,
+  /** Vazal draagt dit deel van zijn groei af. */
+  vassalShare: 0.25,
+};
+
 /** Productie- en upgradefactoren per niveau (index = niveau). */
 export const LEVEL_OUTPUT = [0, 1, 1.75, 2.5];
 export const LEVEL_UPGRADE_COST = [0, 0, 1.6, 2.6];

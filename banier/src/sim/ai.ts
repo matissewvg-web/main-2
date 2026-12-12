@@ -51,6 +51,7 @@ import {
 import { strength } from './combat';
 import { F, isFlat } from '../world/map';
 import { aiNaval } from './naval';
+import { aiSimple } from './waves';
 import { ExRes, canExchange, canResearch, exchange, exchangePrice, hasMarket, research } from './economy';
 import { Army, Comp, Faction, GameState, Settlement, armyPos, atWar, emptyComp } from './state';
 import { warsOf } from './diplomacy';
@@ -685,6 +686,12 @@ export function aiThink(s: GameState, f: Faction): void {
     const other = s.settlements.find((st) => st.owner === f.id);
     f.capitalId = other ? other.id : -1;
     if (!other) return;
+  }
+  if (s.style === 'territoriaal') {
+    ai.nextThink = s.tick + Math.round(TICK_RATE * (1 + s.rng.next() * 1.5));
+    aiSimple(s, f);
+    aiNaval(s, f.id);
+    return;
   }
   thinkEconomy(s, f);
   thinkTrade(s, f);
