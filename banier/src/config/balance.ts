@@ -422,6 +422,15 @@ export const TERR = {
   shipCost: 120,
   /** Overschot boven het plafond verdwijnt met dit deel per seconde. */
   overCapDecay: 0.02,
+  /** Legers: troepen per soldaat (rekruteren kost troepen uit de pool, ontbinden geeft een deel terug). */
+  unitTroops: { militia: 1, spear: 1.4, sword: 2, archer: 1.6, crossbow: 2, scout: 1.8, knight: 4, ram: 30, trebuchet: 50, levy: 0.8 } as Record<string, number>,
+  /** Compagnieën per klik. */
+  recruitBatch: 5,
+  disbandRefund: 0.8,
+  /** Golven betalen ×armyMult per tegel binnen armyRadius van een vijandelijk veldleger (min. armyMin man). */
+  armyMult: 3,
+  armyRadius: 3,
+  armyMin: 20,
   /** Vazal draagt dit deel van zijn groei af. */
   vassalShare: 0.25,
 };

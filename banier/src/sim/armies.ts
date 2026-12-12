@@ -666,7 +666,8 @@ export function tickSupply(s: GameState, dt: number): void {
       continue;
     }
     const i = m.idx(a.x, a.y);
-    const inRange = m.owner[i] === a.owner && s.supplyCost[i] <= SUPPLY.range;
+    // Territoriaal: eigen land = bevoorraad.
+    const inRange = m.owner[i] === a.owner && (s.style === 'territoriaal' || s.supplyCost[i] <= SUPPLY.range);
     const depot = nearGranary(s, a);
     if (inRange) a.supply = Math.min(1, a.supply + SUPPLY.refillPerSec * (depot ? GRANARY.refillMult : 1) * dt);
     else a.supply = Math.max(0, a.supply - SUPPLY.drainPerSec * (isFast(s) ? FAST.supplyDrainMult : 1) * dt);

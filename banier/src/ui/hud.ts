@@ -36,7 +36,7 @@ import { canDisband, canRaiseLevy } from '../sim/levy';
 import { BRIDGE_COST, ROAD_COST, canBuildWalls, canGrow, canUpgrade, costText, settlementFor, slotsUsed, upgradeCost } from '../sim/buildings';
 import { buildingOutput, canResearch, isActive, smithyResearchCost } from '../sim/economy';
 import { Army, Comp, Convoy, GameState, REL, allied, atWar, castleName, emptyComp, isSimple, isWarMode, relation, vassalOf } from '../sim/state';
-import { SimpleBuild, canLand, simpleCost, tileCost, troopCap, troops } from '../sim/waves';
+import { SIMPLE_UNITS, SimpleBuild, canDisbandToPool, canLand, canSimpleRecruit, recruitCost, recruitCount, simpleCost, tileCost, troopCap, troops, armyValue } from '../sim/waves';
 import { TERR } from '../config/balance';
 import { totalSoldiers } from '../sim/sim';
 import { blockaded, canBuildShip, fleetsOf } from '../sim/naval';
@@ -356,6 +356,11 @@ export class Hud {
         ${btn('station', 'castle', tr('Garnizoen', 'Garrison'), { title: tr('In garnizoen in een nabije eigen nederzetting of burcht', 'Garrison in a nearby own settlement or castle') })}
         ${btn('stop', 'stop', 'Stop', { title: tr('Stoppen', 'Stop') })}
       </div>`;
+    if (a0.garrisonOf < 0 && isSimple(s)) {
+      const v = armies.reduce((t, a) => t + armyValue(a), 0);
+      html += `<div class="row">${btn('sdisband', 'levy', tr('Terug in de pool', 'Back to the pool'), { disabled: !armies.some((a) => canDisbandToPool(s, a)), title: tr(`Ontbinden: ${Math.round(v * TERR.disbandRefund)} troepen terug (alleen op eigen land)`, `Disband: ${Math.round(v * TERR.disbandRefund)} troops back (only on own land)`) })}</div>`;
+      return html;
+    }
     if (a0.garrisonOf < 0) {
       html += `<div class="row">
         ${btn('rally', 'star', tr('Rekruten hierheen', 'Recruits here'), { on: s.factions[s.playerId].rallyArmy === a0.id, title: tr('Nieuwe rekruten en opgeroepen heerban marcheren naar dit leger (R)', 'New recruits and raised levies march to this army (R)') })}
@@ -379,7 +384,15 @@ export class Hud {
       let h = this.header(st.owner ? f.color : [140, 140, 140], esc(st.name), `${tier.name} · ${st.owner ? esc(f.name) : tr('neutraal', 'neutral')}`);
       h += `<div class="kv"><span>${ic('shield')}${tr('Extra troepen voor het troepenmaximum', 'Extra troop maximum')}</span><b>+${TERR.capPerTier[st.tier] ?? 0}</b></div>`;
       if (st.owner && !own) h += `<div class="kv"><span>${resIcon('soldiers')}${tr('Troepen van dit land', 'Troops of this realm')}</span><b>${fmt(troops(f))}</b></div>`;
-      h += `<p class="hint">${own ? tr('Een stad verhoogt je troepenmaximum. Verlies je je hoofdstad, dan verhuist die naar een andere stad.', 'A city raises your troop maximum. Lose your capital and it moves to another city.') : tr('Klik op land eromheen om aan te vallen. Een nederzetting innemen kost extra troepen.', 'Click the land around it to attack. Taking a settlement costs extra troops.')}</p>`;
+      if (own) {
+        h += `<h3>${tr('Leger rekruteren', 'Recruit army')}</h3><div class="recruit">`;
+        for (const u of SIMPLE_UNITS) {
+          const d = UNITS[u];
+          const c = canSimpleRecruit(s, st, u);
+          h += `<button class="ucard" data-action="srecruit:${u}" ${c.ok ? '' : 'disabled'} title="${esc(`${d.name}: ${d.role}. ${tr('Aanval', 'Attack')} ${d.attack}, ${tr('verdediging', 'defence')} ${d.defense}, ${tr('pantser', 'armour')} ${d.armor}.${c.ok ? '' : ' — ' + c.reason}`)}">${unitImg(U[u])}<span class="un">${d.name}</span><small>+${recruitCount(u)} · ${resIcon('soldiers')}${recruitCost(u)}</small></button>`;
+        }
+        h += `</div><p class="hint">${tr('Rekruteren gaat meteen en kost troepen uit je pool. Rechtsklik met een leger geselecteerd om te marcheren of aan te vallen; botst het op een vijandelijk leger, dan volgt een veldslag. Een leger op vijandelijk land neemt dat land in, en rond een leger betalen vijandelijke golven 3× zoveel per tegel.', 'Recruiting is instant and costs troops from your pool. Right-click with an army selected to march or attack; meeting an enemy army starts a battle. An army on enemy land takes it, and around an army enemy waves pay 3× per tile.')}</p>`;
+      } else h += `<p class="hint">${tr('Klik op land eromheen om aan te vallen. Een nederzetting innemen kost extra troepen; met een leger met stormram kun je haar ook belegeren.', 'Click the land around it to attack. Taking a settlement costs extra troops; an army with a ram can also besiege it.')}</p>`;
       return h;
     }
     const g = garrisonOfSettlement(s, st);
@@ -574,6 +587,7 @@ export class Hud {
     return `<div class="tabc">
       <div class="stat"><span>${resIcon('soldiers')}${tr('Troepen', 'Troops')} ${fmt(troops(f))}/${fmt(cap)}</span>${bar(troops(f) / Math.max(1, cap), 0.2)}</div>
       <div class="kv"><span>${ic('expand')}${tr('Groei', 'Growth')}</span><b>${rate(f.troopGrowth ?? 0)}/s</b></div>
+      <div class="kv"><span>${ic('army')}${tr('In legers', 'In armies')}</span><b>${fmt(f.armyTroops ?? 0)}</b></div>
       <div class="kv"><span>${ic('castle')}${tr('Steden', 'Cities')}</span><b>${sts.length}</b></div>
       <div class="kv"><span>${resIcon('land')}${tr('Land', 'Land')}</span><b>${((f.landTiles / s.totalLand) * 100).toFixed(1)}%</b></div>
       ${landings ? `<div class="kv"><span>${ic('ship')}${tr('Landingen onderweg', 'Landings under way')}</span><b>${landings}</b></div>` : ''}
@@ -860,7 +874,7 @@ export class Hud {
       })
       .join('');
     const land = canLand(s, s.playerId);
-    const html = `<div class="ttabs"><span class="tlabel">${tr('Aanvalsgrootte', 'Attack size')}</span></div><div class="titems">${ratios}<span class="tsep"></span>${builds}</div><p class="thint">${tr('Linksklik op neutraal of vijandelijk land: golf sturen.', 'Left-click neutral or enemy land: send a wave.')}${land ? tr(' Over zee: landing vanuit je haven.', ' Across the sea: landing from your harbour.') : ''}</p>`;
+    const html = `<div class="ttabs"><span class="tlabel">${tr('Aanvalsgrootte', 'Attack size')}</span></div><div class="titems">${ratios}<span class="tsep"></span>${builds}</div><p class="thint">${tr('Linksklik op neutraal of vijandelijk land: golf sturen. Klik op een eigen stad om een leger te rekruteren.', 'Left-click neutral or enemy land: send a wave. Click an own city to recruit an army.')}${land ? tr(' Over zee: landing vanuit je haven.', ' Across the sea: landing from your harbour.') : ''}</p>`;
     if (html !== this.lastToolbar) {
       this.toolbar.innerHTML = html;
       this.lastToolbar = html;

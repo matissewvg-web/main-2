@@ -19,7 +19,7 @@ URL-parameters: `?seed=1234&factions=8&start=1` (start meteen zonder menu), `?la
 
 ## Spelstijlen
 
-- **Territoriaal (standaard):** één troepenpool die vanzelf groeit (logistisch: het snelst rond de helft van het maximum). Kies een aanvalsgrootte (10/25/50/75/100%, Z/X) en linksklik op neutraal of vijandelijk land om een golf te sturen. Vijandelijk land kost `basis × 2 × terreinverdediging + 2 × vijandelijke troependichtheid`, ×2,5 bij een fort; nederzettingen kosten extra. Steden, forten en havens koop je met troepen; met een haven klik je over zee voor een landing. Max. 4 golven tegelijk. Getallen in `TERR` in `src/config/balance.ts`.
+- **Territoriaal (standaard):** één troepenpool die vanzelf groeit (logistisch: het snelst rond de helft van het maximum). Kies een aanvalsgrootte (10/25/50/75/100%, Z/X) en linksklik op neutraal of vijandelijk land om een golf te sturen. Vijandelijk land kost `basis × 2 × terreinverdediging + 2 × vijandelijke troependichtheid`, ×2,5 bij een fort; nederzettingen kosten extra. Steden, forten en havens koop je met troepen; met een haven klik je over zee voor een landing. Max. 4 golven tegelijk. Legers: klik een eigen stad en rekruteer meteen met troepen (`TERR.unitTroops`, 5 compagnieën per klik); ze vechten veldslagen (tactisch voor de speler), nemen land in, belegeren steden en maken vijandelijke golven 3× duurder in een straal van 3 tegels. Soldaten in legers tellen mee voor het troepenmaximum. Getallen in `TERR` in `src/config/balance.ts`.
 - **Klassiek:** de volledige economie met goud, voedsel, gebouwen, legers, bevoorrading en tactische veldslagen (zie hieronder).
 
 ## Besturing
@@ -134,7 +134,7 @@ legers; muren als upgrade van een nederzetting; extra gebouw **Goudmijn**; markt
 
 ## Bekende beperkingen
 
-- Territoriaal: geen tactische veldslagen en geen legers op de kaart (behalve landingslegers). Golven kunnen elkaar niet tegenhouden: twee golven die tegen elkaar inlopen, nemen gewoon elkaars tegels in. De AI kiest doelen eenvoudig (zwakste buur, dichtstbijzijnde stad) en plant geen omsingelingen. Een tick kan af en toe 40–55 ms duren als veel AI's tegelijk een landing zoeken.
+- Territoriaal: golven kunnen elkaar niet tegenhouden: twee golven die tegen elkaar inlopen, nemen gewoon elkaars tegels in. De AI kiest doelen eenvoudig (zwakste buur, dichtstbijzijnde stad) en plant geen omsingelingen. Een tick kan af en toe 40–55 ms duren als veel AI's tegelijk een landing zoeken.
 
 - De AI is eenvoudig (regelgebaseerd). Oorlogen beginnen rond minuut 6–10 (na verklaring), grensgevechten daarna; het innemen van dorpen en steden duurt lang. De AI gebruikt zelf geen linies of plannen.
 - Linies zijn een eenvoudige verdeling langs een lijn: geen slimme reserves en geen automatische aanpassing aan de vijand.

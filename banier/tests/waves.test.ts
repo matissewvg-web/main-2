@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { newGame } from '../src/sim/sim';
 import { T, TERR } from '../src/config/balance';
-import { cancelWave, cityCost, launchWave, simpleBuild, tickTroops, tickWaves, tileCost, troops } from '../src/sim/waves';
+import { armyZone, cancelWave, cityCost, disbandToPool, launchWave, recruitCost, recruitCount, simpleBuild, simpleRecruit, tickTroops, tickWaves, tileCost, troops } from '../src/sim/waves';
+import { U } from '../src/config/balance';
+import { createArmy } from '../src/sim/armies';
 import { REL, setRelation } from '../src/sim/state';
 import { deserializeGame, serializeGame } from '../src/sim/save';
 
@@ -107,4 +109,37 @@ describe('Territoriaal', () => {
     expect(w.inFrontier instanceof Set).toBe(true);
     for (let k = 0; k < 50; k++) tickWaves(s2);
   });
+
+  it('legers rekruteren kost troepen en ontbinden geeft een deel terug', () => {
+    const s = game();
+    const f = s.factions[1];
+    f.troops = 2000;
+    const cap = s.settlements[f.capitalId];
+    const a = simpleRecruit(s, cap, 'spear')!;
+    expect(a).not.toBeNull();
+    expect(a.comp[U.spear]).toBe(recruitCount('spear'));
+    expect(troops(f)).toBe(2000 - recruitCost('spear'));
+    // Tweede klik voegt bij hetzelfde leger.
+    const b = simpleRecruit(s, cap, 'archer')!;
+    expect(b.id).toBe(a.id);
+    const before = troops(f);
+    expect(disbandToPool(s, a)).toBe(true);
+    expect(troops(f)).toBeGreaterThan(before);
+    expect(troops(f)).toBeLessThan(2000);
+  });
+
+  it('een vijandelijk leger maakt golven duurder', () => {
+    const s = game();
+    setRelation(s, 1, 2, REL.War);
+    let tile = -1;
+    for (let i = 0; i < s.map.size && tile < 0; i++) if (s.map.owner[i] === 2 && s.map.terrain[i] === T.Plains && !s.map.settlement[i]) tile = i;
+    const c0 = tileCost(s, 1, tile);
+    const comp = new Array(10).fill(0);
+    comp[U.spear] = 100;
+    createArmy(s, 2, tile % s.map.w, Math.floor(tile / s.map.w), comp);
+    s.tick += 10; // nieuwe seconde: zone opnieuw berekenen
+    expect(armyZone(s)[tile]).toBe(2);
+    expect(tileCost(s, 1, tile)).toBeGreaterThan(c0 * 2);
+  });
 });
+

@@ -11,7 +11,7 @@
  *   aankomst een golf.
  */
 import { tr } from '../i18n';
-import { DIPLOMACY, T, TERR, TERRAIN, TICK_RATE, U, UNIT_COUNT } from '../config/balance';
+import { COMPANY_SIZE, DIPLOMACY, T, TERR, TERRAIN, TICK_RATE, U, UNIT_COUNT, UNIT_IDS, UnitId } from '../config/balance';
 import { neighbors4 } from '../world/map';
 import { NameGen } from './names';
 import { Army, Building, Faction, GameState, Settlement, Wave, allied, atWar, log, markDirty, newId, setOwner } from './state';
@@ -41,12 +41,15 @@ export function tickTroops(s: GameState): void {
     if (!f.id || !f.alive) continue;
     const cap = (f.troopCap = troopCap(s, f));
     let t = f.troops ?? TERR.startTroops;
+    // Soldaten in legers tellen mee voor het plafond: een groot leger remt de groei.
+    const used = Math.min(cap * 0.9, armyTroops(s, f.id));
+    f.armyTroops = used;
     let g = 0;
-    if (t < cap) {
-      const room = 1 - t / cap;
+    if (t + used < cap) {
+      const room = 1 - (t + used) / cap;
       g = TERR.growthBase + (t * TERR.growthRate + f.landTiles * TERR.growthPerTile) * room;
       g = Math.min(g, cap - t);
-    } else g = -(t - cap) * TERR.overCapDecay;
+    } else g = -Math.max(0, t + used - cap) * TERR.overCapDecay;
     // Vazal: deel van de groei naar de leenheer.
     if (g > 0 && f.overlord) {
       const lord = s.factions[f.overlord];
@@ -88,6 +91,7 @@ export function tileCost(s: GameState, fid: number, i: number): number {
   const dens = troops(e) / Math.max(1, e.landTiles);
   let c = base * TERR.enemyMult * (TERRAIN[m.terrain[i]]?.defense ?? 1) + dens * TERR.densityMult;
   if (s.fortZone[i] === o) c *= TERR.fortMult;
+  if (armyZone(s)[i] === o) c *= TERR.armyMult;
   const sid = m.settlement[i];
   if (sid) {
     const st = s.settlements[sid - 1];
@@ -212,10 +216,11 @@ export function tickWaves(s: GameState): void {
           const vy = y - w.oy;
           const vl = Math.hypot(vx, vy) || 1;
           const along = vx * ux + vy * uy;
-          if (!w.wide && along / vl < 0.4) continue;
+          if (!w.wide && along / vl < 0.6) continue;
           const perp = Math.abs(vx * uy - vy * ux);
           const cost = tileCost(s, f.id, i);
-          const score = (w.wide ? vl : along + perp * 0.7) + cost * 0.15;
+          // Breed: rond het doel uitbreiden, niet terug bij de oorsprong.
+          const score = (w.wide ? Math.hypot(x - w.tx - 0.5, y - w.ty - 0.5) : along + perp * 1.3) + cost * 0.15;
           if (score < bestScore) {
             bestScore = score;
             bestI = i;
@@ -223,10 +228,7 @@ export function tickWaves(s: GameState): void {
           }
         }
         if (bestI < 0) {
-          if (!w.wide) {
-            w.wide = true;
-            continue;
-          }
+          // Niets meer in de richting van de klik: de golf stopt (troepen terug) in plaats van alle kanten op te waaieren.
           done = true;
           break;
         }
@@ -580,6 +582,8 @@ export function aiSimple(s: GameState, f: Faction): void {
       if (simpleBuild(s, f.id, 'harbour', i % s.map.w, Math.floor(i / s.map.w))) break;
     }
   }
+  const spent = aiSimpleArmies(s, f, t, cap, wars, bi);
+  if (spent) return;
   if (waves >= 2) return;
 
   // 1. Oorlog: golf naar de zwakste vijand met grenscontact.
@@ -676,3 +680,185 @@ export function simplePower(s: GameState, fid: number): number {
   return troops(s.factions[fid]) * 0.5;
 }
 
+
+// ---------------------------------------------------------------------------
+// Legers in Territoriaal: rekruteren met troepen
+// ---------------------------------------------------------------------------
+
+/** Eenheden die je in Territoriaal kunt rekruteren. */
+export const SIMPLE_UNITS: UnitId[] = ['militia', 'spear', 'sword', 'archer', 'crossbow', 'knight', 'ram'];
+
+export function unitTroops(unit: UnitId): number {
+  return TERR.unitTroops[unit] ?? 1;
+}
+
+export function recruitCount(unit: UnitId): number {
+  return COMPANY_SIZE[unit] * TERR.recruitBatch;
+}
+
+export function recruitCost(unit: UnitId): number {
+  return Math.round(recruitCount(unit) * unitTroops(unit));
+}
+
+/** Waarde van een leger in troepen. */
+export function armyValue(a: Army): number {
+  let v = 0;
+  for (let u = 0; u < UNIT_COUNT; u++) v += a.comp[u] * (TERR.unitTroops[UNIT_IDS[u]] ?? 1);
+  return v;
+}
+
+function armyTroops(s: GameState, fid: number): number {
+  let v = 0;
+  for (const a of s.armies.values()) if (a.owner === fid && a.garrisonOf < 0 && !a.landing) v += armyValue(a);
+  return v;
+}
+
+export function canSimpleRecruit(s: GameState, st: Settlement, unit: UnitId): { ok: boolean; reason: string } {
+  if (!SIMPLE_UNITS.includes(unit)) return { ok: false, reason: tr('Niet beschikbaar', 'Not available') };
+  if ((unit === 'ram' || unit === 'trebuchet') && st.tier < 1) return { ok: false, reason: tr('Alleen in een dorp of stad', 'Villages and towns only') };
+  if (troops(s.factions[st.owner]) < recruitCost(unit)) return { ok: false, reason: tr('Te weinig troepen', 'Not enough troops') };
+  return { ok: true, reason: '' };
+}
+
+/** Meteen een compagnie bij de nederzetting (bij een stilstaand leger daar, anders een nieuw). */
+export function simpleRecruit(s: GameState, st: Settlement, unit: UnitId): Army | null {
+  if (!st.owner || !canSimpleRecruit(s, st, unit).ok) return null;
+  const f = s.factions[st.owner];
+  f.troops = troops(f) - recruitCost(unit);
+  let target: Army | null = null;
+  for (const a of s.armies.values())
+    if (a.owner === st.owner && a.garrisonOf < 0 && !a.landing && Math.abs(a.x - st.x) <= 1 && Math.abs(a.y - st.y) <= 1 && a.pathIdx >= a.path.length && a.routTicks <= 0 && !a.inCombat) {
+      target = a;
+      break;
+    }
+  if (!target) {
+    const comp = new Array(UNIT_COUNT).fill(0);
+    target = createArmy(s, st.owner, st.x, st.y, comp);
+    target.stance = 'attack';
+  }
+  target.comp[U[unit]] += recruitCount(unit);
+  return target;
+}
+
+export function canDisbandToPool(s: GameState, a: Army): boolean {
+  return a.garrisonOf < 0 && !a.inCombat && s.map.owner[s.map.idx(a.x, a.y)] === a.owner;
+}
+
+/** Leger ontbinden: een deel van de soldaten gaat terug naar de pool. */
+export function disbandToPool(s: GameState, a: Army): boolean {
+  if (!canDisbandToPool(s, a)) return false;
+  const f = s.factions[a.owner];
+  f.troops = troops(f) + armyValue(a) * TERR.disbandRefund;
+  removeArmy(s, a);
+  return true;
+}
+
+// Tegels rond veldlegers (eigenaar per tegel), elke seconde opnieuw.
+let zone = new Uint8Array(0);
+let zoneState: GameState | null = null;
+let zoneTick = -1;
+
+export function armyZone(s: GameState): Uint8Array {
+  const m = s.map;
+  const sec = Math.floor(s.tick / TICK_RATE);
+  if (zoneState === s && zoneTick === sec && zone.length === m.size) return zone;
+  zoneState = s;
+  zoneTick = sec;
+  if (zone.length !== m.size) zone = new Uint8Array(m.size);
+  else zone.fill(0);
+  const R = TERR.armyRadius;
+  for (const a of s.armies.values()) {
+    if (!a.owner || a.garrisonOf >= 0 || a.landing || a.routTicks > 0 || armySize(a) < TERR.armyMin) continue;
+    for (let dy = -R; dy <= R; dy++)
+      for (let dx = -R; dx <= R; dx++) {
+        if (dx * dx + dy * dy > R * R) continue;
+        const x = a.x + dx;
+        const y = a.y + dy;
+        if (!m.inBounds(x, y)) continue;
+        const i = y * m.w + x;
+        if (m.owner[i] === a.owner) zone[i] = a.owner;
+      }
+  }
+  return zone;
+}
+
+/** AI: veldlegers rekruteren en inzetten. */
+function aiSimpleArmies(s: GameState, f: Faction, t: number, cap: number, wars: number[], bi: ReturnType<typeof borderInfo>): number {
+  const m = s.map;
+  const mine = [...s.armies.values()].filter((a) => a.owner === f.id && a.garrisonOf < 0 && !a.landing);
+  const cities = s.settlements.filter((st) => st.owner === f.id);
+  let spent = 0;
+  if (wars.length && t > cap * 0.35 && mine.length < Math.min(4, 1 + Math.floor(cities.length / 3)) && s.rng.chance(0.35)) {
+    const j = bi.enemy[f.id].get(wars[0]);
+    if (j !== undefined) {
+      const jx = j % m.w;
+      const jy = Math.floor(j / m.w);
+      let best: Settlement | null = null;
+      let bd = Infinity;
+      for (const st of cities) {
+        const d = (st.x - jx) ** 2 + (st.y - jy) ** 2;
+        if (d < bd) {
+          bd = d;
+          best = st;
+        }
+      }
+      if (best) {
+        const budget = t * (0.25 + 0.1 * (f.ai?.aggression ?? 0.5));
+        const mix: [UnitId, number][] = [['spear', 0.3], ['sword', 0.2], ['archer', 0.25], ['knight', 0.15], ['militia', 0.1]];
+        const comp = new Array(UNIT_COUNT).fill(0);
+        for (const [u, share] of mix) comp[U[u]] = Math.floor((budget * share) / unitTroops(u));
+        if (best.tier >= 1 && budget > 600) comp[U.ram] = 1;
+        let cost = 0;
+        for (let u = 0; u < UNIT_COUNT; u++) cost += comp[u] * (TERR.unitTroops[UNIT_IDS[u]] ?? 1);
+        if (cost > 0 && cost <= troops(f)) {
+          f.troops = troops(f) - cost;
+          spent = cost;
+          const a = createArmy(s, f.id, best.x, best.y, comp);
+          a.stance = 'attack';
+          mine.push(a);
+        }
+      }
+    }
+  }
+  for (const a of mine) {
+    if (a.inCombat || a.routTicks > 0) continue;
+    if (!wars.length) {
+      // Vrede: terug in de pool als het leger in eigen land staat en stilstaat.
+      if (a.pathIdx >= a.path.length && s.rng.chance(0.05)) disbandToPool(s, a);
+      continue;
+    }
+    if (a.pathIdx < a.path.length && s.rng.chance(0.8)) continue;
+    // Doel: vijandelijk leger in de buurt, anders de dichtstbijzijnde vijandelijke nederzetting.
+    let tx = -1;
+    let ty = -1;
+    let bd = 30 * 30;
+    let follow = -1;
+    for (const e of s.armies.values()) {
+      if (e.garrisonOf >= 0 || !wars.includes(e.owner) || e.landing) continue;
+      const d = (e.x - a.x) ** 2 + (e.y - a.y) ** 2;
+      if (d < bd && armySize(e) < armySize(a) * 1.3) {
+        bd = d;
+        tx = e.x;
+        ty = e.y;
+        follow = e.id;
+      }
+    }
+    if (tx < 0) {
+      bd = Infinity;
+      for (const st of s.settlements) {
+        if (!wars.includes(st.owner)) continue;
+        const d = (st.x - a.x) ** 2 + (st.y - a.y) ** 2;
+        if (d < bd) {
+          bd = d;
+          tx = st.x;
+          ty = st.y;
+        }
+      }
+    }
+    if (tx < 0) continue;
+    a.stance = 'attack';
+    orderMove(s, a, tx, ty);
+    a.followId = follow;
+  }
+  return spent;
+}

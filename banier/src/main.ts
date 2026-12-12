@@ -17,7 +17,7 @@ import {
   stationArmy,
 } from './sim/armies';
 import { annex, answerOffer, breakAlliance, canDeclareWar, declareWar, fairTribute, propose, releaseVassal } from './sim/diplomacy';
-import { SimpleBuild, canLand, canLaunch, cancelWave, launchLanding, launchWave, reachableByLand, simpleBuild, troops, canSimpleBuild } from './sim/waves';
+import { SimpleBuild, disbandToPool, simpleRecruit, canLand, canLaunch, cancelWave, launchLanding, launchWave, reachableByLand, simpleBuild, troops, canSimpleBuild } from './sim/waves';
 import { TERR } from './config/balance';
 import { canCreateRoute, canSendConvoy, createRoute, interceptPoint, removeRoute, sendConvoy } from './sim/convoys';
 import { assignToFront, createFront, deleteFront, executePlan, getFront, setPlan, unassign } from './sim/fronts';
@@ -116,6 +116,14 @@ class Game {
   destroy(): void {
     this.stopped = true;
     cancelAnimationFrame(this.raf);
+  }
+
+  /** Muispositie in canvas-pixels (klopt ook als de pagina verschaald of verschoven is). */
+  pt(e: { clientX: number; clientY: number }): [number, number] {
+    const r = this.canvas.getBoundingClientRect();
+    const kx = r.width ? this.cam.w / r.width : 1;
+    const ky = r.height ? this.cam.h / r.height : 1;
+    return [(e.clientX - r.left) * kx, (e.clientY - r.top) * ky];
   }
 
   resize(): void {
@@ -284,19 +292,21 @@ class Game {
 
   onMouseDown(e: MouseEvent): void {
     if (this.battle) return this.battle.onMouseDown(e);
-    this.drag = { sx: e.clientX, sy: e.clientY, cx: this.cam.cx, cy: this.cam.cy, moved: false, box: e.shiftKey && e.button === 0 && this.ui.mode.kind === 'select', button: e.button };
+    const [px, py] = this.pt(e);
+    this.drag = { sx: px, sy: py, cx: this.cam.cx, cy: this.cam.cy, moved: false, box: e.shiftKey && e.button === 0 && this.ui.mode.kind === 'select', button: e.button };
   }
 
   onMouseMove(e: MouseEvent): void {
     if (this.battle) return this.battle.onMouseMove(e);
-    const [wx, wy] = this.cam.toWorld(e.clientX, e.clientY);
+    const [wx, wy] = this.cam.toWorld(...this.pt(e));
     this.ui.hoverX = Math.floor(wx);
     this.ui.hoverY = Math.floor(wy);
     if (this.ui.mode.kind === 'road' && this.ui.mode.start >= 0) this.ui.roadPreview = this.roadLine(this.ui.mode.start, this.ui.hoverX, this.ui.hoverY);
     const d = this.drag;
     if (d) {
-      const dx = e.clientX - d.sx;
-      const dy = e.clientY - d.sy;
+      const [px, py] = this.pt(e);
+      const dx = px - d.sx;
+      const dy = py - d.sy;
       if (Math.abs(dx) + Math.abs(dy) > 5) d.moved = true;
       if (d.moved && d.button === 2 && this.ui.mode.kind === 'select' && this.selectedOwn().some((a) => a.garrisonOf < 0)) {
         // Rechts slepen: marsroute tekenen.
@@ -304,7 +314,7 @@ class Game {
         const last = pts[pts.length - 1];
         if (Math.hypot(last.x - wx, last.y - wy) >= 1.5) pts.push({ x: Math.floor(wx), y: Math.floor(wy) });
       } else if (d.moved) {
-        if (d.box) this.ui.box = { x0: Math.min(d.sx, e.clientX), y0: Math.min(d.sy, e.clientY), x1: Math.max(d.sx, e.clientX), y1: Math.max(d.sy, e.clientY) };
+        if (d.box) this.ui.box = { x0: Math.min(d.sx, px), y0: Math.min(d.sy, py), x1: Math.max(d.sx, px), y1: Math.max(d.sy, py) };
         else if (d.button === 0 || d.button === 1) {
           this.cam.cx = d.cx - dx / this.cam.zoom;
           this.cam.cy = d.cy - dy / this.cam.zoom;
@@ -313,9 +323,9 @@ class Game {
       }
       this.hud.hideTooltip();
     } else {
-      const a = this.armyAt(e.clientX, e.clientY);
-      const g = a ? null : this.renderer.ghostAt(e.clientX, e.clientY);
-      const cv = a || g ? null : this.convoyAt(e.clientX, e.clientY);
+      const a = this.armyAt(...this.pt(e));
+      const g = a ? null : this.renderer.ghostAt(...this.pt(e));
+      const cv = a || g ? null : this.convoyAt(...this.pt(e));
       if (a) this.hud.showArmy(a, e.clientX, e.clientY);
       else if (cv) this.hud.showConvoy(cv, e.clientX, e.clientY);
       else if (g) this.hud.showGhost(g, e.clientX, e.clientY);
@@ -407,7 +417,7 @@ class Game {
     }
     if (mode.kind === 'trade') {
       const from = s.settlements[mode.from];
-      const toId = this.settlementAtScreen(e.clientX, e.clientY);
+      const toId = this.settlementAtScreen(...this.pt(e));
       if (toId < 0) return this.flash(tr('Klik op een dorp of stad om mee te handelen', 'Click a village or town to trade with'));
       const to = s.settlements[toId];
       const c = canCreateRoute(s, pid, from, to);
@@ -423,9 +433,9 @@ class Game {
       return;
     }
     // Selecteren
-    const a = this.armyAt(e.clientX, e.clientY);
+    const a = this.armyAt(...this.pt(e));
     if (!a) {
-      const fid = this.renderer.fleetAt(e.clientX, e.clientY);
+      const fid = this.renderer.fleetAt(...this.pt(e));
       if (fid >= 0) {
         this.clearSelection();
         this.ui.selFleet = fid;
@@ -439,7 +449,7 @@ class Game {
     }
     if (!a && !e.shiftKey) {
       // Linksklik op een neutraal of vijandelijk gehucht/dorp: heerban valt aan.
-      const stQ = this.settlementAtScreen(e.clientX, e.clientY);
+      const stQ = this.settlementAtScreen(...this.pt(e));
       const tq = stQ >= 0 ? s.settlements[stQ] : null;
       if (tq && (tq.owner === 0 || atWar(s, pid, tq.owner))) {
         this.quickOrder(e);
@@ -463,7 +473,7 @@ class Game {
       return;
     }
     this.clearSelection();
-    const st = this.settlementAtScreen(e.clientX, e.clientY);
+    const st = this.settlementAtScreen(...this.pt(e));
     if (st >= 0) this.ui.selSettlement = st;
     else if (s.map.inBounds(x, y)) {
       const bid = s.map.building[s.map.idx(x, y)];
@@ -572,7 +582,7 @@ class Game {
     const y = this.ui.hoverY;
     if (!s.map.inBounds(x, y)) return;
     // Rechtsklik op een leger: vijand achtervolgen of eigen leger versterken.
-    const t = this.armyAt(e.clientX, e.clientY);
+    const t = this.armyAt(...this.pt(e));
     if (t && !own.includes(t)) {
       if (t.owner === pid) {
         for (const a of own) {
@@ -598,7 +608,7 @@ class Game {
       }
     }
     // Rechtsklik op een vijandelijke karavaan of konvooi: onderscheppen.
-    const cv = this.convoyAt(e.clientX, e.clientY);
+    const cv = this.convoyAt(...this.pt(e));
     if (cv && cv.owner !== pid && atWar(s, pid, cv.owner)) {
       for (const a of own) {
         this.manual(a);
@@ -699,7 +709,7 @@ class Game {
     const x = this.ui.hoverX;
     const y = this.ui.hoverY;
     if (!s.map.inBounds(x, y)) return;
-    const stId = this.settlementAtScreen(e.clientX, e.clientY);
+    const stId = this.settlementAtScreen(...this.pt(e));
     const target = stId >= 0 ? s.settlements[stId] : null;
     if (target && (!target.owner || (target.owner !== pid && atWar(s, pid, target.owner)))) {
       const g = target.garrisonId >= 0 ? s.armies.get(target.garrisonId) : undefined;
@@ -780,10 +790,10 @@ class Game {
   onWheel(e: WheelEvent): void {
     e.preventDefault();
     if (this.battle) return;
-    const [wx, wy] = this.cam.toWorld(e.clientX, e.clientY);
+    const [wx, wy] = this.cam.toWorld(...this.pt(e));
     const f = e.deltaY < 0 ? 1.15 : 1 / 1.15;
     this.cam.zoom = Math.max(1.5, Math.min(28, this.cam.zoom * f));
-    const [nx, ny] = this.cam.toWorld(e.clientX, e.clientY);
+    const [nx, ny] = this.cam.toWorld(...this.pt(e));
     this.cam.cx += wx - nx;
     this.cam.cy += wy - ny;
     this.clampCam();
@@ -857,6 +867,20 @@ class Game {
       case 'cancel-expansion':
         cancelExpansion(s, pid, Number(arg));
         break;
+      case 'srecruit': {
+        const st = s.settlements[this.ui.selSettlement];
+        if (!st || st.owner !== pid) break;
+        const a = simpleRecruit(s, st, arg as UnitId);
+        if (!a) this.flash(tr('Te weinig troepen', 'Not enough troops'));
+        break;
+      }
+      case 'sdisband': {
+        let n = 0;
+        for (const a of armies) if (disbandToPool(s, a)) n++;
+        if (!n) this.flash(tr('Alleen op eigen land en niet tijdens een gevecht', 'Only on own land and not in battle'));
+        else this.clearSelection();
+        break;
+      }
       case 'cancel-wave':
         cancelWave(s, pid, Number(arg));
         break;

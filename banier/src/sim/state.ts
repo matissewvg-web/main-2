@@ -80,6 +80,8 @@ export interface Faction {
   troops?: number;
   troopCap?: number;
   troopGrowth?: number;
+  /** Territoriaal: troepen die nu in veldlegers zitten. */
+  armyTroops?: number;
   waves?: Wave[];
   /** Markthandel: prijsdruk per grondstof (koop > 0, verkoop < 0). */
   exPressure?: Record<string, number>;
