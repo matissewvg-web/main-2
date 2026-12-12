@@ -1647,11 +1647,7 @@ function startGame(): void {
       $('hud').classList.remove('hidden');
       // Dezelfde seed geeft dezelfde kaart: na de keuze opnieuw opbouwen met de nieuwe hoofdstad.
       if (choose) game.beginPickStart((x, y) => launch({ ...o, playerStart: { x, y } }, false));
-      else if (s.style === 'strijd') {
-        // Inzetfase: het spel staat stil tot de speler op spatie drukt.
-        game.paused = true;
-        game.setMode({ kind: 'place', tpl: 0 });
-      }
+      else if (s.style === 'strijd') game.setMode({ kind: 'place', tpl: 0 });
     }, 30);
   };
   $('menu').classList.add('hidden');

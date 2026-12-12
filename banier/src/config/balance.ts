@@ -460,6 +460,8 @@ export const TERR = {
   armyMult: 3,
   armyRadius: 3,
   armyMin: 20,
+  /** Legers lopen sneller in Territoriaal en Strijd (de kaart is groot, golven zijn snel). */
+  armySpeedMult: 2.5,
   /** Vazal draagt dit deel van zijn groei af. */
   vassalShare: 0.25,
 };

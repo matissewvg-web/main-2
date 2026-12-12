@@ -27,6 +27,7 @@ import {
   T,
   TERRAIN,
   TERRITORY,
+  TERR,
   TICK_RATE,
   TOWER,
   U,
@@ -45,7 +46,7 @@ import { F, GameMap } from '../world/map';
 import { canAfford, pay, removeBuilding, settlementHas } from './buildings';
 import { Side, moraleAfterLoss, applyLosses, casualties, strength } from './combat';
 import { isActive } from './economy';
-import { isFast, Army, Building, Comp, GameState, Settlement, allied, armyPos, atWar, compTotal, emptyComp, log, markDirty, newId, setOwner, wallDef } from './state';
+import { isFast, isSimple, Army, Building, Comp, GameState, Settlement, allied, armyPos, atWar, compTotal, emptyComp, log, markDirty, newId, setOwner, wallDef } from './state';
 import { addWarScore } from './diplomacy';
 import { claimAround } from './territory';
 
@@ -75,7 +76,7 @@ export function createArmy(s: GameState, owner: number, x: number, y: number, co
     routTicks: 0,
     combatTicks: 0,
     inCombat: false,
-    visible: owner === s.playerId,
+    visible: owner === s.playerId || isSimple(s),
     repathAt: 0,
     name: '',
     joinId: -1,
@@ -633,7 +634,7 @@ export function tickMovement(s: GameState): void {
       continue;
     }
     if (nx !== a.x && ny !== a.y) cost *= Math.SQRT2;
-    a.progress += armySpeed(a, m, next) / TICK_RATE / cost;
+    a.progress += (armySpeed(a, m, next) * (isSimple(s) ? TERR.armySpeedMult : 1)) / TICK_RATE / cost;
     if (a.progress >= 1) {
       a.x = nx;
       a.y = ny;

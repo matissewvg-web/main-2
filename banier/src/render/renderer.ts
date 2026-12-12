@@ -823,8 +823,9 @@ export class Renderer {
   }
 
   /** Mini-tegels: units als kleine vierkantjes van één tegel (Territoriaal en Strijd). */
+  /** Kleine tegels i.p.v. gewone legertokens (uitgeschakeld: legers zijn gewone tokens). */
   miniUnits(): boolean {
-    return this.s.style === 'territoriaal' || this.s.style === 'strijd';
+    return false;
   }
 
   miniSize(): number {

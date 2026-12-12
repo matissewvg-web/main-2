@@ -289,7 +289,7 @@ export function newGame(opts: NewGameOptions): GameState {
   tickLand(s, true);
   recomputeRelations(s);
   updateVisibility(s);
-  if (combat) log(s, playerId, tr('Strijd! Iedereen is in oorlog. Het spel staat stil: kies onderaan een unit en klik of sleep over bevoorrade eigen grond om units te plaatsen, druk dan op spatie.', 'Battle! Everyone is at war. The game is paused: pick a unit at the bottom and click or drag over supplied own ground to place units, then press space.'));
+  if (combat) log(s, playerId, tr('Strijd! Iedereen is in oorlog. Kies onderaan een leger (of + voor een eigen samenstelling) en klik op bevoorrade eigen grond. Klik daarna op je leger en op de kaart om het te sturen.', 'Battle! Everyone is at war. Pick an army at the bottom (or + for your own design) and click supplied own ground. Then click your army and the map to send it.'));
   else if (s.style === 'territoriaal') log(s, playerId, tr('Welkom! Kies onderaan een aanvalsgrootte en klik op neutraal land om uit te breiden.', 'Welcome! Pick an attack size at the bottom and click neutral land to expand.'));
   else log(s, playerId, tr('Welkom! Breid uit, bouw je economie en verdedig je hoofdstad.', 'Welcome! Expand, build your economy and defend your capital.'));
   return s;
@@ -461,10 +461,12 @@ export function updateVisibility(s: GameState): void {
       continue;
     }
     const p = armyPos(a);
-    let vis = false;
+    // Territoriaal en Strijd: alle legers zijn altijd zichtbaar.
+    let vis = isSimple(s);
     // In bos verborgen: alleen van dichterbij te zien.
     const hide = s.map.terrain[s.map.idx(a.x, a.y)] === T.Forest ? 2 : 0;
     for (const src of sources) {
+      if (vis) break;
       const r = Math.max(1.5, src.r - hide);
       if ((src.x - p.x) ** 2 + (src.y - p.y) ** 2 <= r * r) {
         vis = true;
