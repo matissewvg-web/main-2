@@ -29,7 +29,8 @@ export type Mode =
   | { kind: 'expand'; pkg: number }
   | { kind: 'line'; pts: Pt[] }
   | { kind: 'plan'; frontId: number; pts: Pt[] }
-  | { kind: 'trade'; from: number };
+  | { kind: 'trade'; from: number }
+  | { kind: 'pickstart' };
 
 export interface UIState {
   selArmies: number[];

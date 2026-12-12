@@ -6,6 +6,7 @@ import {
   createArmy,
   armyName,
   mergeArmies,
+  armySize,
   orderMove,
   recruit,
   hire,
@@ -19,11 +20,11 @@ import { assignToFront, createFront, deleteFront, executePlan, getFront, setPlan
 import { disbandLevies, raiseAllLevies, raiseLevy } from './sim/levy';
 import { buildBridge, buildRoadTile, buildWalls, canRoad, demolish, growSettlement, placeBuilding, upgradeBuilding } from './sim/buildings';
 import { ExRes, exchange, research } from './sim/economy';
-import { newGame, step } from './sim/sim';
+import { NewGameOptions, newGame, startSpotProblem, step } from './sim/sim';
 import { deserializeGame, saveMeta, serializeGame } from './sim/save';
 import { listSaves, readSave, writeSave } from './ui/saveStore';
 import { Army, Convoy, GameState, REL, allied, armyPos, atWar, convoyPos, log, setRelation } from './sim/state';
-import { cancelExpansion, startExpansion } from './sim/territory';
+import { canStartExpansion, cancelExpansion, startExpansion } from './sim/territory';
 import { Hud, esc } from './ui/hud';
 import { BattleController, battlePromptHtml, battleResultHtml } from './ui/battleUi';
 import { autoResolve, createBattle } from './battle/resolve';
@@ -54,6 +55,8 @@ class Game {
   hud: Hud;
   speed = 1;
   paused = false;
+  /** Startplek kiezen: wordt aangeroepen met de aangeklikte tegel. */
+  pickStart: ((x: number, y: number) => void) | null = null;
   private acc = 0;
   private last = performance.now();
   private lastHud = 0;
@@ -136,7 +139,7 @@ class Game {
       this.lastAutoSave = this.s.tick;
       void this.save('auto');
     }
-    if (!this.paused && !this.s.ended) this.acc += dt * this.speed;
+    if (!this.paused && !this.s.ended && !this.pickStart) this.acc += dt * this.speed;
     let steps = 0;
     const tickLen = 1 / TICK_RATE;
     while (this.acc >= tickLen && steps < 16) {
@@ -172,6 +175,18 @@ class Game {
   clampCam(): void {
     this.cam.cx = Math.max(0, Math.min(this.s.map.w, this.cam.cx));
     this.cam.cy = Math.max(0, Math.min(this.s.map.h, this.cam.cy));
+  }
+
+  beginPickStart(cb: (x: number, y: number) => void): void {
+    this.pickStart = cb;
+    this.setMode({ kind: 'pickstart' });
+    $('pickbanner').classList.remove('hidden');
+  }
+
+  endPickStart(): void {
+    this.pickStart = null;
+    $('pickbanner').classList.add('hidden');
+    this.setMode({ kind: 'select' });
   }
 
   setMode(mode: Mode): void {
@@ -323,6 +338,14 @@ class Game {
     const y = this.ui.hoverY;
     const pid = s.playerId;
     const mode = this.ui.mode;
+    if (mode.kind === 'pickstart') {
+      const why = startSpotProblem(s, x, y);
+      if (why) return this.flash(why);
+      const cb = this.pickStart;
+      this.endPickStart();
+      cb?.(x, y);
+      return;
+    }
     if (mode.kind === 'build') {
       const b = placeBuilding(s, pid, mode.type, x, y);
       if (!b) this.flash(tr('Hier kan dat niet', 'You cannot do that here'));
@@ -426,6 +449,10 @@ class Game {
 
   rightClick(e: MouseEvent): void {
     const mode = this.ui.mode;
+    if (mode.kind === 'pickstart') {
+      this.endPickStart();
+      return;
+    }
     if (mode.kind === 'line' || mode.kind === 'plan') {
       this.finishDrawing();
       return;
@@ -437,7 +464,10 @@ class Game {
     const s = this.s;
     const pid = s.playerId;
     const own = this.selectedOwn().filter((a) => a.garrisonOf < 0);
-    if (!own.length) return;
+    if (!own.length) {
+      this.quickOrder(e);
+      return;
+    }
     const x = this.ui.hoverX;
     const y = this.ui.hoverY;
     if (!s.map.inBounds(x, y)) return;
@@ -525,6 +555,56 @@ class Game {
   }
 
   /** Een handmatig bevel heft linie, achtervolging, versterking en tussenpunten op. */
+  /**
+   * Rechtsklik zonder selectie: op een neutraal gehucht valt de heerban van de
+   * dichtstbijzijnde nederzettingen aan, op neutraal land breid je uit.
+   */
+  quickOrder(e: MouseEvent): void {
+    const s = this.s;
+    const pid = s.playerId;
+    const x = this.ui.hoverX;
+    const y = this.ui.hoverY;
+    if (!s.map.inBounds(x, y)) return;
+    const stId = this.settlementAtScreen(e.clientX, e.clientY);
+    const target = stId >= 0 ? s.settlements[stId] : null;
+    if (target && !target.owner) {
+      const g = target.garrisonId >= 0 ? s.armies.get(target.garrisonId) : undefined;
+      const defenders = g ? armySize(g) : 0;
+      const homes = s.settlements
+        .filter((o) => o.owner === pid)
+        .map((o) => ({ o, d: Math.hypot(o.x - target.x, o.y - target.y) }))
+        .filter((c) => c.d <= 45)
+        .sort((a, b) => a.d - b.d);
+      let men = 0;
+      for (const { o } of homes) {
+        if (men >= defenders * 1.8 + 10) break;
+        const a = raiseLevy(s, o);
+        if (!a) continue;
+        a.joinId = -1;
+        a.followId = -1;
+        a.stance = 'attack';
+        this.manual(a);
+        orderMove(s, a, target.x, target.y);
+        men += armySize(a);
+      }
+      if (!men) return this.flash(tr('Geen heerban beschikbaar in de buurt (binnen 45 tegels).', 'No levy available nearby (within 45 tiles).'));
+      const weak = men < defenders * 1.3;
+      this.flash(
+        tr(
+          `${men} man heerban valt ${target.name} aan (${defenders} verdedigers).${weak ? ' Krap: stuur er beroepssoldaten bij.' : ''}`,
+          `${men} levy men attack ${target.name} (${defenders} defenders).${weak ? ' Close call: send professional troops too.' : ''}`,
+        ),
+      );
+      return;
+    }
+    if (s.map.owner[s.map.idx(x, y)] === 0) {
+      const c = canStartExpansion(s, pid, 0);
+      if (!c.ok) return this.flash(c.reason);
+      if (startExpansion(s, pid, 0, x, y)) this.flash(tr('Uitbreiding gestart.', 'Expansion started.'));
+      else this.flash(tr('Uitbreiden lukt niet: geen grens met neutraal land in die richting.', 'Cannot expand: no border with neutral land in that direction.'));
+    }
+  }
+
   private manual(a: Army): void {
     unassign(this.s, a);
     a.followId = -1;
@@ -880,6 +960,10 @@ class Game {
     else this.keys.delete(k);
     if (!down) return;
     const s = this.s;
+    if (this.pickStart && k === 'escape') {
+      this.endPickStart();
+      return;
+    }
     if (k === ' ') {
       this.paused = !this.paused;
       e.preventDefault();
@@ -1013,16 +1097,23 @@ function startGame(): void {
   const mapType = $<HTMLSelectElement>('maptype').value;
   const color = Number($<HTMLSelectElement>('color').value);
   const culture = Number($<HTMLSelectElement>('culture').value);
+  const pick = $<HTMLInputElement>('pickstart').checked;
+  const opts: NewGameOptions = { seed: hashSeed(seedText), factions, difficulty, mapType, width: MAP_DEFAULTS.width, height: MAP_DEFAULTS.height, playerId: Math.min(color, factions), culture };
+  const launch = (o: NewGameOptions, choose: boolean) => {
+    $('loading').classList.remove('hidden');
+    setTimeout(() => {
+      game?.destroy();
+      const s = newGame(o);
+      s.tacticalBattles = true;
+      game = new Game(s);
+      $('loading').classList.add('hidden');
+      $('hud').classList.remove('hidden');
+      // Dezelfde seed geeft dezelfde kaart: na de keuze opnieuw opbouwen met de nieuwe hoofdstad.
+      if (choose) game.beginPickStart((x, y) => launch({ ...o, playerStart: { x, y } }, false));
+    }, 30);
+  };
   $('menu').classList.add('hidden');
-  $('loading').classList.remove('hidden');
-  setTimeout(() => {
-    game?.destroy();
-    const s = newGame({ seed: hashSeed(seedText), factions, difficulty, mapType, width: MAP_DEFAULTS.width, height: MAP_DEFAULTS.height, playerId: Math.min(color, factions), culture });
-    s.tacticalBattles = true;
-    game = new Game(s);
-    $('loading').classList.add('hidden');
-    $('hud').classList.remove('hidden');
-  }, 30);
+  launch(opts, pick);
 }
 
 function init(): void {

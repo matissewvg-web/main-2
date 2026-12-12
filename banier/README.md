@@ -40,6 +40,8 @@ URL-parameters: `?seed=1234&factions=8&start=1` (start meteen zonder menu), `?la
 | Aanvallen / standhouden | H / G |
 | Naar hoofdstad | C of Home |
 | Volgend leger | Tab |
+| Snel uitbreiden | rechtsklik op neutraal land (niets geselecteerd) |
+| Heerban op gehucht | rechtsklik op een neutraal gehucht (niets geselecteerd) |
 | Help | `?` of F1 |
 | Opslaan | Ctrl+S of het vinkje bovenaan (autosave elke 2 min speltijd) |
 
@@ -61,6 +63,8 @@ URL-parameters: `?seed=1234&factions=8&start=1` (start meteen zonder menu), `?la
 - **Landopbrengst**: eigen land binnen de invloed van een nederzetting levert per terrein (vlakte voedsel, bos hout, heuvels steen/ijzer, heide wat goud, extra op vruchtbare grond en aan het water). Per 2 inwoners wordt één tegel bewerkt. Te zien in het nederzettingspaneel.
 - **Marktruil**: met een markt koop/verkoop je hout, steen, ijzer en voedsel per 50 tegen goud. Prijsdruk per factie stijgt per lot en zakt langzaam terug.
 - **Huurlingen**: met kazerne/schietbaan/stal; alleen goud (2,2× de goudwaarde van de normale kost), geen inwoners, halve trainingstijd.
+- **Willekeurige kaart**: kaarttype Willekeurig dobbelt zeeniveau, bergen, bossen, rivieren en meren per seed.
+- **Startplek kiezen**: vinkje in het startmenu, daarna klik je je hoofdstad op de kaart.
 - **Cultuurkeuze**: in het startmenu. Het huis dat die cultuur had krijgt de jouwe.
 - **Slagverslag**: na een tactische slag: verliezen per oorzaak, eerste vluchter, flanken, charges op een muur, tijdlijn.
 - **Opslaan/laden**: volledige spelstaat, gzip in IndexedDB (een standaardkaart is ~4,6 MB tekst, gecomprimeerd veel minder). Een geladen spel loopt tick voor tick gelijk met het origineel (getest).

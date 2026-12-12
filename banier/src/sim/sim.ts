@@ -66,6 +66,29 @@ export interface NewGameOptions {
   mapType?: string;
   /** Cultuur van de speler (-1 of weglaten = standaard). */
   culture?: number;
+  /** Zelfgekozen startplek van de speler (zie startSpotProblem). */
+  playerStart?: { x: number; y: number };
+}
+
+/** Minimale afstand van een zelfgekozen startplek tot een andere hoofdstad. */
+export const START_MIN_DIST = 14;
+
+/**
+ * Kan de speler hier beginnen? Geeft een reden terug, of '' als het mag.
+ * Werkt op een bestaande staat (dezelfde kaart als bij een nieuw spel met dezelfde seed).
+ */
+export function startSpotProblem(s: GameState, x: number, y: number): string {
+  const m = s.map;
+  const edge = START_LAND_RADIUS + 1;
+  if (x < edge || y < edge || x >= m.w - edge || y >= m.h - edge) return tr('Te dicht bij de rand van de kaart', 'Too close to the edge of the map');
+  const t = m.terrain[m.idx(x, y)];
+  if (t === T.Water || t === T.Mountain || t === T.River || t === T.Swamp) return tr('Kies vlakte, bos, heuvels of heide', 'Pick plains, forest, hills or heath');
+  for (const f of s.factions) {
+    if (!f.id || f.id === s.playerId) continue;
+    const c = s.settlements[f.capitalId];
+    if (c && Math.hypot(c.x - x, c.y - y) < START_MIN_DIST) return tr(`Te dicht bij ${f.name}`, `Too close to ${f.name}`);
+  }
+  return '';
 }
 
 function addSettlement(s: GameState, names: NameGen, x: number, y: number, owner: number, tier: number, pop: number): Settlement {
@@ -118,6 +141,12 @@ export function newGame(opts: NewGameOptions): GameState {
   const h = opts.height ?? 250;
   const gen = generateMap(opts.seed, w, h, opts.factions, opts.mapType);
   const playerId = opts.playerId ?? 1;
+  if (opts.playerStart && playerId >= 1 && playerId <= gen.starts.length) {
+    const ps = opts.playerStart;
+    gen.starts[playerId - 1] = { x: ps.x, y: ps.y };
+    // Gehuchten op of vlak naast de nieuwe hoofdstad verdwijnen.
+    gen.hamlets = gen.hamlets.filter((hm) => Math.hypot(hm.x - ps.x, hm.y - ps.y) > START_LAND_RADIUS + 3);
+  }
   const s = createState(gen.map, opts.seed, opts.factions, playerId);
   s.difficulty = opts.difficulty;
   const pc = opts.culture ?? -1;
