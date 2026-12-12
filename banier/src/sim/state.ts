@@ -2,6 +2,7 @@ import { tr } from '../i18n';
 import {
   BuildingType,
   CASTLE,
+  CULTURES,
   FACTION_STYLES,
   NEUTRAL_COLOR,
   ResKey,
@@ -78,6 +79,10 @@ export interface Faction {
   rallyArmy: number;
   /** Teller voor legernamen. */
   armyCount: number;
+  /** Cultuur (index in CULTURES, -1 = geen). */
+  culture: number;
+  /** Gekozen uitrusting per eenheidstype (index in VARIANTS). */
+  variants: number[];
 }
 
 export interface RecruitOrder {
@@ -310,6 +315,21 @@ export interface GameState {
   fronts: Front[];
   convoys: Map<number, Convoy>;
   routes: TradeRoute[];
+  /** Grote veldslagen tactisch laten spelen (alleen in de browser). */
+  tacticalBattles: boolean;
+  /** Veldslag die op een keuze van de speler wacht (kaart staat stil). */
+  pendingBattle: PendingBattle | null;
+  /** Leger-id → tick tot wanneer het geen nieuwe veldslag start. */
+  battleCd: Map<number, number>;
+}
+
+export interface PendingBattle {
+  /** Legers van de speler (en bondgenoten) en van de vijand. */
+  own: number[];
+  enemy: number[];
+  enemyOwner: number;
+  x: number;
+  y: number;
 }
 
 export function newId(s: GameState): number {
@@ -338,6 +358,8 @@ export function makeFaction(id: number, isPlayer: boolean): Faction {
     landTiles: 0,
     rallyArmy: -1,
     armyCount: 0,
+    culture: id === 0 ? -1 : (id - 1) % CULTURES.length,
+    variants: new Array(UNIT_COUNT).fill(0),
   };
 }
 
@@ -374,6 +396,9 @@ export function createState(map: GameMap, seed: number, factionCount: number, pl
     fronts: [],
     convoys: new Map(),
     routes: [],
+    tacticalBattles: false,
+    pendingBattle: null,
+    battleCd: new Map(),
   };
 }
 

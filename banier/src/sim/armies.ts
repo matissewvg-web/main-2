@@ -5,6 +5,7 @@
 import { ordinal, tr } from '../i18n';
 import {
   ARMY,
+  BATTLE,
   DIPLOMACY,
   REINFORCE,
   GRANARY,
@@ -661,6 +662,8 @@ export function sideOf(s: GameState, a: Army): Side {
     fortDef: fort.def,
     behindWalls: fort.walls,
     onFord: s.map.terrain[i] === T.River && (s.map.flags[i] & F.Ford) !== 0 && !(s.map.flags[i] & F.Bridge),
+    culture: f.culture,
+    variants: f.variants,
   };
 }
 
@@ -755,7 +758,13 @@ export function tickCombat(s: GameState, grid: Map<number, Army[]>): void {
       enemies.set(b.id, (enemies.get(b.id) ?? 0) + 1);
     }
   }
+  if (s.tacticalBattles && !s.pendingBattle) {
+    for (const [a, b] of pairs) {
+      if (detectBattle(s, grid, a, b)) return;
+    }
+  }
   for (const [a, b] of pairs) {
+    if (s.pendingBattle) break;
     const sa = sideOf(s, a);
     const sb = sideOf(s, b);
     const opening = Math.min(a.combatTicks, b.combatTicks) < COMBAT.rangedOpeningTicks;
@@ -789,6 +798,32 @@ export function tickCombat(s: GameState, grid: Map<number, Army[]>): void {
   }
 }
 
+/**
+ * Grote veldslag? Een leger van de speler tegen een vijandelijk veldleger,
+ * beide groot genoeg en niet net uit een slag. Dan wacht de kaart op de keuze
+ * van de speler (leiden of automatisch).
+ */
+function detectBattle(s: GameState, grid: Map<number, Army[]>, a: Army, b: Army): boolean {
+  const p = s.playerId;
+  if (a.owner !== p && b.owner !== p) return false;
+  const own = a.owner === p ? a : b;
+  const foe = own === a ? b : a;
+  if (own.garrisonOf >= 0 || foe.garrisonOf >= 0 || foe.owner === 0) return false;
+  if ((s.battleCd.get(own.id) ?? 0) > s.tick || (s.battleCd.get(foe.id) ?? 0) > s.tick) return false;
+  const pa = armyPos(own);
+  const pb = armyPos(foe);
+  const mx = (pa.x + pb.x) / 2;
+  const my = (pa.y + pb.y) / 2;
+  const list = armiesNear(grid, mx, my, BATTLE.joinRange, []);
+  const ok = (x: Army) => x.garrisonOf < 0 && x.routTicks <= 0 && armySize(x) >= ARMY.minSize && (s.battleCd.get(x.id) ?? 0) <= s.tick;
+  const mine = list.filter((x) => x.owner === p && ok(x));
+  const theirs = list.filter((x) => x.owner === foe.owner && ok(x));
+  const n = (l: Army[]) => l.reduce((t, x) => t + armySize(x), 0);
+  if (n(mine) < BATTLE.minSize || n(theirs) < BATTLE.minSize) return false;
+  s.pendingBattle = { own: mine.map((x) => x.id), enemy: theirs.map((x) => x.id), enemyOwner: foe.owner, x: Math.floor(mx), y: Math.floor(my) };
+  return true;
+}
+
 /** Legers met veel heerban verliezen sneller moraal. */
 function moraleLossMult(a: Army): number {
   const n = armySize(a);
@@ -798,7 +833,7 @@ function moraleLossMult(a: Army): number {
   return m;
 }
 
-function rout(s: GameState, a: Army): void {
+export function rout(s: GameState, a: Army): void {
   a.routTicks = COMBAT.routSeconds * TICK_RATE;
   a.morale = COMBAT.moraleAfterRout;
   a.stance = 'hold';

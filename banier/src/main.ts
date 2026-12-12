@@ -1,8 +1,9 @@
 import './style.css';
-import { AI, BuildingType, MAP_DEFAULTS, MAP_TYPES, TICK_RATE, U, UnitId } from './config/balance';
+import { AI, BuildingType, MAP_DEFAULTS, MAP_TYPES, TICK_RATE, U, UNIT_COUNT, UnitId } from './config/balance';
 import { hashSeed } from './core/rng';
 import { Camera, Mode, Renderer, UIState } from './render/renderer';
 import {
+  createArmy,
   armyName,
   mergeArmies,
   orderMove,
@@ -18,9 +19,12 @@ import { disbandLevies, raiseAllLevies, raiseLevy } from './sim/levy';
 import { buildBridge, buildRoadTile, buildWalls, canRoad, demolish, growSettlement, placeBuilding, upgradeBuilding } from './sim/buildings';
 import { research } from './sim/economy';
 import { newGame, step } from './sim/sim';
-import { Army, Convoy, GameState, allied, armyPos, atWar, convoyPos, log } from './sim/state';
+import { Army, Convoy, GameState, REL, allied, armyPos, atWar, convoyPos, log, setRelation } from './sim/state';
 import { cancelExpansion, startExpansion } from './sim/territory';
 import { Hud } from './ui/hud';
+import { BattleController, battlePromptHtml, battleResultHtml } from './ui/battleUi';
+import { autoResolve, createBattle } from './battle/resolve';
+import { retrain } from './sim/doctrine';
 import { F } from './world/map';
 import { Lang, setLang, tr } from './i18n';
 import { HELP_EN } from './ui/helpEn';
@@ -52,8 +56,11 @@ class Game {
   private lastHud = 0;
   private lastMini = 0;
   private keys = new Set<string>();
-  private canvas = $<HTMLCanvasElement>('view');
-  private ctx = this.canvas.getContext('2d')!;
+  canvas = $<HTMLCanvasElement>('view');
+  ctx = this.canvas.getContext('2d')!;
+  /** Geleide veldslag (null = de kaart). */
+  battle: BattleController | null = null;
+  private promptOpen = false;
   private mini = $<HTMLCanvasElement>('minimap');
   private drag: { sx: number; sy: number; cx: number; cy: number; moved: boolean; box: boolean; button: number } | null = null;
   private raf = 0;
@@ -95,6 +102,12 @@ class Game {
     if (this.stopped) return;
     const dt = Math.min(0.25, (now - this.last) / 1000);
     this.last = now;
+    if (this.battle) {
+      this.battle.frame(dt, now);
+      this.raf = requestAnimationFrame((t) => this.frame(t));
+      return;
+    }
+    if (this.s.pendingBattle && !this.promptOpen) this.openBattlePrompt();
     if (!this.paused && !this.s.ended) this.acc += dt * this.speed;
     let steps = 0;
     const tickLen = 1 / TICK_RATE;
@@ -194,14 +207,37 @@ class Game {
   }
 
   isDragging(): boolean {
-    return this.drag !== null;
+    return this.drag !== null || !!this.battle;
+  }
+
+  private openBattlePrompt(): void {
+    const p = this.s.pendingBattle;
+    if (!p) return;
+    this.promptOpen = true;
+    this.hud.hideTooltip();
+    const el = $('bprompt');
+    el.innerHTML = battlePromptHtml(this.s, p);
+    el.classList.remove('hidden');
+  }
+
+  private closeBattle(): void {
+    this.battle?.destroy();
+    this.battle = null;
+    this.s.pendingBattle = null;
+    this.promptOpen = false;
+    $('bprompt').classList.add('hidden');
+    this.acc = 0;
+    this.last = performance.now();
+    this.hud.forceRefresh();
   }
 
   onMouseDown(e: MouseEvent): void {
+    if (this.battle) return this.battle.onMouseDown(e);
     this.drag = { sx: e.clientX, sy: e.clientY, cx: this.cam.cx, cy: this.cam.cy, moved: false, box: e.shiftKey && e.button === 0 && this.ui.mode.kind === 'select', button: e.button };
   }
 
   onMouseMove(e: MouseEvent): void {
+    if (this.battle) return this.battle.onMouseMove(e);
     const [wx, wy] = this.cam.toWorld(e.clientX, e.clientY);
     this.ui.hoverX = Math.floor(wx);
     this.ui.hoverY = Math.floor(wy);
@@ -232,6 +268,7 @@ class Game {
   }
 
   onMouseUp(e: MouseEvent): void {
+    if (this.battle) return this.battle.onMouseUp(e);
     const d = this.drag;
     this.drag = null;
     if (!d) return;
@@ -500,6 +537,7 @@ class Game {
 
   onWheel(e: WheelEvent): void {
     e.preventDefault();
+    if (this.battle) return;
     const [wx, wy] = this.cam.toWorld(e.clientX, e.clientY);
     const f = e.deltaY < 0 ? 1.15 : 1 / 1.15;
     this.cam.zoom = Math.max(1.5, Math.min(28, this.cam.zoom * f));
@@ -524,7 +562,35 @@ class Game {
     const pid = s.playerId;
     const [cmd, arg] = act.split(':');
     const armies = this.ui.selArmies.map((id) => s.armies.get(id)).filter((a): a is Army => !!a && a.owner === pid);
+    if (this.battle && cmd.startsWith('b-')) {
+      this.battle.action(cmd, arg);
+      return;
+    }
     switch (cmd) {
+      case 'battle-lead': {
+        const p = s.pendingBattle;
+        if (!p) return;
+        $('bprompt').classList.add('hidden');
+        this.battle = new BattleController(this, createBattle(s, p, true));
+        return;
+      }
+      case 'battle-auto': {
+        const p = s.pendingBattle;
+        if (!p) return;
+        const sum = autoResolve(s, p);
+        s.pendingBattle = null;
+        $('bprompt').innerHTML = battleResultHtml(sum, 0);
+        this.hud.forceRefresh();
+        return;
+      }
+      case 'battle-close':
+        this.closeBattle();
+        return;
+      case 'retrain': {
+        const [u, v] = arg.split('-').map(Number);
+        if (retrain(s, pid, u, v)) this.flash(tr('Omgeschoold: de nieuwe uitrusting geldt meteen voor al je soldaten van dit type.', 'Retrained: the new equipment applies at once to all your soldiers of this type.'));
+        break;
+      }
       case 'speed': {
         const sp = Number(arg);
         if (sp === 0) this.paused = !this.paused;
@@ -765,6 +831,11 @@ class Game {
 
   onKey(e: KeyboardEvent, down: boolean): void {
     if ((e.target as HTMLElement)?.tagName === 'INPUT') return;
+    if (this.battle) {
+      if (down) this.battle.onKey(e);
+      return;
+    }
+    if (this.promptOpen) return;
     const k = e.key.toLowerCase();
     if (down) this.keys.add(k);
     else this.keys.delete(k);
@@ -864,6 +935,7 @@ function startGame(): void {
   setTimeout(() => {
     game?.destroy();
     const s = newGame({ seed: hashSeed(seedText), factions, difficulty, mapType, width: MAP_DEFAULTS.width, height: MAP_DEFAULTS.height, playerId: Math.min(color, factions) });
+    s.tacticalBattles = true;
     game = new Game(s);
     $('loading').classList.add('hidden');
     $('hud').classList.remove('hidden');
@@ -930,6 +1002,8 @@ function init(): void {
       if (m === 'start') startGame();
       if (m === 'random') $<HTMLInputElement>('seed').value = String(Math.floor(Math.random() * 1e9));
       if (m === 'restart') {
+        game?.battle?.destroy();
+        $('bprompt').classList.add('hidden');
         $('endscreen').classList.add('hidden');
         $('hud').classList.add('hidden');
         $('menu').classList.remove('hidden');
@@ -997,6 +1071,20 @@ function init(): void {
   if (q.get('start')) startGame();
   (window as unknown as { banier: () => Game | null }).banier = () => game;
   // Testhulp: n ticks vooruitspoelen.
+  // Testhulp: twee legers naast elkaar zetten zodat een veldslag start.
+  (window as unknown as { banierBattle: (own: number[], foe: number[]) => void }).banierBattle = (own: number[], foe: number[]) => {
+    if (!game) return;
+    const s = game.s;
+    const cap = s.settlements[s.factions[s.playerId].capitalId];
+    const enemy = s.factions.find((f) => f.alive && f.id && f.id !== s.playerId)!;
+    setRelation(s, s.playerId, enemy.id, REL.War);
+    const c1 = new Array(UNIT_COUNT).fill(0);
+    const c2 = new Array(UNIT_COUNT).fill(0);
+    own.forEach((n, u) => (c1[u] = n));
+    foe.forEach((n, u) => (c2[u] = n));
+    createArmy(s, s.playerId, cap.x + 3, cap.y, c1);
+    createArmy(s, enemy.id, cap.x + 5, cap.y, c2);
+  };
   (window as unknown as { banierStep: (n: number) => void }).banierStep = (n: number) => {
     if (game) for (let k = 0; k < n; k++) step(game.s);
   };

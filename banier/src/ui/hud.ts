@@ -22,8 +22,10 @@ import {
   UNIT_COUNT,
   UNIT_IDS,
   U,
+  VARIANTS,
   WALLS,
 } from '../config/balance';
+import { canRetrain, cultureDesc, cultureName, retrainCost } from '../sim/doctrine';
 import { armyName, armySize, canRecruit, garrisonOfSettlement } from '../sim/armies';
 import { alliesOf, canAlly, canDeclareWar, fairTribute, opinion, power, truceLeft, warScore, warsOf } from '../sim/diplomacy';
 import { canSendConvoy, canStartRoute, convoyCost, convoyFor, marketCount, routeGoldPerMin, routesFrom } from '../sim/convoys';
@@ -453,7 +455,9 @@ export class Hud {
     html += this.tabBar('o', [
       ['realm', 'castle', tr('Rijk', 'Realm')],
       ['war', 'swords', tr('Oorlog', 'War'), fronts || undefined],
+      ['gear', 'armor', tr('Uitrusting', 'Equipment')],
     ]);
+    if (this.tabs.o === 'gear') return html + `<div class="tabc">${this.gearHtml()}</div>`;
     if (this.tabs.o === 'war') {
       return (
         html +
@@ -483,6 +487,27 @@ export class Hud {
         .map((st) => `<div class="sitem link" data-goto="${st.x},${st.y}" data-select-settlement="${st.id}">${ic(st.id === f.capitalId ? 'star' : 'castle')}<span>${esc(st.name)}</span><small>${SETTLEMENT_TIERS[st.tier].name} · ${Math.floor(st.pop)}</small></div>`)
         .join('')}</div>
       <p class="hint">${tr('Klik op een nederzetting, gebouw of leger. Sleep om te schuiven, scroll om te zoomen. Shift+slepen selecteert legers.', 'Click a settlement, building or army. Drag to pan, scroll to zoom. Shift+drag selects armies.')}</p></div>`;
+    return html;
+  }
+
+  /** Cultuur en uitrusting per eenheidstype. */
+  private gearHtml(): string {
+    const { s } = this.g;
+    const f = s.factions[s.playerId];
+    let html = `<div class="culture"><div class="ch">${ic('flag')}<b>${esc(cultureName(f.culture))}</b></div><p class="small">${esc(cultureDesc(f.culture))}</p></div>
+      <p class="hint">${tr('Kies per eenheidstype een uitrusting. Ze verandert stats en counters, op het slagveld én in automatische gevechten, voor al je soldaten van dat type.', 'Pick equipment per unit type. It changes stats and counters, on the battlefield and in automatic fights, for all your soldiers of that type.')}</p>`;
+    for (let u = 0; u < UNIT_COUNT; u++) {
+      const list = VARIANTS[UNIT_IDS[u]];
+      if (!list) continue;
+      const cur = f.variants[u] ?? 0;
+      const cost = retrainCost(s, f.id, u);
+      html += `<div class="gear"><div class="gh">${unitImg(u)}<b>${esc(UNITS[UNIT_IDS[u]].name)}</b><small class="muted">${tr('omscholen', 'retrain')}: ${costHtml({ gold: cost.gold, iron: cost.iron })}</small></div><div class="gopts">${list
+        .map((v, k) => {
+          const c = canRetrain(s, f.id, u, k);
+          return `<button class="gopt ${k === cur ? 'on' : ''}" data-action="retrain:${u}-${k}" ${k === cur || !c.ok ? 'disabled' : ''} title="${esc(tr(v.desc, v.descEn) + (k !== cur && !c.ok ? ' · ' + c.reason : ''))}"><b>${esc(tr(v.name, v.nameEn))}</b><small>${esc(tr(v.desc, v.descEn))}</small></button>`;
+        })
+        .join('')}</div></div>`;
+    }
     return html;
   }
 
@@ -630,7 +655,7 @@ export class Hud {
       const theirWars = warsOf(s, f.id).filter((id) => id !== pid).map((id) => `<i class="dot" title="${tr('In oorlog met', 'At war with')} ${esc(s.factions[id].name)}" style="background: rgb(${s.factions[id].color.join(',')})"></i>`).join('');
       const opL = op < 0 ? 50 + op / 2 : 50;
       const opW = Math.abs(op) / 2;
-      html += `<tr><td><i class="sw" style="background: rgb(${f.color.join(',')})"></i><b>${esc(f.name)}</b><div class="small muted">${allies ? `${ic('ally')}${allies}` : ''} ${theirWars ? `${ic('swords')}${theirWars}` : ''}</div></td>
+      html += `<tr><td><i class="sw" style="background: rgb(${f.color.join(',')})"></i><b>${esc(f.name)}</b><div class="small muted" title="${esc(cultureDesc(f.culture))}">${esc(cultureName(f.culture))}</div><div class="small muted">${allies ? `${ic('ally')}${allies}` : ''} ${theirWars ? `${ic('swords')}${theirWars}` : ''}</div></td>
         <td><span class="pill ${REL_CLASS[r]}">${ic(RI[r])}${relName(r)}</span>${truce > 0 ? `<div class="small muted">${tr('bestand', 'truce')} ${Math.ceil(truce)}s</div>` : ''}</td>
         <td><span class="obar" title="${op}"><span class="${op < 0 ? 'neg' : 'pos'}" style="left:${opL}%;width:${opW}%"></span></span><small class="${op < -20 ? 'neg' : op > 20 ? 'pos' : 'muted'}">${op > 0 ? '+' : ''}${op}</small></td>
         <td><span class="pbar ${pw > 1.4 ? 'neg' : pw < 0.7 ? 'pos' : ''}"><span style="width:${Math.round(Math.min(1, pw / 4) * 100)}%"></span></span><small>×${pw.toFixed(1)}</small></td>

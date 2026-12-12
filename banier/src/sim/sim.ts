@@ -189,7 +189,7 @@ export function newGame(opts: NewGameOptions): GameState {
 
 /** Eén simulatietick. */
 export function step(s: GameState): void {
-  if (s.ended) return;
+  if (s.ended || s.pendingBattle) return;
   s.tick++;
   const sub = s.tick % TICK_RATE;
   if (s.influenceDirty || sub === 0) {

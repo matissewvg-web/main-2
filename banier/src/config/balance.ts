@@ -777,3 +777,253 @@ export const FACTION_STYLES: { name: string; color: [number, number, number]; em
   { name: 'Huis Brabe', color: [210, 210, 200], emblem: 7 },
 ];
 export const NEUTRAL_COLOR: [number, number, number] = [120, 110, 95];
+
+// ---------------------------------------------------------------------------
+// Cultuur en uitrusting (deel 2)
+// ---------------------------------------------------------------------------
+
+/**
+ * Wijziging van een eenheid door cultuur of uitrusting. Alles is een
+ * vermenigvuldiger (1 = neutraal) behalve armor/pierce/defense/range (optellen).
+ */
+export interface UnitMod {
+  attack?: number;
+  defense?: number;
+  armor?: number;
+  pierce?: number;
+  speed?: number;
+  /** Moraalverlies (lager = taaier). */
+  moraleLoss?: number;
+  /** Charge-schade van ruiters. */
+  charge?: number;
+  /** Bereik van schutters (vermenigvuldiger). */
+  range?: number;
+  /** Schade die deze eenheid oploopt van pijlen en bouten. */
+  rangedTaken?: number;
+  /** Extra counter tegen een klasse (aanvaller-kant). */
+  vs?: Partial<Record<UnitClass, number>>;
+  /** Vermoeidheid (lager = minder moe). */
+  fatigue?: number;
+  /** Gevechtskracht in bos / op heuvels. */
+  forest?: number;
+  hills?: number;
+  /** Ruiters schieten (ruiterboogschutters). */
+  shoots?: boolean;
+  /** Moraalschade die deze eenheid toebrengt. */
+  moraleDmg?: number;
+}
+
+export interface CultureDef {
+  name: string;
+  nameEn: string;
+  desc: string;
+  descEn: string;
+  /** Per eenheidsklasse. */
+  cls: Partial<Record<UnitClass, UnitMod>>;
+  /** Geldt voor iedereen. */
+  all?: UnitMod;
+  /** Voorkeursopstelling van de slag-AI. */
+  template: 'line' | 'defend' | 'hook' | 'wedge';
+}
+
+export const CULTURES: CultureDef[] = [
+  {
+    name: 'Woudvolk',
+    nameEn: 'Forest folk',
+    desc: 'Vechten +25% in bos, schutters schieten 15% verder.',
+    descEn: 'Fight +25% in forest, archers shoot 15% further.',
+    all: { forest: 1.25 },
+    cls: { ranged: { range: 1.15 } },
+    template: 'defend',
+  },
+  {
+    name: 'Heidevolk',
+    nameEn: 'Heath riders',
+    desc: 'Ruiters 15% sneller en charge +30%. Voetvolk iets zwakker.',
+    descEn: 'Cavalry 15% faster and +30% charge. Infantry slightly weaker.',
+    cls: { cavalry: { speed: 1.15, charge: 1.3 }, infantry: { attack: 0.92 } },
+    template: 'hook',
+  },
+  {
+    name: 'Hooglanders',
+    nameEn: 'Highlanders',
+    desc: 'Voetvolk taai: 20% minder moraalverlies en vermoeidheid, +20% op heuvels.',
+    descEn: 'Tough infantry: 20% less morale loss and fatigue, +20% on hills.',
+    cls: { infantry: { moraleLoss: 0.8, fatigue: 0.8 } },
+    all: { hills: 1.2 },
+    template: 'wedge',
+  },
+  {
+    name: 'Stedelingen',
+    nameEn: 'Burghers',
+    desc: 'Gildemilities: +1 pantser voor speren en kruisbogen, militie +15% aanval.',
+    descEn: 'Guild militias: +1 armour for spears and crossbows, militia +15% attack.',
+    cls: {},
+    template: 'line',
+  },
+  {
+    name: 'Kustvolk',
+    nameEn: 'Coast folk',
+    desc: 'Schutters +15% aanval, iedereen 10% sneller door moeras en doorwaadbare plaatsen.',
+    descEn: 'Archers +15% attack, everyone 10% faster through swamp and fords.',
+    cls: { ranged: { attack: 1.15 } },
+    template: 'line',
+  },
+];
+/** Uitzonderingen per eenheid die niet per klasse gaan (Stedelingen). */
+export const CULTURE_UNIT: Record<number, Partial<Record<UnitId, UnitMod>>> = {
+  3: { spear: { armor: 1 }, crossbow: { armor: 1 }, militia: { attack: 1.15 } },
+};
+/** Kustvolk: snelheid in moeras/doorwaadbare plaats. */
+export const COAST_WET_SPEED = 1.1;
+
+export interface VariantDef {
+  name: string;
+  nameEn: string;
+  desc: string;
+  descEn: string;
+  mod: UnitMod;
+}
+
+/**
+ * Uitrusting per eenheidstype. Index 0 is altijd de standaard. Een keuze geldt
+ * voor alle soldaten van dat type in je rijk, ook in automatische gevechten.
+ */
+export const VARIANTS: Partial<Record<UnitId, VariantDef[]>> = {
+  militia: [
+    { name: 'Standaard', nameEn: 'Standard', desc: 'Speer en dorsvlegel.', descEn: 'Spear and flail.', mod: {} },
+    { name: 'Hellebaarden', nameEn: 'Halberds', desc: 'Counter ruiters ×1.6, aanval -10%.', descEn: 'Counter cavalry ×1.6, attack -10%.', mod: { attack: 0.9, vs: { cavalry: 1.6 } } },
+    { name: 'Schilden', nameEn: 'Shields', desc: 'Pijlen doen 35% minder, +2 verdediging, 10% trager.', descEn: 'Arrows deal 35% less, +2 defence, 10% slower.', mod: { rangedTaken: 0.65, defense: 2, speed: 0.9 } },
+  ],
+  spear: [
+    { name: 'Standaard', nameEn: 'Standard', desc: 'Speer en schild.', descEn: 'Spear and shield.', mod: {} },
+    { name: 'Lange pieken', nameEn: 'Long pikes', desc: 'Counter ruiters ×1.4, aanval -15%, 10% trager.', descEn: 'Counter cavalry ×1.4, attack -15%, 10% slower.', mod: { attack: 0.85, speed: 0.9, vs: { cavalry: 1.4 } } },
+    { name: 'Groot schild', nameEn: 'Tower shield', desc: 'Pijlen doen 50% minder, +2 verdediging, counter ruiters ×0.8.', descEn: 'Arrows deal 50% less, +2 defence, counter cavalry ×0.8.', mod: { rangedTaken: 0.5, defense: 2, vs: { cavalry: 0.8 } } },
+  ],
+  sword: [
+    { name: 'Standaard', nameEn: 'Standard', desc: 'Zwaard en schild.', descEn: 'Sword and shield.', mod: {} },
+    { name: 'Tweehanders', nameEn: 'Greatswords', desc: 'Aanval +35%, -1 pantser, counter voetvolk ×1.1.', descEn: 'Attack +35%, -1 armour, counter infantry ×1.1.', mod: { attack: 1.35, armor: -1, vs: { infantry: 1.1 } } },
+    { name: 'Maliën', nameEn: 'Mail', desc: '+1 pantser, +2 verdediging, aanval -10%, sneller moe.', descEn: '+1 armour, +2 defence, attack -10%, tire faster.', mod: { armor: 1, defense: 2, attack: 0.9, fatigue: 1.25 } },
+  ],
+  archer: [
+    { name: 'Standaard', nameEn: 'Standard', desc: 'Korte boog.', descEn: 'Short bow.', mod: {} },
+    { name: 'Langboog', nameEn: 'Longbow', desc: 'Bereik +30%, aanval +10%, 10% trager.', descEn: 'Range +30%, attack +10%, 10% slower.', mod: { range: 1.3, attack: 1.1, speed: 0.9 } },
+    { name: 'Brandpijlen', nameEn: 'Fire arrows', desc: 'Moraalschade ×1.6, counter belegering ×2, aanval -10%.', descEn: 'Morale damage ×1.6, counter siege ×2, attack -10%.', mod: { attack: 0.9, moraleDmg: 1.6, vs: { siege: 2 } } },
+  ],
+  crossbow: [
+    { name: 'Standaard', nameEn: 'Standard', desc: 'Kruisboog.', descEn: 'Crossbow.', mod: {} },
+    { name: 'Pavese', nameEn: 'Pavise', desc: 'Pijlen doen 55% minder, +2 verdediging, 20% trager.', descEn: 'Arrows deal 55% less, +2 defence, 20% slower.', mod: { rangedTaken: 0.45, defense: 2, speed: 0.8 } },
+    { name: 'Zware kruisboog', nameEn: 'Heavy crossbow', desc: '+2 doorboring, counter ruiters ×1.2, aanval -10%.', descEn: '+2 pierce, counter cavalry ×1.2, attack -10%.', mod: { pierce: 2, attack: 0.9, vs: { cavalry: 1.2 } } },
+  ],
+  scout: [
+    { name: 'Standaard', nameEn: 'Standard', desc: 'Lichte ruiters.', descEn: 'Light riders.', mod: {} },
+    { name: 'Ruiterboogschutters', nameEn: 'Horse archers', desc: 'Schieten op afstand in een veldslag, melee -30%.', descEn: 'Shoot at range in a field battle, melee -30%.', mod: { attack: 0.7, shoots: true } },
+  ],
+  knight: [
+    { name: 'Standaard', nameEn: 'Standard', desc: 'Lans en zwaard.', descEn: 'Lance and sword.', mod: {} },
+    { name: 'Zware lansen', nameEn: 'Heavy lances', desc: 'Charge +60%, maar daarna -15% in de melee.', descEn: 'Charge +60%, but -15% in melee afterwards.', mod: { charge: 1.6, attack: 0.85 } },
+    { name: 'Lichte ruiterij', nameEn: 'Light horse', desc: '25% sneller, -1 pantser, counter schutters ×1.3.', descEn: '25% faster, -1 armour, counter ranged ×1.3.', mod: { speed: 1.25, armor: -1, vs: { ranged: 1.3 } } },
+  ],
+};
+/** Omscholen: vaste kost + per soldaat van dat type dat je nu hebt. */
+export const RETRAIN = { gold: 60, goldPerSoldier: 1.2, iron: 10 };
+
+// ---------------------------------------------------------------------------
+// Veldslagen (deel 2)
+// ---------------------------------------------------------------------------
+
+export const BATTLE = {
+  /** Een veldslag start als beide kanten minstens zoveel man hebben. */
+  minSize: 60,
+  /** Ook legers binnen deze afstand (tegels) doen mee. */
+  joinRange: 5,
+  /** Slagveld in cellen. */
+  w: 80,
+  h: 50,
+  /** Cellen per kaarttegel. */
+  cellsPerTile: 8,
+  /** Opstellingszone: dit deel van de breedte aan elke kant. */
+  deployFrac: 0.28,
+  /** Mannen per blok, per klasse. */
+  blockSize: { infantry: 40, ranged: 30, cavalry: 20, siege: 2 } as Record<UnitClass, number>,
+  /** Cellen per seconde op open veld bij snelheid 1. */
+  cellsPerSec: 2.6,
+  /** Rijen per formatie en hoeveel cellen per man in de breedte. */
+  formations: {
+    line: { ranks: 4, speed: 1, defense: 1, rangedTaken: 1 },
+    column: { ranks: 10, speed: 1.35, defense: 0.8, rangedTaken: 1.1 },
+    square: { ranks: 6, speed: 0, defense: 1.25, rangedTaken: 1.25 },
+    loose: { ranks: 2, speed: 1.05, defense: 0.75, rangedTaken: 0.55 },
+  },
+  /** Cellen per man in de breedte (een rij). */
+  cellsPerMan: 0.45,
+  /** Diepte per rij (cellen). */
+  rankDepth: 0.55,
+  /** Hoeveel rijen vechten mee in de melee. */
+  fightingRanks: 2,
+  /** Schadeschaal per tick (dezelfde orde als COMBAT.battleRate). */
+  rate: 0.01,
+  /** Flank- en rugvermenigvuldiger. */
+  flankMult: 1.5,
+  rearMult: 2.0,
+  /** Extra moraalverlies per tick als je in flank/rug wordt aangevallen. */
+  flankMorale: 0.004,
+  rearMorale: 0.008,
+  /** Charge: eenmalige vermenigvuldiger op de eerste ticks na contact. */
+  chargeMult: 3.0,
+  chargeTicks: 6,
+  /** Ruiters hebben zoveel cellen aanloop nodig om opnieuw te chargen. */
+  chargeRunup: 5,
+  /** Speren (of kring) van voren tegen een charge: de ruiters krijgen dit terug. */
+  braceMult: 2.0,
+  /** Schutters. */
+  range: { archer: 20, crossbow: 16, scout: 11 } as Partial<Record<UnitId, number>>,
+  ammo: 40,
+  /** Schoten per seconde (een schot = één schadeberekening). */
+  fireRate: 1,
+  rangedRate: 0.13,
+  /** Schieten over eigen linies heen. */
+  overheadMult: 0.6,
+  /** Heuvel: schutters schieten verder, wie omhoog vecht is zwakker. */
+  hillRange: 1.2,
+  uphillMult: 0.8,
+  /** Moraal. */
+  moraleLoss: 1.25,
+  routMorale: 0.2,
+  rallyMorale: 0.45,
+  rallyPerSec: 0.03,
+  /** Een vluchtend blok binnen deze afstand kost moraal (kettingreactie). */
+  panicRange: 8,
+  panicHit: 0.1,
+  /** Vluchtende blokken lopen schade op en lopen naar hun rand. */
+  routTakenMult: 2,
+  /** Vermoeidheid per seconde. */
+  fatigueMove: 0.012,
+  fatigueFight: 0.02,
+  fatigueRest: 0.03,
+  fatigueAttack: 0.35,
+  fatigueSpeed: 0.3,
+  /** Zicht in cellen. */
+  vision: 22,
+  scoutVision: 60,
+  forestHide: 5,
+  /** Terrein in het slagveld: snelheid en gevecht. */
+  terrain: {
+    open: { speed: 1, def: 1, cav: 1 },
+    forest: { speed: 0.55, def: 1.25, cav: 0.55 },
+    hill: { speed: 0.8, def: 1.2, cav: 0.85 },
+    swamp: { speed: 0.4, def: 0.9, cav: 0.5 },
+    ford: { speed: 0.35, def: 0.7, cav: 0.7 },
+    road: { speed: 1.2, def: 1, cav: 1 },
+  },
+  /** Eén slag duurt hoogstens zoveel seconden (daarna gelijkspel). */
+  maxSec: 300,
+  /** Na een slag geen nieuwe slag voor deze legers (s). */
+  cooldownSec: 40,
+  /** Opstellingstijd (s spelertijd). */
+  deploySec: 90,
+  /** Achtervolging: elke ruiter van de winnaar doodt zoveel vluchters. */
+  pursuitPerCav: 0.5,
+  pursuitMax: 0.25,
+  /** Veteranen: ervaring per overleefde slag (niet gebruikt in v1). */
+};

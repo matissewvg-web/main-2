@@ -1,6 +1,8 @@
 # Deel 2: veldslagen. Ontwerpvoorstel
 
-Status: **ontwerp, nog niet gebouwd.** Dit document vult jouw idee verder in:
+Status: **gebouwd (versie 1)**, zie README. Niet gebouwd: aanvoerders, veteranen, weer, belegeringsslag, reserves die later binnenkomen.
+
+Oorspronkelijke status: ontwerp. Dit document vult jouw idee verder in:
 "als 2 legers vechten, zie je de eenheden van elk leger op een slagveld, met
 opstelling en echte gevechtsmechanieken". Het staat nog niet vast, dus hieronder
 staan keuzes met een aanbeveling. Waar iets duur of riskant is, staat dat erbij.

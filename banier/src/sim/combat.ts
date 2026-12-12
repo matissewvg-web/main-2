@@ -11,6 +11,7 @@
  */
 import { COMBAT, COUNTER, FORD, SUPPLY, T, TERRAIN, UNITS, UNIT_COUNT, UNIT_IDS } from '../config/balance';
 import { Comp, compTotal, emptyComp } from './state';
+import { effUnit } from './doctrine';
 
 export interface Side {
   comp: Comp;
@@ -24,6 +25,9 @@ export interface Side {
   fortDef: number;
   behindWalls: boolean;
   onFord: boolean;
+  /** Cultuur (-1 = geen) en uitrusting per eenheidstype. */
+  culture?: number;
+  variants?: number[];
 }
 
 export function makeSide(comp: Comp, opts: Partial<Omit<Side, 'comp'>> = {}): Side {
@@ -54,25 +58,33 @@ function terrainDefense(t: number): number {
 }
 
 /** Aanvalsvermenigvuldiger van een eenheidstype aan een kant. */
+function effOf(side: Side, u: number) {
+  return effUnit(u, side.culture ?? -1, side.variants?.[u] ?? 0);
+}
+
 function attackMod(a: number, att: Side, defTerrain: number, opening: boolean): number {
   const ua = UNITS[UNIT_IDS[a]];
-  let mod = ua.attack * moraleMult(att.morale) * supplyMult(att.supply) * (1 + att.weaponLvl * COMBAT.weaponLevelBonus);
+  const ea = effOf(att, a);
+  let mod = ea.attack * moraleMult(att.morale) * supplyMult(att.supply) * (1 + att.weaponLvl * COMBAT.weaponLevelBonus);
   if (att.onFord) mod *= FORD.attackerPenalty;
   if (ua.cls === 'cavalry') mod *= TERRAIN[defTerrain]?.cavalry ?? 1;
   if (ua.cls === 'infantry') mod *= TERRAIN[att.terrain]?.infantry ?? 1;
+  if (att.terrain === T.Forest) mod *= ea.forest;
+  if (att.terrain === T.Hills) mod *= ea.hills;
   if (ua.cls === 'ranged') {
-    mod *= TERRAIN[att.terrain]?.ranged ?? 1;
+    mod *= (TERRAIN[att.terrain]?.ranged ?? 1) * ea.range ** 0.5;
     if (opening) mod *= COMBAT.rangedOpeningBonus;
     if (att.behindWalls) mod *= COMBAT.rangedWallBonus;
   }
   return mod;
 }
 
-function mitigation(d: number, a: number, def: Side): number {
-  const ud = UNITS[UNIT_IDS[d]];
-  const ua = UNITS[UNIT_IDS[a]];
-  const armor = Math.max(0, ud.armor + def.armorLvl * COMBAT.armorLevelBonus - ua.pierce);
-  return (1 + ud.defense * COMBAT.defenseWeight) * (1 + armor * COMBAT.armorWeight) * terrainDefense(def.terrain) * def.fortDef;
+function mitigation(d: number, a: number, def: Side, att: Side): number {
+  const ed = effOf(def, d);
+  const ea = effOf(att, a);
+  const armor = Math.max(0, ed.armor + def.armorLvl * COMBAT.armorLevelBonus - ea.pierce);
+  const shield = UNITS[UNIT_IDS[a]].cls === 'ranged' ? 1 / ed.rangedTaken : 1;
+  return shield * (1 + ed.defense * COMBAT.defenseWeight) * (1 + armor * COMBAT.armorWeight) * terrainDefense(def.terrain) * def.fortDef;
 }
 
 /**
@@ -88,13 +100,14 @@ export function casualties(att: Side, def: Side, opening = false, scale = 1): Co
     if (na <= 0) continue;
     let mod = attackMod(a, att, def.terrain, opening);
     const cls = UNITS[UNIT_IDS[a]].cls;
+    const vs = effOf(att, a).vs;
     if (def.behindWalls && (cls === 'infantry' || cls === 'cavalry')) mod *= COMBAT.meleeVsWallsMult;
     for (let d = 0; d < UNIT_COUNT; d++) {
       const cnt = def.comp[d];
       if (cnt <= 0) continue;
       const share = cnt / nd;
-      const dmg = na * mod * COUNTER[a][d] * share;
-      cas[d] += (dmg * COMBAT.battleRate * scale) / (UNITS[UNIT_IDS[d]].hp * mitigation(d, a, def));
+      const dmg = na * mod * COUNTER[a][d] * vs[UNITS[UNIT_IDS[d]].cls] * share;
+      cas[d] += (dmg * COMBAT.battleRate * scale) / (UNITS[UNIT_IDS[d]].hp * mitigation(d, a, def, att));
     }
   }
   for (let d = 0; d < UNIT_COUNT; d++) cas[d] = Math.min(cas[d], def.comp[d]);
@@ -133,9 +146,10 @@ export function strength(side: Side, vs: Comp, enemyTerrain: number = T.Plains):
     let counter = 1;
     if (nv > 0) {
       counter = 0;
-      for (let d = 0; d < UNIT_COUNT; d++) if (vs[d] > 0) counter += (vs[d] / nv) * COUNTER[a][d];
+      const ev = effOf(side, a).vs;
+      for (let d = 0; d < UNIT_COUNT; d++) if (vs[d] > 0) counter += (vs[d] / nv) * COUNTER[a][d] * ev[UNITS[UNIT_IDS[d]].cls];
     }
-    const ua = UNITS[UNIT_IDS[a]];
+    const ua = effOf(side, a);
     const atk = attackMod(a, side, enemyTerrain, false) * counter;
     const def =
       ua.defense *

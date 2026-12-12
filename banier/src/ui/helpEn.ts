@@ -23,6 +23,11 @@ export const HELP_EN = `
           <div>
             <h3>Counters</h3>
             <p>Spearmen beat knights. Swordsmen beat spearmen and militia. Archers beat infantry, especially behind walls. Knights beat archers in the open. Crossbows pierce armour. Cavalry suffers in forest and swamp, defenders get a bonus in hills and forest.</p>
+            <h3>Field battles</h3>
+            <p>When one of your armies (at least 60 men) clashes with a large enemy field army, the map stops and you choose: <b>lead it yourself</b> or <b>auto-resolve</b>. The battlefield comes from the real tiles: forest, hills, swamp, rivers with fords. You deploy your blocks (templates Line, Defence, Hook, Wedge, or drag them) and give orders: click, drag a box, right-click to move or attack, right-click-drag for facing.</p>
+            <p><b>Flank</b> ×1.5 and <b>rear</b> ×2 damage plus a morale blow. Only the front ranks fight: a wide <b>line</b> beats a narrow <b>column</b>. Cavalry <b>charges</b> after a run-up but breaks on spears from the front or a <b>square</b>. Archers have range and ammo; spread out <b>loose</b> you take fewer arrows. Tired = slower and weaker. A routing block scares its neighbours. Without scouts you cannot see the enemy deployment.</p>
+            <h3>Culture and equipment</h3>
+            <p>Every house has a <b>culture</b> (Forest folk, Heath riders, Highlanders, Burghers, Coast folk) with its own strengths. Under Overview → <b>Equipment</b> you pick a variant per unit type, such as long pikes, greatswords, longbows or heavy lances. It changes stats and counters, in automatic fights too.</p>
             <h3>Lines and offensives</h3>
             <p>Select armies and draw a <b>line</b> (L, click points, Enter). The armies spread out evenly and hold. With <b>Plan</b> you draw an offensive arrow; <b>Execute</b> sends all armies of the line side by side along the arrow. Then the line moves up. Right-click an enemy army to <b>chase</b> it, an own army to <b>reinforce</b> it. ★ Recruits here: new soldiers march to that army.</p>
             <h3>Diplomacy (P)</h3>
