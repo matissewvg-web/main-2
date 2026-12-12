@@ -8,10 +8,10 @@
  * Ingraven (stilstaan) geldt in alle stijlen.
  */
 import { tr } from '../i18n';
-import { COMBAT_X, STRIJD, T, TICK_RATE, U, UNIT_COUNT, UNIT_IDS, TERR } from '../config/balance';
+import { COMBAT_X, COMPANY_SIZE, STRIJD, T, TICK_RATE, U, UNIT_COUNT, UNIT_IDS, TERR, UnitId } from '../config/balance';
 import { neighbors4 } from '../world/map';
 import { Army, Faction, GameState, atWar, log } from './state';
-import { armySize, captureTile, createArmy, orderMove } from './armies';
+import { armySize, captureTile, createArmy, dominantUnit, orderMove } from './armies';
 import { armyZone, simpleBuild, troopCap, troops } from './waves';
 import { warsOf } from './diplomacy';
 
@@ -381,4 +381,47 @@ function nearestSupplied(s: GameState, fid: number, x: number, y: number): [numb
     }
   const cap = s.settlements[s.factions[fid].capitalId];
   return cap ? [cap.x, cap.y] : null;
+}
+
+// ---------------------------------------------------------------------------
+// Units vrij plaatsen (Territoriaal en Strijd): één kleine unit per tegel
+// ---------------------------------------------------------------------------
+
+/** Soldaten per geplaatste unit (twee compagnieën). */
+export function placeCount(unit: UnitId): number {
+  return COMPANY_SIZE[unit] * 2;
+}
+
+export function placeCost(unit: UnitId): number {
+  return Math.round(placeCount(unit) * (TERR.unitTroops[unit] ?? 1));
+}
+
+export function canPlaceUnit(s: GameState, fid: number, x: number, y: number, unit: UnitId): { ok: boolean; reason: string } {
+  const m = s.map;
+  if (!m.inBounds(x, y)) return { ok: false, reason: tr('Buiten de kaart', 'Off the map') };
+  const i = m.idx(x, y);
+  if (m.owner[i] !== fid) return { ok: false, reason: tr('Alleen op eigen land', 'Only on own land') };
+  const t = m.terrain[i];
+  if (t === T.Water || t === T.Mountain) return { ok: false, reason: tr('Hier kan geen unit staan', 'No unit can stand here') };
+  if (s.style === 'strijd' && !isSupplied(s, i)) return { ok: false, reason: tr('Afgesneden land: hier kun je niet plaatsen', 'Cut-off land: you cannot place here') };
+  if (troops(s.factions[fid]) < placeCost(unit)) return { ok: false, reason: tr('Te weinig troepen', 'Not enough troops') };
+  return { ok: true, reason: '' };
+}
+
+/** Plaatst een unit op (x, y); staat er al een stilstaande unit van hetzelfde soort, dan wordt die groter. */
+export function placeUnit(s: GameState, fid: number, x: number, y: number, unit: UnitId): Army | null {
+  if (!canPlaceUnit(s, fid, x, y, unit).ok) return null;
+  const f = s.factions[fid];
+  f.troops = troops(f) - placeCost(unit);
+  const u = U[unit];
+  for (const a of s.armies.values())
+    if (a.owner === fid && a.garrisonOf < 0 && !a.landing && a.x === x && a.y === y && a.pathIdx >= a.path.length && !a.inCombat && dominantUnit(a) === u) {
+      a.comp[u] += placeCount(unit);
+      return a;
+    }
+  const comp = new Array(UNIT_COUNT).fill(0);
+  comp[u] = placeCount(unit);
+  const a = createArmy(s, fid, x, y, comp);
+  a.stance = 'hold';
+  return a;
 }

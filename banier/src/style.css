@@ -1738,3 +1738,14 @@ button.big {
   font-size: 17px;
   font-weight: bold;
 }
+.bcard.unit {
+  width: 58px;
+  padding: 3px 2px 4px;
+}
+.bcard.unit .bi {
+  height: 24px;
+}
+.titems.trow2 {
+  margin-top: 5px;
+  align-items: center;
+}

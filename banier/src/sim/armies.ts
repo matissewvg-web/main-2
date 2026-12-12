@@ -75,7 +75,7 @@ export function createArmy(s: GameState, owner: number, x: number, y: number, co
     routTicks: 0,
     combatTicks: 0,
     inCombat: false,
-    visible: false,
+    visible: owner === s.playerId,
     repathAt: 0,
     name: '',
     joinId: -1,

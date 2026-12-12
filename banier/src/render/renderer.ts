@@ -1,10 +1,10 @@
 import { fleetPos, fleetsOf } from '../sim/naval';
-import { BuildingType, CAPTURE_SETTLEMENT_LAND, GRANARY, SETTLEMENT_TIERS, SUPPLY, TOWER, CASTLE, T } from '../config/balance';
+import { BuildingType, UnitId, CAPTURE_SETTLEMENT_LAND, GRANARY, SETTLEMENT_TIERS, SUPPLY, TOWER, CASTLE, T } from '../config/balance';
 import { armySize, dominantUnit } from '../sim/armies';
 import { canBridge, canPlace } from '../sim/buildings';
 import { isActive } from '../sim/economy';
 import { canSimpleBuild } from '../sim/waves';
-import { canDeploy, suppliedMap } from '../sim/encircle';
+import { canDeploy, canPlaceUnit, suppliedMap } from '../sim/encircle';
 import { Army, GameState, armyPos, atWar, allied, convoyPos } from '../sim/state';
 import { Pt, frontArmies, lineSlots } from '../sim/fronts';
 import { drawBuilding, drawLevelPips, drawSettlement, drawShield, drawUnitGlyph, rgb } from './icons';
@@ -35,7 +35,8 @@ export type Mode =
   | { kind: 'trade'; from: number }
   | { kind: 'pickstart' }
   | { kind: 'sbuild'; type: 'city' | 'fort' | 'harbour' }
-  | { kind: 'deploy'; preset: 'infanterie' | 'schutters' | 'ruiters' | 'gemengd' };
+  | { kind: 'deploy'; preset: 'infanterie' | 'schutters' | 'ruiters' | 'gemengd' }
+  | { kind: 'place'; unit: UnitId };
 
 export interface UIState {
   selArmies: number[];
@@ -54,6 +55,8 @@ export interface UIState {
   selFleet: number;
   /** Pijl die de speler nu met rechts-slepen tekent. */
   drawArrow?: Pt[] | null;
+  /** Unit die nu gesleept wordt naar (x, y). */
+  dragMove?: { id: number; x: number; y: number } | null;
   /** Territoriaal: deel van de troepen per aanval. */
   ratio?: number;
 }
@@ -817,11 +820,93 @@ export class Renderer {
     return this.cam.toScreen(d.x, d.y);
   }
 
+  /** Mini-tegels: units als kleine vierkantjes van één tegel (Territoriaal en Strijd). */
+  miniUnits(): boolean {
+    return this.s.style === 'territoriaal' || this.s.style === 'strijd';
+  }
+
+  miniSize(): number {
+    return Math.max(8, this.cam.zoom * 0.92);
+  }
+
   armyTokenSize(): number {
     return Math.max(16, Math.min(34, 12 + this.cam.zoom * 2));
   }
 
+  private drawMiniUnits(ui: UIState, inView: (x: number, y: number) => boolean): void {
+    const { ctx, s } = this;
+    const z = this.miniSize();
+    const pid = s.playerId;
+    for (const a of s.armies.values()) {
+      if (!a.visible || a.garrisonOf >= 0) continue;
+      const p = armyPos(a);
+      if (!inView(p.x, p.y)) continue;
+      const [x, y] = this.armyScreenPos(a);
+      const f = s.factions[a.owner];
+      const sel = ui.selArmies.includes(a.id);
+      const n = armySize(a);
+      // Grotere units een tikje groter (tot 1,5 tegel).
+      const w = z * Math.min(1.5, 0.8 + Math.sqrt(n) / 25);
+      const hostile = a.owner !== pid && pid && (!a.owner || atWar(s, a.owner, pid));
+      ctx.fillStyle = 'rgba(0,0,0,0.4)';
+      ctx.fillRect(x - w / 2 + 1.5, y - w / 2 + 2, w, w);
+      ctx.fillStyle = rgb(f.color, a.routTicks > 0 ? 0.55 : 1);
+      ctx.fillRect(x - w / 2, y - w / 2, w, w);
+      ctx.lineWidth = sel ? 2.5 : 1.2;
+      ctx.strokeStyle = sel ? '#f2c94c' : hostile ? '#e2553a' : '#1b1612';
+      ctx.strokeRect(x - w / 2, y - w / 2, w, w);
+      if (w >= 12) {
+        ctx.fillStyle = 'rgba(243,234,210,0.92)';
+        ctx.fillRect(x - w * 0.36, y - w * 0.36, w * 0.72, w * 0.72);
+        drawUnitGlyph(ctx, dominantUnit(a), x, y, w * 0.6);
+      }
+      if (w >= 16 || sel) {
+        const label = n >= 1000 ? `${(n / 1000).toFixed(1)}k` : `${Math.round(n)}`;
+        ctx.font = `bold ${Math.max(9, Math.round(w * 0.36))}px Georgia, serif`;
+        ctx.textAlign = 'center';
+        ctx.lineWidth = 3;
+        ctx.strokeStyle = 'rgba(20,16,10,0.9)';
+        ctx.strokeText(label, x, y + w / 2 + Math.max(9, w * 0.36));
+        ctx.fillStyle = '#f3ead2';
+        ctx.fillText(label, x, y + w / 2 + Math.max(9, w * 0.36));
+      }
+      // Moraal-streepje voor eigen units.
+      if (a.owner === pid && w >= 10) {
+        ctx.fillStyle = '#1b1612';
+        ctx.fillRect(x - w / 2, y - w / 2 - 4, w, 3);
+        ctx.fillStyle = a.supply < 0.3 ? '#c8402f' : '#d8c27a';
+        ctx.fillRect(x - w / 2, y - w / 2 - 4, w * a.morale, 3);
+      }
+      if (a.inCombat && w >= 10) {
+        ctx.fillStyle = '#e2553a';
+        ctx.beginPath();
+        ctx.arc(x + w / 2, y - w / 2, Math.max(2.5, w * 0.14), 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+    // Sleepvoorbeeld: lijn van de geselecteerde units naar het doel.
+    const dm = ui.dragMove;
+    if (dm) {
+      const [tx, ty] = this.cam.toScreen(dm.x + 0.5, dm.y + 0.5);
+      ctx.strokeStyle = 'rgba(242,201,76,0.85)';
+      ctx.lineWidth = 2;
+      ctx.setLineDash([5, 4]);
+      for (const id of ui.selArmies.includes(dm.id) ? ui.selArmies : [dm.id]) {
+        const a = s.armies.get(id);
+        if (!a) continue;
+        const [x, y] = this.armyScreenPos(a);
+        ctx.beginPath();
+        ctx.moveTo(x, y);
+        ctx.lineTo(tx, ty);
+        ctx.stroke();
+      }
+      ctx.setLineDash([]);
+      ctx.strokeRect(tx - z / 2, ty - z / 2, z, z);
+    }
+  }
+
   private drawArmies(ui: UIState, inView: (x: number, y: number) => boolean, time: number): void {
+    if (this.miniUnits()) return this.drawMiniUnits(ui, inView);
     const { ctx, s } = this;
     const w = this.armyTokenSize();
     const h = w * 1.18;
@@ -988,6 +1073,13 @@ export class Renderer {
       ctx.fillStyle = ok ? 'rgba(120,220,120,0.45)' : 'rgba(220,70,60,0.45)';
       ctx.fillRect(x, y, z, z);
       if (z >= 3) drawBuilding(ctx, ui.mode.type, x + z / 2, y + z / 2, Math.max(8, z), s.factions[s.playerId].color, false);
+    } else if (ui.mode.kind === 'place') {
+      const ok = canPlaceUnit(s, s.playerId, ui.hoverX, ui.hoverY, ui.mode.unit).ok;
+      ctx.fillStyle = ok ? 'rgba(120,220,120,0.5)' : 'rgba(220,70,60,0.45)';
+      ctx.fillRect(x, y, z, z);
+      ctx.strokeStyle = '#f3ead2';
+      ctx.lineWidth = 1;
+      ctx.strokeRect(x, y, z, z);
     } else if (ui.mode.kind === 'deploy') {
       const amt = Math.floor((s.factions[s.playerId].troops ?? 0) * (ui.ratio ?? 0.5));
       const ok = canDeploy(s, s.playerId, ui.hoverX, ui.hoverY, amt).ok;

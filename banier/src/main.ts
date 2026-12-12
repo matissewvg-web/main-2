@@ -16,7 +16,7 @@ import {
   splitArmy,
   stationArmy,
 } from './sim/armies';
-import { Preset, canDeploy, deployArmy } from './sim/encircle';
+import { Preset, canDeploy, canPlaceUnit, deployArmy, placeUnit } from './sim/encircle';
 import { annex, answerOffer, breakAlliance, canDeclareWar, declareWar, fairTribute, propose, releaseVassal } from './sim/diplomacy';
 import { SimpleBuild, disbandToPool, simpleRecruit, canLand, canLaunch, cancelWave, launchLanding, launchWave, reachableByLand, simpleBuild, troops, canSimpleBuild } from './sim/waves';
 import { TERR } from './config/balance';
@@ -76,7 +76,9 @@ class Game {
   battle: BattleController | null = null;
   private promptOpen = false;
   private mini = $<HTMLCanvasElement>('minimap');
-  private drag: { sx: number; sy: number; cx: number; cy: number; moved: boolean; box: boolean; button: number } | null = null;
+  private drag: { sx: number; sy: number; cx: number; cy: number; moved: boolean; box: boolean; button: number; moveArmy?: number } | null = null;
+  /** Units plaatsen door te slepen: laatst geplaatste tegel. */
+  private painting = -1;
   private raf = 0;
   stopped = false;
 
@@ -225,6 +227,22 @@ class Game {
   // Muis
 
   armyAt(sx: number, sy: number): Army | null {
+    if (this.renderer.miniUnits()) {
+      // Mini-tegels: de dichtstbijzijnde unit binnen een halve tegel (min. 6 px).
+      const r = Math.max(6, this.renderer.miniSize() * 0.75);
+      let best: Army | null = null;
+      let bestD = Infinity;
+      for (const a of this.s.armies.values()) {
+        if (!a.visible || a.garrisonOf >= 0) continue;
+        const [x, y] = this.renderer.armyScreenPos(a);
+        const d = Math.max(Math.abs(sx - x), Math.abs(sy - y));
+        if (d < r && d < bestD) {
+          bestD = d;
+          best = a;
+        }
+      }
+      return best;
+    }
     const w = this.renderer.armyTokenSize();
     let best: Army | null = null;
     let bestD = Infinity;
@@ -295,7 +313,71 @@ class Game {
   onMouseDown(e: MouseEvent): void {
     if (this.battle) return this.battle.onMouseDown(e);
     const [px, py] = this.pt(e);
+    this.mouse = [px, py];
+    this.updateHover();
+    // Plaatsmodus: klikken of slepen zet units neer.
+    if (this.ui.mode.kind === 'place' && e.button === 0) {
+      this.painting = -1;
+      this.paintAt();
+      this.drag = null;
+      return;
+    }
     this.drag = { sx: px, sy: py, cx: this.cam.cx, cy: this.cam.cy, moved: false, box: e.shiftKey && e.button === 0 && this.ui.mode.kind === 'select', button: e.button };
+    // Eigen unit vastpakken en slepen: verplaatsen.
+    if (e.button === 0 && !e.shiftKey && this.ui.mode.kind === 'select') {
+      const a = this.armyAt(px, py);
+      if (a && a.owner === this.s.playerId && a.garrisonOf < 0) this.drag.moveArmy = a.id;
+    }
+  }
+
+  /** Plaats een unit op de tegel onder de muis (één keer per tegel tijdens het slepen). */
+  paintAt(): void {
+    const mode = this.ui.mode;
+    if (mode.kind !== 'place') return;
+    const s = this.s;
+    const x = this.ui.hoverX;
+    const y = this.ui.hoverY;
+    if (!s.map.inBounds(x, y)) return;
+    const i = s.map.idx(x, y);
+    if (i === this.painting) return;
+    const first = this.painting < 0;
+    this.painting = i;
+    const c = canPlaceUnit(s, s.playerId, x, y, mode.unit);
+    if (!c.ok) {
+      if (first) this.flash(c.reason);
+      return;
+    }
+    placeUnit(s, s.playerId, x, y, mode.unit);
+    this.hud.forceRefresh();
+  }
+
+  /** Geselecteerde units samen verplaatsen; onderlinge posities blijven behouden. */
+  formationMove(own: Army[], tx: number, ty: number, spread = true): void {
+    const s = this.s;
+    let cx = 0;
+    let cy = 0;
+    for (const a of own) {
+      const p = armyPos(a);
+      cx += p.x / own.length;
+      cy += p.y / own.length;
+    }
+    for (const a of own) {
+      this.manual(a);
+      let ox = 0;
+      let oy = 0;
+      if (own.length > 1 && spread) {
+        const p = armyPos(a);
+        ox = p.x - cx;
+        oy = p.y - cy;
+        const d = Math.hypot(ox, oy);
+        const max = Math.min(24, 3 + own.length);
+        if (d > max) {
+          ox *= max / d;
+          oy *= max / d;
+        }
+      }
+      orderMove(s, a, Math.round(tx + ox), Math.round(ty + oy));
+    }
   }
 
   /** Laatste muispositie (canvas-pixels): de hover blijft kloppen na zoomen of schuiven met toetsen. */
@@ -315,6 +397,7 @@ class Game {
     this.ui.hoverX = Math.floor(wx);
     this.ui.hoverY = Math.floor(wy);
     if (this.ui.mode.kind === 'road' && this.ui.mode.start >= 0) this.ui.roadPreview = this.roadLine(this.ui.mode.start, this.ui.hoverX, this.ui.hoverY);
+    if (this.painting !== -1 && (e.buttons & 1)) this.paintAt();
     const d = this.drag;
     if (d) {
       const [px, py] = this.pt(e);
@@ -326,6 +409,8 @@ class Game {
         const pts = (this.ui.drawArrow ??= [{ x: Math.floor(this.cam.toWorld(d.sx, d.sy)[0]), y: Math.floor(this.cam.toWorld(d.sx, d.sy)[1]) }]);
         const last = pts[pts.length - 1];
         if (Math.hypot(last.x - wx, last.y - wy) >= 1.5) pts.push({ x: Math.floor(wx), y: Math.floor(wy) });
+      } else if (d.moved && d.moveArmy !== undefined) {
+        this.ui.dragMove = { id: d.moveArmy, x: Math.floor(wx), y: Math.floor(wy) };
       } else if (d.moved) {
         if (d.box) this.ui.box = { x0: Math.min(d.sx, px), y0: Math.min(d.sy, py), x1: Math.max(d.sx, px), y1: Math.max(d.sy, py) };
         else if (d.button === 0 || d.button === 1) {
@@ -350,11 +435,28 @@ class Game {
     if (this.battle) return this.battle.onMouseUp(e);
     const d = this.drag;
     this.drag = null;
+    if (this.painting !== -1) {
+      this.painting = -1;
+      return;
+    }
     if (!d) return;
     // Klik altijd op de tegel onder de muis op dit moment.
     if (e.target === this.canvas) {
       this.mouse = this.pt(e);
       this.updateHover();
+    }
+    if (this.ui.mode.kind === 'place' && e.button === 0) return;
+    if (d.moveArmy !== undefined && d.moved) {
+      this.ui.dragMove = null;
+      const s = this.s;
+      if (!this.ui.selArmies.includes(d.moveArmy)) {
+        this.clearSelection();
+        this.ui.selArmies = [d.moveArmy];
+      }
+      const own = this.selectedOwn().filter((a) => a.garrisonOf < 0);
+      if (own.length && s.map.inBounds(this.ui.hoverX, this.ui.hoverY)) this.formationMove(own, this.ui.hoverX, this.ui.hoverY);
+      this.hud.forceRefresh();
+      return;
     }
     if (d.box && this.ui.box) {
       const b = this.ui.box;
@@ -672,31 +774,8 @@ class Game {
       }
       return;
     }
-    // Formatie: onderlinge posities behouden (rond het zwaartepunt, max. 8 tegels).
-    let cx = 0;
-    let cy = 0;
-    for (const a of own) {
-      const p = armyPos(a);
-      cx += p.x / own.length;
-      cy += p.y / own.length;
-    }
-    own.forEach((a) => {
-      this.manual(a);
-      let ox = 0;
-      let oy = 0;
-      if (own.length > 1 && stId < 0) {
-        const p = armyPos(a);
-        ox = p.x - cx;
-        oy = p.y - cy;
-        const d = Math.hypot(ox, oy);
-        const max = Math.min(8, 2 + own.length);
-        if (d > max) {
-          ox *= max / d;
-          oy *= max / d;
-        }
-      }
-      orderMove(s, a, Math.round(tx + ox), Math.round(ty + oy));
-    });
+    // Formatie: onderlinge posities behouden (rond het zwaartepunt).
+    this.formationMove(own, tx, ty, stId < 0);
   }
 
   /**
@@ -924,6 +1003,19 @@ class Game {
       case 'ratio':
         this.ui.ratio = Number(arg);
         break;
+      case 'place':
+        this.setMode(this.ui.mode.kind === 'place' && this.ui.mode.unit === arg ? { kind: 'select' } : { kind: 'place', unit: arg as UnitId });
+        break;
+      case 'select-all': {
+        // Alle eigen units in beeld selecteren.
+        this.clearSelection();
+        for (const a of s.armies.values()) {
+          if (a.owner !== pid || a.garrisonOf >= 0) continue;
+          const [x, y] = this.renderer.armyScreenPos(a);
+          if (x >= 0 && y >= 0 && x <= this.cam.w && y <= this.cam.h) this.ui.selArmies.push(a.id);
+        }
+        break;
+      }
       case 'deploy':
         this.setMode(this.ui.mode.kind === 'deploy' && this.ui.mode.preset === arg ? { kind: 'select' } : { kind: 'deploy', preset: arg as Preset });
         break;
@@ -1237,7 +1329,8 @@ class Game {
       if (j < 0) j = 2;
       j = Math.max(0, Math.min(rs.length - 1, j + (k === 'x' ? 1 : -1)));
       this.ui.ratio = rs[j];
-    } else if (k === 'p') this.action('diplo');
+    } else if (k === 'q' && (s.style === 'territoriaal' || s.style === 'strijd')) this.action('select-all');
+    else if (k === 'p') this.action('diplo');
     else if ((s.style === 'territoriaal' || s.style === 'strijd') && (k === 'l' || k === 'b' || k === 'r')) return;
     else if (k === 'l') this.action('line');
     else if (k === 'b') this.action('supply-map');
@@ -1476,7 +1569,7 @@ function startGame(): void {
       else if (s.style === 'strijd') {
         // Inzetfase: het spel staat stil tot de speler op spatie drukt.
         game.paused = true;
-        game.setMode({ kind: 'deploy', preset: 'gemengd' });
+        game.setMode({ kind: 'place', unit: 'spear' });
       }
     }, 30);
   };

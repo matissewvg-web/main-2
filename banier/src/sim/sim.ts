@@ -289,7 +289,7 @@ export function newGame(opts: NewGameOptions): GameState {
   tickLand(s, true);
   recomputeRelations(s);
   updateVisibility(s);
-  if (combat) log(s, playerId, tr('Strijd! Iedereen is in oorlog. Het spel staat stil: kies onderaan een legertype en klik op bevoorrade eigen grond om legers in te zetten, druk dan op spatie.', 'Battle! Everyone is at war. The game is paused: pick an army type at the bottom and click supplied own ground to deploy armies, then press space.'));
+  if (combat) log(s, playerId, tr('Strijd! Iedereen is in oorlog. Het spel staat stil: kies onderaan een unit en klik of sleep over bevoorrade eigen grond om units te plaatsen, druk dan op spatie.', 'Battle! Everyone is at war. The game is paused: pick a unit at the bottom and click or drag over supplied own ground to place units, then press space.'));
   else if (s.style === 'territoriaal') log(s, playerId, tr('Welkom! Kies onderaan een aanvalsgrootte en klik op neutraal land om uit te breiden.', 'Welcome! Pick an attack size at the bottom and click neutral land to expand.'));
   else log(s, playerId, tr('Welkom! Breid uit, bouw je economie en verdedig je hoofdstad.', 'Welcome! Expand, build your economy and defend your capital.'));
   return s;
