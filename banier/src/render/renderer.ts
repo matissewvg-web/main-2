@@ -4,6 +4,7 @@ import { armySize, dominantUnit } from '../sim/armies';
 import { canBridge, canPlace } from '../sim/buildings';
 import { isActive } from '../sim/economy';
 import { canSimpleBuild } from '../sim/waves';
+import { canDeploy, suppliedMap } from '../sim/encircle';
 import { Army, GameState, armyPos, atWar, allied, convoyPos } from '../sim/state';
 import { Pt, frontArmies, lineSlots } from '../sim/fronts';
 import { drawBuilding, drawLevelPips, drawSettlement, drawShield, drawUnitGlyph, rgb } from './icons';
@@ -33,7 +34,8 @@ export type Mode =
   | { kind: 'plan'; frontId: number; pts: Pt[] }
   | { kind: 'trade'; from: number }
   | { kind: 'pickstart' }
-  | { kind: 'sbuild'; type: 'city' | 'fort' | 'harbour' };
+  | { kind: 'sbuild'; type: 'city' | 'fort' | 'harbour' }
+  | { kind: 'deploy'; preset: 'infanterie' | 'schutters' | 'ruiters' | 'gemengd' };
 
 export interface UIState {
   selArmies: number[];
@@ -125,6 +127,7 @@ export class Renderer {
 
     this.drawSupplyOverlay(ui, sx0, sy0, sx1, sy1);
     if (s.style === 'territoriaal') this.drawWaves();
+    else if (s.style === 'strijd') this.drawPockets(sx0, sy0, sx1, sy1);
     else this.drawExpansions(inView);
     this.drawInfluencePreview(ui);
     this.drawRoutes(ui);
@@ -146,6 +149,27 @@ export class Renderer {
       ctx.strokeRect(ui.box.x0, ui.box.y0, ui.box.x1 - ui.box.x0, ui.box.y1 - ui.box.y0);
       ctx.setLineDash([]);
     }
+  }
+
+  /** Strijd: afgesneden land (eigen = rood gearceerd, vijand = geel). */
+  private drawPockets(sx0: number, sy0: number, sx1: number, sy1: number): void {
+    const { ctx, cam, s } = this;
+    const m = s.map;
+    const sm = suppliedMap(s);
+    const pid = s.playerId;
+    const z = cam.zoom;
+    const blink = 0.25 + 0.12 * Math.sin(performance.now() / 300);
+    for (let y = sy0; y < sy1; y++)
+      for (let x = sx0; x < sx1; x++) {
+        const i = y * m.w + x;
+        const o = m.owner[i];
+        if (!o || sm[i]) continue;
+        const mine = o === pid;
+        if (!mine && !atWar(s, pid, o)) continue;
+        const [px, py] = cam.toScreen(x, y);
+        ctx.fillStyle = mine ? `rgba(220,50,40,${blink})` : 'rgba(242,201,76,0.28)';
+        ctx.fillRect(px, py, z, z);
+      }
   }
 
   /** Territoriaal: pijl per golf met het aantal troepen aan de kop. */
@@ -964,6 +988,18 @@ export class Renderer {
       ctx.fillStyle = ok ? 'rgba(120,220,120,0.45)' : 'rgba(220,70,60,0.45)';
       ctx.fillRect(x, y, z, z);
       if (z >= 3) drawBuilding(ctx, ui.mode.type, x + z / 2, y + z / 2, Math.max(8, z), s.factions[s.playerId].color, false);
+    } else if (ui.mode.kind === 'deploy') {
+      const amt = Math.floor((s.factions[s.playerId].troops ?? 0) * (ui.ratio ?? 0.5));
+      const ok = canDeploy(s, s.playerId, ui.hoverX, ui.hoverY, amt).ok;
+      ctx.strokeStyle = ok ? 'rgba(120,220,120,0.9)' : 'rgba(220,70,60,0.9)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(x + z / 2, y + z / 2, Math.max(8, z * 1.2), 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.fillStyle = '#f3ead2';
+      ctx.font = 'bold 12px Georgia, serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(String(amt), x + z / 2, y - 8);
     } else if (ui.mode.kind === 'sbuild') {
       const ok = canSimpleBuild(s, s.playerId, ui.mode.type, ui.hoverX, ui.hoverY).ok;
       ctx.fillStyle = ok ? 'rgba(120,220,120,0.45)' : 'rgba(220,70,60,0.45)';

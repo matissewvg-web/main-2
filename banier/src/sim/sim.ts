@@ -26,11 +26,13 @@ import {
   UnitId,
   WAR_MODE,
   TERR,
+  STRIJD,
 } from '../config/balance';
 import { Rng } from '../core/rng';
 import { generateMap } from '../world/mapgen';
 import { aiThink } from './ai';
 import { tickLandings, tickTroops, tickWaves } from './waves';
+import { aiDeployStart, partitionLand, tickDig, tickEncirclement } from './encircle';
 import { tickFleetMovement, tickNaval, tickShipyards, updateFleetVisibility } from './naval';
 import {
   armySize,
@@ -60,7 +62,7 @@ import { tickConvoySecond, tickConvoys } from './convoys';
 import { tickFronts } from './fronts';
 import { reconcileLevies } from './levy';
 import { NameGen } from './names';
-import { Comp, GameState, REL, Settlement, armyPos, atWar, convoyPos, createState, emptyComp, log, setRelation } from './state';
+import { Comp, GameState, REL, Settlement, isSimple, armyPos, atWar, convoyPos, createState, emptyComp, log, setRelation } from './state';
 import { claimAround, controlPass, recomputeSupply, recomputeSupport, recomputeZones, tickExpansions } from './territory';
 
 export interface NewGameOptions {
@@ -84,7 +86,7 @@ export interface NewGameOptions {
   /** 'normaal' of 'oorlog'. */
   mode?: 'normaal' | 'oorlog';
   /** Spelstijl: 'territoriaal' (eenvoudig: troepen en aanvalsgolven) of 'klassiek'. */
-  style?: 'territoriaal' | 'klassiek';
+  style?: 'territoriaal' | 'klassiek' | 'strijd';
 }
 
 function colorDist(a: [number, number, number], b: [number, number, number]): number {
@@ -161,7 +163,9 @@ export function newGame(opts: NewGameOptions): GameState {
   s.pace = opts.pace ?? 'snel';
   s.mode = opts.mode ?? 'normaal';
   s.style = opts.style ?? 'klassiek';
-  const simple = s.style === 'territoriaal';
+  const simple = isSimple(s);
+  const combat = s.style === 'strijd';
+  if (combat) s.mode = 'oorlog';
   const fast = s.pace === 'snel';
   const war = s.mode === 'oorlog';
   for (const f of s.factions) {
@@ -229,7 +233,7 @@ export function newGame(opts: NewGameOptions): GameState {
     }
   });
 
-  if (simple) for (const f of s.factions) if (f.id) f.troops = TERR.startTroops;
+  if (simple) for (const f of s.factions) if (f.id) f.troops = combat ? STRIJD.startTroops : TERR.startTroops;
   // Startbonus van de speler.
   if (me && cu?.perk) {
     const cap = s.settlements[me.capitalId];
@@ -255,7 +259,9 @@ export function newGame(opts: NewGameOptions): GameState {
     for (const f of s.factions) {
       if (!f.id) continue;
       const cap = s.settlements[f.capitalId];
-      if (simple) f.troops = (f.troops ?? 0) + 400;
+      if (combat) {
+        /* Strijd: troepen worden ingezet als legers */
+      } else if (simple) f.troops = (f.troops ?? 0) + 400;
       else if (cap) {
         const a = createArmy(s, f.id, cap.x + 1, cap.y, compOf(WAR_MODE.army));
         a.name = tr('Hoofdleger', 'Main army');
@@ -272,6 +278,10 @@ export function newGame(opts: NewGameOptions): GameState {
     g.comp[U.spear] = Math.round(hm.garrison * 0.3);
   }
 
+  if (combat) {
+    partitionLand(s);
+    for (const f of s.factions) if (f.ai) aiDeployStart(s, f);
+  }
   recomputeSupport(s);
   recomputeSupply(s);
   recomputeZones(s);
@@ -279,7 +289,8 @@ export function newGame(opts: NewGameOptions): GameState {
   tickLand(s, true);
   recomputeRelations(s);
   updateVisibility(s);
-  if (s.style === 'territoriaal') log(s, playerId, tr('Welkom! Kies onderaan een aanvalsgrootte en klik op neutraal land om uit te breiden.', 'Welcome! Pick an attack size at the bottom and click neutral land to expand.'));
+  if (combat) log(s, playerId, tr('Strijd! Iedereen is in oorlog. Het spel staat stil: kies onderaan een legertype en klik op bevoorrade eigen grond om legers in te zetten, druk dan op spatie.', 'Battle! Everyone is at war. The game is paused: pick an army type at the bottom and click supplied own ground to deploy armies, then press space.'));
+  else if (s.style === 'territoriaal') log(s, playerId, tr('Welkom! Kies onderaan een aanvalsgrootte en klik op neutraal land om uit te breiden.', 'Welcome! Pick an attack size at the bottom and click neutral land to expand.'));
   else log(s, playerId, tr('Welkom! Breid uit, bouw je economie en verdedig je hoofdstad.', 'Welcome! Expand, build your economy and defend your capital.'));
   return s;
 }
@@ -289,7 +300,8 @@ export function step(s: GameState): void {
   if (s.ended || s.pendingBattle) return;
   s.tick++;
   const sub = s.tick % TICK_RATE;
-  const simple = s.style === 'territoriaal';
+  const simple = isSimple(s);
+  const combat = s.style === 'strijd';
   // Invloed elke 2 s (of meteen na een wijziging), bevoorrading per derde van
   // de facties elke seconde: de kaarten hoeven niet tick-precies te zijn.
   const second = (s.tick - sub) / TICK_RATE;
@@ -309,7 +321,7 @@ export function step(s: GameState): void {
     tickFronts(s);
   }
   tickExpansions(s);
-  if (simple) tickWaves(s);
+  if (simple && !combat) tickWaves(s);
   const grid = buildGrid(s);
   tickCombat(s, grid);
   tickFront(s, grid);
@@ -323,6 +335,8 @@ export function step(s: GameState): void {
 
   if (sub === 0 && simple) {
     tickTroops(s);
+    tickDig(s);
+    if (combat) tickEncirclement(s);
     tickLandings(s);
     tickSupply(s, 1);
     tickNaval(s);
@@ -339,6 +353,7 @@ export function step(s: GameState): void {
     tickVassals(s);
     tickDiplomacy(s);
     reconcileLevies(s);
+    tickDig(s);
     checkFactions(s);
     const sec = s.tick / TICK_RATE;
     for (const f of s.factions) {

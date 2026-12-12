@@ -36,7 +36,9 @@ import {
   UnitId,
   WALLS,
   MERCENARY,
+  COMBAT_X,
 } from '../config/balance';
+import { isSupplied } from './encircle';
 import { MinHeap } from '../core/heap';
 import { armyAtSea, hasNavy } from './naval';
 import { F, GameMap } from '../world/map';
@@ -667,7 +669,7 @@ export function tickSupply(s: GameState, dt: number): void {
     }
     const i = m.idx(a.x, a.y);
     // Territoriaal: eigen land = bevoorraad.
-    const inRange = m.owner[i] === a.owner && (s.style === 'territoriaal' || s.supplyCost[i] <= SUPPLY.range);
+    const inRange = m.owner[i] === a.owner && (s.style === 'strijd' ? isSupplied(s, i) : s.style === 'territoriaal' || s.supplyCost[i] <= SUPPLY.range);
     const depot = nearGranary(s, a);
     if (inRange) a.supply = Math.min(1, a.supply + SUPPLY.refillPerSec * (depot ? GRANARY.refillMult : 1) * dt);
     else a.supply = Math.max(0, a.supply - SUPPLY.drainPerSec * (isFast(s) ? FAST.supplyDrainMult : 1) * dt);
@@ -728,7 +730,8 @@ export function sideOf(s: GameState, a: Army): Side {
     weaponLvl: f.weaponLvl,
     armorLvl: f.armorLvl,
     terrain: s.map.terrain[i],
-    fortDef: fort.def,
+    // Ingegraven legers verdedigen beter.
+    fortDef: fort.def * (1 + (a.dig ?? 0) * COMBAT_X.digBonus),
     behindWalls: fort.walls,
     onFord: s.map.terrain[i] === T.River && (s.map.flags[i] & F.Ford) !== 0 && !(s.map.flags[i] & F.Bridge),
     culture: f.culture,
@@ -827,6 +830,30 @@ export function tickCombat(s: GameState, grid: Map<number, Army[]>): void {
       enemies.set(b.id, (enemies.get(b.id) ?? 0) + 1);
     }
   }
+  // Flankering: een leger dat uit twee richtingen (≥100°) wordt aangevallen.
+  const dirs = new Map<number, [number, number][]>();
+  for (const [a, b] of pairs) {
+    const pa = armyPos(a);
+    const pb = armyPos(b);
+    const dx = pb.x - pa.x;
+    const dy = pb.y - pa.y;
+    const l = Math.hypot(dx, dy) || 1;
+    if (!dirs.has(a.id)) dirs.set(a.id, []);
+    if (!dirs.has(b.id)) dirs.set(b.id, []);
+    dirs.get(a.id)!.push([dx / l, dy / l]);
+    dirs.get(b.id)!.push([-dx / l, -dy / l]);
+  }
+  const flanked = new Set<number>();
+  for (const [id, list] of dirs) {
+    if (list.length < 2) continue;
+    outer: for (let i = 0; i < list.length; i++)
+      for (let j = i + 1; j < list.length; j++)
+        if (list[i][0] * list[j][0] + list[i][1] * list[j][1] <= COMBAT_X.flankCos) {
+          flanked.add(id);
+          break outer;
+        }
+  }
+  for (const a of s.armies.values()) a.flanked = flanked.has(a.id);
   if (s.tacticalBattles && !s.pendingBattle) {
     for (const [a, b] of pairs) {
       if (detectBattle(s, grid, a, b)) return;
@@ -840,12 +867,14 @@ export function tickCombat(s: GameState, grid: Map<number, Army[]>): void {
     const seaA = armyAtSea(s, a);
     const seaB = armyAtSea(s, b);
     // Vanaf zee aanvallen (landing) of op zee vechten tegen land: zwakker.
-    const casB = casualties(sa, sb, opening, (1 / (enemies.get(a.id) ?? 1)) * (seaA && !seaB ? NAVAL.landingMult : 1));
-    const casA = casualties(sb, sa, opening, (1 / (enemies.get(b.id) ?? 1)) * (seaB && !seaA ? NAVAL.landingMult : 1));
+    const fa = flanked.has(a.id) ? COMBAT_X.flankMult : 1;
+    const fb = flanked.has(b.id) ? COMBAT_X.flankMult : 1;
+    const casB = casualties(sa, sb, opening, (1 / (enemies.get(a.id) ?? 1)) * (seaA && !seaB ? NAVAL.landingMult : 1) * fb);
+    const casA = casualties(sb, sa, opening, (1 / (enemies.get(b.id) ?? 1)) * (seaB && !seaA ? NAVAL.landingMult : 1) * fa);
     const nA = armySize(a);
     const nB = armySize(b);
-    const lossA = applyLosses(a.comp, casA) * moraleLossMult(a);
-    const lossB = applyLosses(b.comp, casB) * moraleLossMult(b);
+    const lossA = applyLosses(a.comp, casA) * moraleLossMult(a) * fa;
+    const lossB = applyLosses(b.comp, casB) * moraleLossMult(b) * fb;
     a.morale = moraleAfterLoss(a.morale, lossA);
     b.morale = moraleAfterLoss(b.morale, lossB);
     if (a.owner && b.owner) {

@@ -198,6 +198,10 @@ export type Stance = 'hold' | 'attack' | 'plunder';
 
 export interface Army {
   id: number;
+  /** Ingegraven (0..1): groeit als het leger stilstaat. */
+  dig?: number;
+  /** Wordt uit twee richtingen aangevallen (dit gevechtstick). */
+  flanked?: boolean;
   owner: number;
   /** Huidige tegel. */
   x: number;
@@ -343,7 +347,7 @@ export interface GameState {
   /** Spelmodus: 'oorlog' = iedereen in oorlog, gratis versterkingen. */
   mode?: 'normaal' | 'oorlog';
   /** Spelstijl: 'territoriaal' = één troepenpool en aanvalsgolven (eenvoudig); anders klassiek. */
-  style?: 'territoriaal' | 'klassiek';
+  style?: 'territoriaal' | 'klassiek' | 'strijd';
   /** Klimaat van de kaart (alleen kleuren). */
   climate?: string;
   /** Vorm van de kaart (eilanden enz.). */
@@ -509,8 +513,14 @@ export function isFast(s: GameState): boolean {
   return s.pace === 'snel';
 }
 
+/** Troepenpool-stijlen: Territoriaal en Strijd. */
 export function isSimple(s: GameState): boolean {
-  return s.style === 'territoriaal';
+  return s.style === 'territoriaal' || s.style === 'strijd';
+}
+
+/** Strijd: alleen legers nemen land in. */
+export function isCombat(s: GameState): boolean {
+  return s.style === 'strijd';
 }
 
 export function isWarMode(s: GameState): boolean {

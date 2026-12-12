@@ -38,6 +38,7 @@ import { buildingOutput, canResearch, isActive, smithyResearchCost } from '../si
 import { Army, Comp, Convoy, GameState, REL, allied, atWar, castleName, emptyComp, isSimple, isWarMode, relation, vassalOf } from '../sim/state';
 import { SIMPLE_UNITS, SimpleBuild, canDisbandToPool, canLand, canSimpleRecruit, recruitCost, recruitCount, simpleCost, tileCost, troopCap, troops, armyValue } from '../sim/waves';
 import { TERR } from '../config/balance';
+import { isSupplied, pocketTiles } from '../sim/encircle';
 import { totalSoldiers } from '../sim/sim';
 import { blockaded, canBuildShip, fleetsOf } from '../sim/naval';
 import { NAVAL } from '../config/balance';
@@ -326,6 +327,9 @@ export class Hud {
     else if (a0.joinId >= 0 && s.armies.get(a0.joinId)) chips.push(`<span class="chip">${tr('Versterkt', 'Reinforcing')} ${esc(armyName(s, s.armies.get(a0.joinId)!))}</span>`);
     else if (a0.pathIdx < a0.path.length) chips.push(`<span class="chip">${ic('sortie')}${tr('Onderweg', 'Marching')}${a0.waypoints.length ? ` +${a0.waypoints.length}` : ''}</span>`);
     else chips.push(`<span class="chip">${tr('Staat stil', 'Idle')}</span>`);
+    if (a0.flanked) chips.push(`<span class="chip bad">${tr('Geflankeerd!', 'Flanked!')}</span>`);
+    if (s.style === 'strijd' && a0.garrisonOf < 0 && s.map.owner[s.map.idx(a0.x, a0.y)] === a0.owner && !isSupplied(s, s.map.idx(a0.x, a0.y))) chips.push(`<span class="chip bad">${tr('Omsingeld', 'Encircled')}</span>`);
+    if ((a0.dig ?? 0) > 0.05 && a0.garrisonOf < 0) chips.push(`<span class="chip" title="${tr('Stilstaan graaft in: tot +30% verdediging', 'Standing still digs in: up to +30% defence')}">${ic('shield')}${tr('Ingegraven', 'Dug in')} ${Math.round((a0.dig ?? 0) * 100)}%</span>`);
     const fr = a0.frontId >= 0 ? getFront(s, a0.frontId) : undefined;
     if (fr) chips.push(`<span class="chip link" data-action="front-select:${fr.id}">${ic('line')}${esc(fr.name)}${fr.attacking ? ` · ${tr('offensief', 'attacking')}` : ''}</span>`);
     const sup = n ? supply / n : 1;
@@ -588,6 +592,7 @@ export class Hud {
       <div class="stat"><span>${resIcon('soldiers')}${tr('Troepen', 'Troops')} ${fmt(troops(f))}/${fmt(cap)}</span>${bar(troops(f) / Math.max(1, cap), 0.2)}</div>
       <div class="kv"><span>${ic('expand')}${tr('Groei', 'Growth')}</span><b>${rate(f.troopGrowth ?? 0)}/s</b></div>
       <div class="kv"><span>${ic('army')}${tr('In legers', 'In armies')}</span><b>${fmt(f.armyTroops ?? 0)}</b></div>
+      ${s.style === 'strijd' && (pocketTiles[f.id] ?? 0) > 0 ? `<div class="kv"><span>${ic('fire')}${tr('Afgesneden land', 'Cut-off land')}</span><b class="warn">${pocketTiles[f.id]} ${tr('tegels', 'tiles')}</b></div>` : ''}
       <div class="kv"><span>${ic('castle')}${tr('Steden', 'Cities')}</span><b>${sts.length}</b></div>
       <div class="kv"><span>${resIcon('land')}${tr('Land', 'Land')}</span><b>${((f.landTiles / s.totalLand) * 100).toFixed(1)}%</b></div>
       ${landings ? `<div class="kv"><span>${ic('ship')}${tr('Landingen onderweg', 'Landings under way')}</span><b>${landings}</b></div>` : ''}
@@ -595,7 +600,8 @@ export class Hud {
       ${wars.length ? `<h3>${tr('Oorlogen', 'Wars')}</h3>${wars.map((o) => `<div class="kv"><span style="color: rgb(${s.factions[o].color.join(',')})">${esc(s.factions[o].name)}</span><b>${tr('score', 'score')} ${Math.round(warScore(s, f.id, o))}</b></div>`).join('')}` : ''}
       <h3>${tr('Steden', 'Cities')}</h3>
       <div class="slist">${sts.map((st) => `<div class="sitem link" data-goto="${st.x},${st.y}" data-select-settlement="${st.id}">${ic(st.id === f.capitalId ? 'star' : 'castle')}<span>${esc(st.name)}</span></div>`).join('')}</div>
-      <p class="hint">${tr('Troepen groeien het snelst als je pool rond de helft van het maximum zit: wie altijd vol zit, verspilt groei. Neutraal land is goedkoop; vijandelijk land kost veel meer, zeker in heuvels, bergen, bossen en bij forten. Hoe meer troepen de vijand heeft, hoe duurder elke tegel.', 'Troops grow fastest when your pool sits around half the maximum: sitting full wastes growth. Neutral land is cheap; enemy land costs much more, especially in hills, mountains, forests and near forts. The more troops the enemy has, the dearer each tile.')}</p></div>`;
+      ${s.style === 'strijd' ? `<p class="hint">${tr('Alleen legers nemen land in. Land moet via eigen grond verbonden zijn met een stad of fort, anders is het afgesneden: het brokkelt na 12 s af en legers erin verliezen moraal en bevoorrading. Stilstaan graaft in (+30% verdediging), een leger dat uit twee kanten wordt aangevallen is geflankeerd (+35% verliezen). Sluit vijandelijke legers in en snij hun land af.', 'Only armies take land. Land must be connected through own ground to a city or fort, otherwise it is cut off: it crumbles after 12 s and armies inside lose morale and supply. Standing still digs in (+30% defence), an army attacked from two sides is flanked (+35% losses). Encircle enemy armies and cut off their land.')}</p>` : ''}
+      <p class="hint"${s.style === 'strijd' ? ' style="display:none"' : ''}>${tr('Troepen groeien het snelst als je pool rond de helft van het maximum zit: wie altijd vol zit, verspilt groei. Neutraal land is goedkoop; vijandelijk land kost veel meer, zeker in heuvels, bergen, bossen en bij forten. Hoe meer troepen de vijand heeft, hoe duurder elke tegel.', 'Troops grow fastest when your pool sits around half the maximum: sitting full wastes growth. Neutral land is cheap; enemy land costs much more, especially in hills, mountains, forests and near forts. The more troops the enemy has, the dearer each tile.')}</p></div>`;
   }
 
   /** Cultuur en uitrusting per eenheidstype. */
@@ -866,7 +872,22 @@ export class Hud {
       ['fort', 'tower', tr('Fort', 'Fort'), tr('Fort: vijandelijke golven betalen in de buurt veel meer per tegel. Bouw ze aan je grens.', 'Fort: enemy waves pay much more per tile nearby. Build them on your border.')],
       ['harbour', 'ship', tr('Haven', 'Harbour'), tr('Haven aan de kust: klik dan op land over zee om een landing te sturen, en bouw oorlogsschepen.', 'Harbour on the coast: then click land across the sea to send a landing, and build warships.')],
     ];
-    const builds = cards
+    const combat = s.style === 'strijd';
+    const deployCards: [string, string, string, string][] = [
+      ['gemengd', 'army', tr('Gemengd', 'Mixed'), tr('Speren, zwaarden, bogen, ridders en militie', 'Spears, swords, bows, knights and militia')],
+      ['infanterie', 'shield', tr('Infanterie', 'Infantry'), tr('Speren en zwaarden: houdt een front, sterk tegen ruiters', 'Spears and swords: holds a front, strong against cavalry')],
+      ['schutters', unitImg(U.archer), tr('Schutters', 'Archers'), tr('Bogen en kruisbogen achter speren: sterk ingegraven en tegen infanterie', 'Bows and crossbows behind spears: strong dug in and against infantry')],
+      ['ruiters', unitImg(U.knight), tr('Ruiters', 'Cavalry'), tr('Ridders en verkenners: snel, voor flanken en om zakken te sluiten', 'Knights and scouts: fast, for flanks and closing pockets')],
+    ];
+    const deploys = combat
+      ? deployCards
+          .map(([k, icon, name, tip]) => {
+            const on = ui.mode.kind === 'deploy' && ui.mode.preset === k;
+            return `<button data-action="deploy:${k}" class="bcard ${on ? 'on' : ''}" title="${esc(tip + tr('. Klik daarna op bevoorrade eigen grond (niet vlak bij de vijand). Shift: meerdere.', '. Then click supplied own ground (not right next to the enemy). Shift: several.'))}"><span class="bi">${icon.startsWith('<') ? icon : ic(icon)}</span><span class="bn">${name}</span><small>${resIcon('soldiers')}${fmt(Math.floor(t * r))}</small></button>`;
+          })
+          .join('')
+      : '';
+    const builds = (combat ? cards.filter((c) => c[0] === 'fort') : cards)
       .map(([k, icon, name, tip]) => {
         const c = simpleCost(s, s.playerId, k);
         const on = ui.mode.kind === 'sbuild' && ui.mode.type === k;
@@ -874,7 +895,10 @@ export class Hud {
       })
       .join('');
     const land = canLand(s, s.playerId);
-    const html = `<div class="ttabs"><span class="tlabel">${tr('Aanvalsgrootte', 'Attack size')}</span></div><div class="titems">${ratios}<span class="tsep"></span>${builds}</div><p class="thint">${tr('Linksklik op neutraal of vijandelijk land: golf sturen. Klik op een eigen stad om een leger te rekruteren.', 'Left-click neutral or enemy land: send a wave. Click an own city to recruit an army.')}${land ? tr(' Over zee: landing vanuit je haven.', ' Across the sea: landing from your harbour.') : ''}</p>`;
+    const hint = combat
+      ? tr('Kies een legertype en klik op bevoorrade eigen grond om in te zetten. Rechtsklik om te marcheren. Rood gearceerd = afgesneden eigen land, geel = vijandelijke zak.', 'Pick an army type and click supplied own ground to deploy. Right-click to march. Red hatched = your cut-off land, yellow = enemy pocket.')
+      : tr('Linksklik op neutraal of vijandelijk land: golf sturen. Klik op een eigen stad om een leger te rekruteren.', 'Left-click neutral or enemy land: send a wave. Click an own city to recruit an army.') + (land ? tr(' Over zee: landing vanuit je haven.', ' Across the sea: landing from your harbour.') : '');
+    const html = `<div class="ttabs"><span class="tlabel">${combat ? tr('Legergrootte', 'Army size') : tr('Aanvalsgrootte', 'Attack size')}</span></div><div class="titems">${ratios}<span class="tsep"></span>${deploys}${combat ? '<span class="tsep"></span>' : ''}${builds}</div><p class="thint">${hint}</p>`;
     if (html !== this.lastToolbar) {
       this.toolbar.innerHTML = html;
       this.lastToolbar = html;

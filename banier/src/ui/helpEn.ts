@@ -5,6 +5,10 @@ export const HELP_EN = `
           <div>
             <h3>Goal</h3>
             <p>Defeat all other houses, or control 55% of the land.</p>
+            <h3>Battle style</h3>
+            <p>Pure war: the map is divided from the start and everyone is at war. Only <b>armies</b> take land. The game starts paused: pick an army type (mixed, infantry, archers, cavalry) and a size at the bottom and click own ground to deploy; then press space. <b>Supply:</b> own land connected through own ground to a city or fort is supplied. You can only deploy there, and not right next to an enemy army. <b>Encirclement:</b> cut-off land (red hatching) crumbles to the enemy after 12 seconds unless an own army stands there; armies inside lose morale and supply. Enemy pockets are yellow.</p>
+            <h3>Deeper combat (all styles)</h3>
+            <p><b>Digging in:</b> an army standing still digs in, up to +30% defence after 30 seconds; moving loses it. <b>Flanking:</b> an army attacked from two directions (more than 100° apart) takes 35% more losses and morale loss.</p>
             <h3>Territorial style (default)</h3>
             <p>No gold, buildings or armies to manage: you have <b>one troop pool</b> that grows by itself, fastest around half your maximum (more land and cities = higher maximum). Pick the <b>attack size</b> at the bottom (10–100%, or Z/X) and <b>left-click</b> neutral or enemy land: that share of your troops goes that way as a wave and takes tile after tile until the troops run out. Whatever is left returns. At most 4 waves at once; click ✕ in the overview to recall one.</p>
             <p><b>War</b> is expensive: enemy land costs much more than neutral land, multiplied by the terrain's defence (hills, forests, mountains), plus the enemy's troop density. Within reach of a <b>fort</b> each tile costs 2.5× as much, and taking a city costs extra. Click a realm you are at peace with and the game asks whether to declare war. <b>City</b>, <b>Fort</b> and <b>Harbour</b> are bought with troops; with a harbour, click land across the sea for a landing.</p>

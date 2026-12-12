@@ -3,6 +3,7 @@
  * uitbreiden, rekruteren met counters, gehuchten innemen en zwakke buren
  * aanvallen met een veldleger (met belegeringswapens als er muren zijn).
  */
+import { aiCombat } from './encircle';
 import {
   AI,
   BUILDINGS,
@@ -686,6 +687,11 @@ export function aiThink(s: GameState, f: Faction): void {
     const other = s.settlements.find((st) => st.owner === f.id);
     f.capitalId = other ? other.id : -1;
     if (!other) return;
+  }
+  if (s.style === 'strijd') {
+    ai.nextThink = s.tick + Math.round(TICK_RATE * (1.5 + s.rng.next() * 1.5));
+    aiCombat(s, f);
+    return;
   }
   if (s.style === 'territoriaal') {
     ai.nextThink = s.tick + Math.round(TICK_RATE * (1 + s.rng.next() * 1.5));

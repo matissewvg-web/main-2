@@ -16,6 +16,7 @@ import {
   splitArmy,
   stationArmy,
 } from './sim/armies';
+import { Preset, canDeploy, deployArmy } from './sim/encircle';
 import { annex, answerOffer, breakAlliance, canDeclareWar, declareWar, fairTribute, propose, releaseVassal } from './sim/diplomacy';
 import { SimpleBuild, disbandToPool, simpleRecruit, canLand, canLaunch, cancelWave, launchLanding, launchWave, reachableByLand, simpleBuild, troops, canSimpleBuild } from './sim/waves';
 import { TERR } from './config/balance';
@@ -374,6 +375,19 @@ class Game {
       cb?.(x, y);
       return;
     }
+    if (mode.kind === 'deploy') {
+      const amt = Math.floor(troops(s.factions[pid]) * (this.ui.ratio ?? 0.5));
+      const c = canDeploy(s, pid, x, y, amt);
+      if (!c.ok) return this.flash(c.reason);
+      const na = deployArmy(s, pid, x, y, mode.preset, amt);
+      if (na) {
+        this.clearSelection();
+        this.ui.selArmies = [na.id];
+      }
+      if (!e.shiftKey) this.setMode({ kind: 'select' });
+      this.hud.forceRefresh();
+      return;
+    }
     if (mode.kind === 'sbuild') {
       const c = canSimpleBuild(s, pid, mode.type, x, y);
       if (!c.ok) return this.flash(c.reason);
@@ -442,6 +456,10 @@ class Game {
         this.hud.forceRefresh();
         return;
       }
+    }
+    if (!a && s.style === 'strijd' && s.map.inBounds(x, y) && s.map.owner[s.map.idx(x, y)] !== pid && !this.ui.selArmies.length) {
+      this.flash(tr('In Strijd nemen alleen legers land in: zet een leger in (onderaan) en stuur het met rechtsklik.', 'In Battle only armies take land: deploy an army (bottom) and send it with right-click.'));
+      return;
     }
     if (!a && s.style === 'territoriaal' && s.map.inBounds(x, y) && s.map.owner[s.map.idx(x, y)] !== pid) {
       this.simpleAttack(x, y);
@@ -570,7 +588,7 @@ class Game {
     }
     const own = this.selectedOwn().filter((a) => a.garrisonOf < 0);
     if (!own.length) {
-      if (s.style === 'territoriaal') {
+      if (s.style === 'territoriaal' || s.style === 'strijd') {
         this.clearSelection();
         this.hud.forceRefresh();
         return;
@@ -703,7 +721,7 @@ class Game {
    * dichtstbijzijnde nederzettingen aan, op neutraal land breid je uit.
    */
   quickOrder(e: MouseEvent): void {
-    if (this.s.style === 'territoriaal') return;
+    if (this.s.style === 'territoriaal' || this.s.style === 'strijd') return;
     const s = this.s;
     const pid = s.playerId;
     const x = this.ui.hoverX;
@@ -886,6 +904,9 @@ class Game {
         break;
       case 'ratio':
         this.ui.ratio = Number(arg);
+        break;
+      case 'deploy':
+        this.setMode(this.ui.mode.kind === 'deploy' && this.ui.mode.preset === arg ? { kind: 'select' } : { kind: 'deploy', preset: arg as Preset });
         break;
       case 'sbuild':
         this.setMode(this.ui.mode.kind === 'sbuild' && this.ui.mode.type === arg ? { kind: 'select' } : { kind: 'sbuild', type: arg as SimpleBuild });
@@ -1191,14 +1212,14 @@ class Game {
       $('help').classList.add('hidden');
     } else if (k === 'enter') {
       if (this.ui.mode.kind === 'line' || this.ui.mode.kind === 'plan') this.finishDrawing();
-    } else if ((k === 'z' || k === 'x') && s.style === 'territoriaal') {
+    } else if ((k === 'z' || k === 'x') && (s.style === 'territoriaal' || s.style === 'strijd')) {
       const rs = TERR.ratios;
       let j = rs.findIndex((q) => Math.abs(q - (this.ui.ratio ?? 0.5)) < 0.001);
       if (j < 0) j = 2;
       j = Math.max(0, Math.min(rs.length - 1, j + (k === 'x' ? 1 : -1)));
       this.ui.ratio = rs[j];
     } else if (k === 'p') this.action('diplo');
-    else if (s.style === 'territoriaal' && (k === 'l' || k === 'b' || k === 'r' || k === 'h' || k === 'g')) return;
+    else if ((s.style === 'territoriaal' || s.style === 'strijd') && (k === 'l' || k === 'b' || k === 'r')) return;
     else if (k === 'l') this.action('line');
     else if (k === 'b') this.action('supply-map');
     else if (k === 'r') {
@@ -1420,7 +1441,7 @@ function startGame(): void {
     custom,
     pace: $<HTMLSelectElement>('pace').value as 'snel' | 'normaal',
     mode: $<HTMLSelectElement>('mode').value as 'normaal' | 'oorlog',
-    style: $<HTMLSelectElement>('style').value as 'territoriaal' | 'klassiek',
+    style: $<HTMLSelectElement>('style').value as 'territoriaal' | 'klassiek' | 'strijd',
   };
   const launch = (o: NewGameOptions, choose: boolean) => {
     $('loading').classList.remove('hidden');
@@ -1433,6 +1454,11 @@ function startGame(): void {
       $('hud').classList.remove('hidden');
       // Dezelfde seed geeft dezelfde kaart: na de keuze opnieuw opbouwen met de nieuwe hoofdstad.
       if (choose) game.beginPickStart((x, y) => launch({ ...o, playerStart: { x, y } }, false));
+      else if (s.style === 'strijd') {
+        // Inzetfase: het spel staat stil tot de speler op spatie drukt.
+        game.paused = true;
+        game.setMode({ kind: 'deploy', preset: 'gemengd' });
+      }
     }, 30);
   };
   $('menu').classList.add('hidden');
@@ -1492,11 +1518,13 @@ function init(): void {
     mdesc();
     const st = $<HTMLSelectElement>('style');
     const stv = st.value || 'territoriaal';
-    st.innerHTML = `<option value="territoriaal">${tr('Territoriaal (eenvoudig)', 'Territorial (simple)')}</option><option value="klassiek">${tr('Klassiek (legers en economie)', 'Classic (armies and economy)')}</option>`;
+    st.innerHTML = `<option value="territoriaal">${tr('Territoriaal (eenvoudig)', 'Territorial (simple)')}</option><option value="strijd">${tr('Strijd (alleen legers)', 'Battle (armies only)')}</option><option value="klassiek">${tr('Klassiek (legers en economie)', 'Classic (armies and economy)')}</option>`;
     st.value = stv;
     const sdesc = () =>
       ($('style-desc').textContent =
-        st.value === 'territoriaal'
+        st.value === 'strijd'
+          ? tr('Pure oorlog: de kaart is verdeeld en iedereen vecht. Alleen legers nemen land in. Land dat niet via eigen grond met een stad of fort verbonden is, is afgesneden: het brokkelt af en legers erin verhongeren. Zet legers in op bevoorrade grond, flankeer, graaf in en omsingel.', 'Pure war: the map is divided and everyone fights. Only armies take land. Land not connected through own ground to a city or fort is cut off: it crumbles and armies inside starve. Deploy on supplied ground, flank, dig in and encircle.')
+          : st.value === 'territoriaal'
           ? tr('Eén troepenpool die vanzelf groeit. Klik op land om een golf te sturen met het gekozen percentage. Steden, forten en havens koop je met troepen. Heuvels, bergen, forten en dichte verdediging maken oorlogen zwaar.', 'One troop pool that grows by itself. Click land to send a wave with the chosen share. Cities, forts and harbours are bought with troops. Hills, mountains, forts and dense defence make wars hard.')
           : tr('Goud, voedsel, gebouwen, legers, bevoorrading en tactische veldslagen.', 'Gold, food, buildings, armies, supply and tactical battles.'));
     st.onchange = sdesc;

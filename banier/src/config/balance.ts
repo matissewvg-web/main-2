@@ -387,6 +387,35 @@ export const NAVAL = {
  * Spelstijl Territoriaal: één troepenpool per huis die vanzelf groeit. Je stuurt
  * een deel van je troepen als golf over de grens; elke tegel kost troepen.
  */
+/** Spelstijl Strijd: alleen legers nemen land in; bevoorrading en omsingeling. */
+export const STRIJD = {
+  startTroops: 1600,
+  /** Seconden dat land afgesneden mag zijn voor het afbrokkelt. */
+  pocketSec: 12,
+  /** Inzetten: geen vijandelijk leger binnen deze afstand. */
+  deployEnemyDist: 5,
+  /** Minimum troepen per inzet. */
+  deployMin: 40,
+  presets: {
+    infanterie: { spear: 0.5, sword: 0.3, militia: 0.2 },
+    schutters: { archer: 0.5, crossbow: 0.3, spear: 0.2 },
+    ruiters: { knight: 0.75, scout: 0.25 },
+    gemengd: { spear: 0.3, sword: 0.2, archer: 0.25, knight: 0.15, militia: 0.1 },
+  } as Record<string, Record<string, number>>,
+};
+
+/** Dieper gevecht (alle stijlen). */
+export const COMBAT_X = {
+  /** Ingraven: seconden stilstaan tot volledig ingegraven, en verdedigingsbonus. */
+  digSeconds: 30,
+  digBonus: 0.3,
+  /** Aangevallen uit twee richtingen (≥100°): meer verliezen en moraalverlies. */
+  flankMult: 1.35,
+  flankCos: -0.17,
+  /** Leger op afgesneden eigen land of diep in vijandelijk land: extra moraalverlies per seconde. */
+  encircledMoraleDrain: 0.02,
+};
+
 export const TERR = {
   startTroops: 350,
   capBase: 500,
