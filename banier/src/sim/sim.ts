@@ -41,7 +41,9 @@ import {
   tickSupply,
 } from './armies';
 import { tickBuildings } from './buildings';
-import { aiDiplomacy, recomputeRelations, tickDiplomacy } from './diplomacy';
+import { aiDiplomacy, recomputeRelations, tickDiplomacy, warsOf } from './diplomacy';
+import { AI_GEAR } from '../config/balance';
+import { aiReviewGear, initialGear } from './doctrine';
 import { economyTick, isActive, tickLand } from './economy';
 import { tickConvoySecond, tickConvoys } from './convoys';
 import { tickFronts } from './fronts';
@@ -166,6 +168,7 @@ export function newGame(opts: NewGameOptions): GameState {
         campaign: null,
         nextDiplo: Math.round((AI.peaceSeconds * 0.5 + k * 7) * TICK_RATE),
       };
+      initialGear(f, rng);
     }
   });
 
@@ -224,6 +227,10 @@ export function step(s: GameState): void {
     tickDiplomacy(s);
     reconcileLevies(s);
     checkFactions(s);
+    const sec = s.tick / TICK_RATE;
+    for (const f of s.factions) {
+      if (f.alive && f.ai && (sec + f.id * 11) % AI_GEAR.reviewSec === 0) aiReviewGear(s, f.id, warsOf(s, f.id));
+    }
   }
   if (sub % 5 === 2) updateVisibility(s);
   for (const f of s.factions) {

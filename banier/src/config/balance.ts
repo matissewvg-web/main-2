@@ -811,6 +811,10 @@ export interface UnitMod {
   shoots?: boolean;
   /** Moraalschade die deze eenheid toebrengt. */
   moraleDmg?: number;
+  /** Draagt (geen) schilden: bepaalt of een schildmuur kan. */
+  shield?: boolean;
+  /** Draagt pieken: pikenhaag in plaats van schildmuur. */
+  pike?: boolean;
 }
 
 export interface CultureDef {
@@ -893,16 +897,16 @@ export const VARIANTS: Partial<Record<UnitId, VariantDef[]>> = {
   militia: [
     { name: 'Standaard', nameEn: 'Standard', desc: 'Speer en dorsvlegel.', descEn: 'Spear and flail.', mod: {} },
     { name: 'Hellebaarden', nameEn: 'Halberds', desc: 'Counter ruiters ×1.6, aanval -10%.', descEn: 'Counter cavalry ×1.6, attack -10%.', mod: { attack: 0.9, vs: { cavalry: 1.6 } } },
-    { name: 'Schilden', nameEn: 'Shields', desc: 'Pijlen doen 35% minder, +2 verdediging, 10% trager.', descEn: 'Arrows deal 35% less, +2 defence, 10% slower.', mod: { rangedTaken: 0.65, defense: 2, speed: 0.9 } },
+    { name: 'Schilden', nameEn: 'Shields', desc: 'Pijlen doen 35% minder, +2 verdediging, 10% trager. Kan een schildmuur vormen.', descEn: 'Arrows deal 35% less, +2 defence, 10% slower. Can form a shield wall.', mod: { rangedTaken: 0.65, defense: 2, speed: 0.9, shield: true } },
   ],
   spear: [
     { name: 'Standaard', nameEn: 'Standard', desc: 'Speer en schild.', descEn: 'Spear and shield.', mod: {} },
-    { name: 'Lange pieken', nameEn: 'Long pikes', desc: 'Counter ruiters ×1.4, aanval -15%, 10% trager.', descEn: 'Counter cavalry ×1.4, attack -15%, 10% slower.', mod: { attack: 0.85, speed: 0.9, vs: { cavalry: 1.4 } } },
+    { name: 'Lange pieken', nameEn: 'Long pikes', desc: 'Counter ruiters ×1.4, aanval -15%, 10% trager. Pikenhaag in plaats van schildmuur: nog sterker tegen charges, maar geen schilden tegen pijlen.', descEn: 'Counter cavalry ×1.4, attack -15%, 10% slower. Pike hedge instead of shield wall: even stronger against charges, but no shields against arrows.', mod: { attack: 0.85, speed: 0.9, vs: { cavalry: 1.4 }, shield: false, pike: true } },
     { name: 'Groot schild', nameEn: 'Tower shield', desc: 'Pijlen doen 50% minder, +2 verdediging, counter ruiters ×0.8.', descEn: 'Arrows deal 50% less, +2 defence, counter cavalry ×0.8.', mod: { rangedTaken: 0.5, defense: 2, vs: { cavalry: 0.8 } } },
   ],
   sword: [
     { name: 'Standaard', nameEn: 'Standard', desc: 'Zwaard en schild.', descEn: 'Sword and shield.', mod: {} },
-    { name: 'Tweehanders', nameEn: 'Greatswords', desc: 'Aanval +35%, -1 pantser, counter voetvolk ×1.1.', descEn: 'Attack +35%, -1 armour, counter infantry ×1.1.', mod: { attack: 1.35, armor: -1, vs: { infantry: 1.1 } } },
+    { name: 'Tweehanders', nameEn: 'Greatswords', desc: 'Aanval +35%, -1 pantser, counter voetvolk ×1.1. Geen schild: geen schildmuur.', descEn: 'Attack +35%, -1 armour, counter infantry ×1.1. No shield: no shield wall.', mod: { attack: 1.35, armor: -1, vs: { infantry: 1.1 }, shield: false } },
     { name: 'Maliën', nameEn: 'Mail', desc: '+1 pantser, +2 verdediging, aanval -10%, sneller moe.', descEn: '+1 armour, +2 defence, attack -10%, tire faster.', mod: { armor: 1, defense: 2, attack: 0.9, fatigue: 1.25 } },
   ],
   archer: [
@@ -912,7 +916,7 @@ export const VARIANTS: Partial<Record<UnitId, VariantDef[]>> = {
   ],
   crossbow: [
     { name: 'Standaard', nameEn: 'Standard', desc: 'Kruisboog.', descEn: 'Crossbow.', mod: {} },
-    { name: 'Pavese', nameEn: 'Pavise', desc: 'Pijlen doen 55% minder, +2 verdediging, 20% trager.', descEn: 'Arrows deal 55% less, +2 defence, 20% slower.', mod: { rangedTaken: 0.45, defense: 2, speed: 0.8 } },
+    { name: 'Pavese', nameEn: 'Pavise', desc: 'Pijlen doen 55% minder, +2 verdediging, 20% trager. Kan achter een schildmuur van pavesen schieten.', descEn: 'Arrows deal 55% less, +2 defence, 20% slower. Can shoot from behind a wall of pavises.', mod: { rangedTaken: 0.45, defense: 2, speed: 0.8, shield: true } },
     { name: 'Zware kruisboog', nameEn: 'Heavy crossbow', desc: '+2 doorboring, counter ruiters ×1.2, aanval -10%.', descEn: '+2 pierce, counter cavalry ×1.2, attack -10%.', mod: { pierce: 2, attack: 0.9, vs: { cavalry: 1.2 } } },
   ],
   scout: [
@@ -925,6 +929,34 @@ export const VARIANTS: Partial<Record<UnitId, VariantDef[]>> = {
     { name: 'Lichte ruiterij', nameEn: 'Light horse', desc: '25% sneller, -1 pantser, counter schutters ×1.3.', descEn: '25% faster, -1 armour, counter ranged ×1.3.', mod: { speed: 1.25, armor: -1, vs: { ranged: 1.3 } } },
   ],
 };
+/** Eenheden met een schild in de standaarduitrusting. */
+export const SHIELD_UNITS: Partial<Record<UnitId, boolean>> = { spear: true, sword: true };
+
+/**
+ * Voorkeursuitrusting van de AI per cultuur (index in VARIANTS). Bij de start
+ * kiest elk AI-huis met 60% kans deze uitrusting; later past het zich aan
+ * aan wat zijn vijanden in het veld hebben.
+ */
+export const CULTURE_GEAR: Record<number, Partial<Record<UnitId, number>>> = {
+  0: { archer: 1, spear: 2, scout: 1 },
+  1: { knight: 1, scout: 1, militia: 1 },
+  2: { sword: 1, spear: 1, militia: 1 },
+  3: { crossbow: 1, spear: 2, militia: 2 },
+  4: { archer: 2, crossbow: 2, sword: 2 },
+};
+export const AI_GEAR = {
+  /** Kans per uitrusting om bij de start de cultuurvoorkeur te nemen. */
+  startChance: 0.6,
+  /** Zo vaak (s) bekijkt de AI zijn uitrusting opnieuw. */
+  reviewSec: 90,
+  /** Alleen omscholen met zoveel goud over na de kost. */
+  goldReserve: 250,
+  /** Vanaf dit aandeel ruiters bij de vijand: anti-ruitergerei. */
+  cavShare: 0.25,
+  /** Vanaf dit aandeel schutters bij de vijand: schilden. */
+  rangedShare: 0.35,
+};
+
 /** Omscholen: vaste kost + per soldaat van dat type dat je nu hebt. */
 export const RETRAIN = { gold: 60, goldPerSoldier: 1.2, iron: 10 };
 
@@ -954,7 +986,44 @@ export const BATTLE = {
     column: { ranks: 10, speed: 1.35, defense: 0.8, rangedTaken: 1.1 },
     square: { ranks: 6, speed: 0, defense: 1.25, rangedTaken: 1.25 },
     loose: { ranks: 2, speed: 1.05, defense: 0.75, rangedTaken: 0.55 },
-  },
+    /** Schildmuur/pikenhaag: alleen van voren sterk, traag, flanken zwak. */
+    wall: { ranks: 3, speed: 0.45, defense: 1.4, rangedTaken: 0.4 },
+    /** Wig: smal, sneller, harde eerste klap, flanken zwak. */
+    wedge: { ranks: 6, speed: 1.1, defense: 0.9, rangedTaken: 1.1 },
+  } as Record<string, { ranks: number; speed: number; defense: number; rangedTaken: number }>,
+  /** Schildmuur en wig in flank of rug. */
+  weakFlankDefense: 0.8,
+  weakFlankRanged: 1.15,
+  /** Wig: extra charge (ruiters) of eerste-klap (voetvolk). */
+  wedgeCharge: 1.35,
+  wedgeAttack: 1.15,
+  /** Pikenhaag: extra tegen een charge. */
+  pikeBrace: 1.3,
+  /** Formatie wisselen duurt zo lang (ticks); zolang is het blok kwetsbaar. */
+  reformTicks: 20,
+  reformSlowTicks: 35,
+  reformDefense: 0.8,
+  /** Steun: een eigen blok vlak erachter. */
+  supportRange: 7,
+  supportMorale: 0.7,
+  /** Rusten zonder vijand in de buurt: moraal per seconde terug (tot 0.9). */
+  restMorale: 0.012,
+  restRange: 9,
+  /** Terugduwen: wie duidelijk meer schade doet, drukt de vijand terug (cellen per tick). */
+  pushRate: 0.012,
+  pushMax: 0.035,
+  wallPush: 0.3,
+  /** Terugvallen met het gezicht naar de vijand: snelheid en hoe hard je terugvecht. */
+  withdrawSpeed: 0.45,
+  withdrawFight: 0.5,
+  /** Aflossing: wanneer een blok in de voorste linie vervangen wordt. */
+  reliefFatigue: 0.55,
+  reliefMorale: 0.45,
+  reliefMen: 0.45,
+  /** De voorste linie houdt de pas: hoeveel cellen voor de traagste. */
+  lineStep: 2.5,
+  /** Blokken van de voorste linie vallen zelf aan binnen deze afstand. */
+  engageRange: 9,
   /** Cellen per man in de breedte (een rij). */
   cellsPerMan: 0.45,
   /** Diepte per rij (cellen). */

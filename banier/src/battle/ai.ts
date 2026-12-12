@@ -1,10 +1,20 @@
 /**
- * Slag-AI: opstellen en per blok een doel kiezen. Wordt gebruikt voor de
- * vijand, voor automatisch uitvechten (beide kanten) en voor eigen blokken op
- * 'vrij aanvallen'.
+ * Slag-AI: opstellen in linies en per blok een doel kiezen, volgens zijn
+ * positie in de slagorde:
+ *
+ * - voorste linie: rukt als één muur op (houdt de pas van de traagste) en
+ *   valt aan wat voor haar komt; schildmuur tegen ruiters en pijlen;
+ * - tweede linie: volgt een blok van de voorste linie, lost het af als het
+ *   moe of gehavend is, en vult gaten;
+ * - reserve: wacht tot er een gat valt of iemand in de flank wordt aangevallen;
+ * - flank (ruiters): wacht tot de linies vechten en trekt dan om;
+ * - schutters: houden afstand en schieten.
+ *
+ * Wordt gebruikt voor de vijand, voor automatisch uitvechten (beide kanten) en
+ * voor eigen blokken op 'vrij'.
  */
 import { BATTLE } from '../config/balance';
-import { Battle, Block, C, alive, blockById, cellAt, isRanged, nearestPassable, orderAttack, orderMove, passableCell, rangeOf, setFormation } from './core';
+import { Battle, Block, C, LineRole, alive, blockById, canFormation, cellAt, facingOf, isRanged, nearestPassable, normAngle, orderAttack, orderMove, orderWithdraw, passableCell, rangeOf, setFormation } from './core';
 
 export type Template = 'line' | 'defend' | 'hook' | 'wedge';
 export const TEMPLATES: Template[] = ['line', 'defend', 'hook', 'wedge'];
@@ -18,66 +28,96 @@ function place(bt: Battle, b: Block, x: number, y: number): void {
   if (!passableCell(f.cells[i])) i = nearestPassable(f, i);
   b.x = (i % f.w) + 0.5 + (x % 1) - 0.5;
   b.y = Math.floor(i / f.w) + 0.5;
+  b.homeY = b.y;
   b.face = b.side === 0 ? 0 : Math.PI;
   b.order = { kind: 'none' };
   b.path = [];
+  b.withdraw = false;
+  b.reform = 0;
 }
 
-/** Zet de blokken van een kant op volgens een sjabloon. */
+/** Hoe graag een voetvolkblok vooraan staat (lager = eerder vooraan). */
+function frontRank(b: Block): number {
+  if (b.unit === 1) return 0; // speren
+  if (b.eff.shield) return 1;
+  if (b.unit === 2) return 2; // zwaarden
+  if (b.unit === 0) return 3;
+  return 4; // heerban
+}
+
+/** Zet de blokken van een kant op volgens een sjabloon, in linies. */
 export function deploy(bt: Battle, side: 0 | 1, tpl: Template): void {
   const f = bt.field;
   const mine = bt.blocks.filter((b) => b.side === side && b.state === 'ok');
   const dir = side === 0 ? 1 : -1;
   const front = side === 0 ? f.w * BATTLE.deployFrac - 3 : f.w * (1 - BATTLE.deployFrac) + 3;
   const cy = f.h / 2;
-  const inf = mine.filter((b) => b.cls === 'infantry');
+  const inf = mine.filter((b) => b.cls === 'infantry').sort((a, b) => frontRank(a) - frontRank(b));
   const rng = mine.filter((b) => b.cls === 'ranged' || (b.cls === 'cavalry' && isRanged(b)));
   const cav = mine.filter((b) => b.cls === 'cavalry' && !isRanged(b));
   const siege = mine.filter((b) => b.cls === 'siege');
-  // Speren in het midden van de voorste linie.
-  inf.sort((a, b) => (a.unit === 1 ? 0 : 1) - (b.unit === 1 ? 0 : 1));
+  for (const b of mine) setFormation(b, b.cls === 'ranged' ? 'loose' : 'line', true);
+  // Voorste en tweede linie.
+  let first = inf;
+  let second: Block[] = [];
+  let reserve: Block[] = [];
+  if (inf.length >= 4) {
+    const n = tpl === 'wedge' ? Math.ceil(inf.length * 0.5) : Math.ceil(inf.length * 0.6);
+    first = inf.slice(0, n);
+    second = inf.slice(n);
+    if (tpl === 'line' && second.length >= 3) reserve = [second.pop()!];
+  }
+  const role = (list: Block[], r: LineRole) => list.forEach((b) => (b.line = r));
+  role(first, 'front');
+  role(second, 'second');
+  role(reserve, 'reserve');
+  role(rng, 'skirm');
+  role(siege, 'reserve');
+  role(cav, tpl === 'defend' || tpl === 'wedge' ? 'reserve' : 'flank');
   const row = (list: Block[], x: number, gap = 1.2, centerY = cy, wedge = 0): void => {
     let total = 0;
     for (const b of list) total += width(b) + gap;
     let y = centerY - total / 2;
     const order = centerFirst(list);
-    // Plaats in volgorde van boven naar onder, maar met de eerste in het midden.
-    const slots: { b: Block; y: number }[] = [];
+    const slots: number[] = [];
     for (const b of list) {
       const w = width(b);
-      slots.push({ b, y: y + w / 2 });
+      slots.push(y + w / 2);
       y += w + gap;
     }
-    order.forEach((b, k) => {
-      const s = slots[k];
-      const off = Math.abs(s.y - centerY);
-      place(bt, b, x - dir * off * wedge, s.y);
-    });
+    order.forEach((b, k) => place(bt, b, x - dir * Math.abs(slots[k] - centerY) * wedge, slots[k]));
   };
-  for (const b of mine) setFormation(b, b.cls === 'ranged' ? 'loose' : 'line');
   if (tpl === 'line') {
-    row(inf, front);
+    row(first, front);
     row(rng, front - dir * 5);
-    flanks(bt, cav, inf, front, dir, cy, 0.5);
+    row(second, front - dir * 9);
+    row(reserve, front - dir * 14);
+    flanks(bt, cav, first, front, dir, cy, 0.5);
   } else if (tpl === 'defend') {
-    const spears = inf.filter((b) => b.unit === 1);
-    const rest = inf.filter((b) => b.unit !== 1);
-    row(spears.length ? spears : inf, front - dir * 4);
-    if (spears.length) row(rest, front - dir * 9);
-    row(rng, front - dir * (spears.length ? 13 : 8));
+    row(first, front - dir * 4);
+    row(rng, front - dir * 8);
+    row(second, front - dir * 12);
     row(cav, front - dir * 16);
+    // Schildmuur of pikenhaag vooraan.
+    for (const b of first) setFormation(b, 'wall', true);
   } else if (tpl === 'hook') {
-    row(inf, front, 1.2, cy + 3);
+    row(first, front, 1.2, cy + 3);
     row(rng, front - dir * 5, 1.2, cy + 3);
-    // Alle ruiters op één flank.
-    const span = inf.reduce((n, b) => n + width(b) + 1.2, 0);
+    row(second, front - dir * 9, 1.2, cy + 3);
+    // Alle ruiters op één flank, in een wig.
+    const span = first.reduce((n, b) => n + width(b) + 1.2, 0);
     row(cav, front - dir * 2, 1, Math.max(4, cy + 3 - span / 2 - 6));
+    for (const b of cav) setFormation(b, 'wedge', true);
   } else {
-    row(inf, front, 0.8, cy, 0.45);
+    row(first, front, 0.8, cy, 0.45);
     row(rng, front - dir * 8, 1.2);
-    row(cav, front - dir * 12, 1);
+    row(second, front - dir * 11, 1.2);
+    row(cav, front - dir * 14, 1);
+    // De punt van de wig.
+    const tip = [...first].sort((a, b) => Math.abs(a.y - cy) - Math.abs(b.y - cy))[0];
+    if (tip) setFormation(tip, 'wedge', true);
   }
-  row(siege, front - dir * 15);
+  row(siege, front - dir * 17);
   bt.sides[side].template = tpl;
 }
 
@@ -127,9 +167,17 @@ export function chooseTemplate(bt: Battle, side: 0 | 1): Template {
   return 'line';
 }
 
-function nearestEnemy(bt: Battle, b: Block, filter?: (o: Block) => boolean): Block | null {
+// ---------------------------------------------------------------------------
+// Hulpjes
+// ---------------------------------------------------------------------------
+
+function dist(a: Block, b: Block): number {
+  return Math.hypot(a.x - b.x, a.y - b.y);
+}
+
+function nearestEnemy(bt: Battle, b: Block, filter?: (o: Block) => boolean, maxD = Infinity): Block | null {
   let best: Block | null = null;
-  let bd = Infinity;
+  let bd = maxD;
   for (const o of bt.blocks) {
     if (o.side === b.side || o.state !== 'ok') continue;
     if (filter && !filter(o)) continue;
@@ -142,6 +190,42 @@ function nearestEnemy(bt: Battle, b: Block, filter?: (o: Block) => boolean): Blo
   }
   return best;
 }
+
+/** Vijand voor het blok (binnen ±80° van de kijkrichting naar de vijandelijke kant). */
+function enemyInFront(bt: Battle, b: Block, maxD: number): Block | null {
+  const toward = b.side === 0 ? 0 : Math.PI;
+  return nearestEnemy(bt, b, (o) => Math.abs(normAngle(Math.atan2(o.y - b.y, o.x - b.x) - toward)) < 1.4, maxD);
+}
+
+function enemyNear(bt: Battle, b: Block, r: number, cls?: string): boolean {
+  return bt.blocks.some((o) => o.side !== b.side && o.state === 'ok' && (!cls || o.cls === cls) && dist(o, b) < r);
+}
+
+/** Voortgang richting de vijand (groter = verder). */
+function progress(b: Block): number {
+  return b.side === 0 ? b.x : -b.x;
+}
+
+function moveIfFar(bt: Battle, b: Block, x: number, y: number, face?: number): void {
+  const f = bt.field;
+  x = Math.max(1, Math.min(f.w - 1, x));
+  y = Math.max(1, Math.min(f.h - 1, y));
+  if (b.order.kind === 'move' && Math.hypot(b.order.x - x, b.order.y - y) < 0.8) return;
+  if (b.order.kind === 'none' && Math.hypot(b.x - x, b.y - y) < 0.8) {
+    if (face !== undefined) b.face = face;
+    return;
+  }
+  orderMove(bt, b, x, y, face);
+}
+
+function attack(bt: Battle, b: Block, t: Block): void {
+  if (b.order.kind === 'attack' && b.order.target === t.id) return;
+  orderAttack(bt, b, t);
+}
+
+// ---------------------------------------------------------------------------
+// Denken
+// ---------------------------------------------------------------------------
 
 /** Eén denkstap voor alle blokken die de AI bestuurt. */
 export function battleThink(bt: Battle): void {
@@ -158,91 +242,203 @@ export function battleThink(bt: Battle): void {
       }
     }
     if ((b.id + bt.tick) % 5 !== 0) continue;
+    if (b.withdraw) continue;
     // 'Vrij' betekent: de slag-AI bestuurt dit blok, net als bij automatisch uitvechten.
-    thinkBlock(bt, b, true);
+    thinkBlock(bt, b);
     b.auto = true;
   }
 }
 
-function thinkBlock(bt: Battle, b: Block, ai: boolean): void {
-  const f = bt.field;
-  const sec = bt.tick / 10;
-  const enemyNear = (r: number, cls?: string) => bt.blocks.some((o) => o.side !== b.side && o.state === 'ok' && (!cls || o.cls === cls) && Math.hypot(o.x - b.x, o.y - b.y) < r);
-  const defend = ai && bt.sides[b.side].template === 'defend' && sec < 50;
+function thinkBlock(bt: Battle, b: Block): void {
   if (b.cls === 'siege') return;
-  if (isRanged(b)) {
-    // Wegwezen als vijandelijk voetvolk of ruiters te dichtbij komen.
-    const threat = bt.blocks.find((o) => o.side !== b.side && o.state === 'ok' && !isRanged(o) && Math.hypot(o.x - b.x, o.y - b.y) < 6);
-    if (threat && !b.contacts.length && b.cls !== 'cavalry') {
-      const away = Math.atan2(b.y - threat.y, b.x - threat.x);
-      const tx = Math.max(1, Math.min(f.w - 2, b.x + Math.cos(away) * 6));
-      const ty = Math.max(1, Math.min(f.h - 2, b.y + Math.sin(away) * 6));
-      orderMove(bt, b, tx, ty, away + Math.PI);
-      return;
-    }
-    if (b.cls === 'cavalry' && threat && !b.contacts.length) {
-      const away = Math.atan2(b.y - threat.y, b.x - threat.x);
-      orderMove(bt, b, Math.max(1, Math.min(f.w - 2, b.x + Math.cos(away) * 9)), Math.max(1, Math.min(f.h - 2, b.y + Math.sin(away) * 9)));
-      return;
-    }
-    const t = nearestEnemy(bt, b);
-    if (!t) return;
-    if (Math.hypot(t.x - b.x, t.y - b.y) > rangeOf(bt, b) * 0.9) {
-      if (defend && !enemyNear(rangeOf(bt, b) * 1.6)) return;
-      if (b.ammo <= 0) {
-        orderAttack(bt, b, t);
-        return;
-      }
-      orderAttack(bt, b, t);
-    } else if (b.order.kind !== 'attack' || b.order.target !== t.id) b.order = { kind: 'attack', target: t.id };
+  if (isRanged(b)) return thinkRanged(bt, b);
+  if (b.contacts.length) return keepFormation(bt, b, true);
+  keepFormation(bt, b, false);
+  if (b.reform > 0) return;
+  if (b.line === 'reserve') return thinkReserve(bt, b);
+  if (b.cls === 'cavalry') return thinkCavalry(bt, b);
+  if (b.line === 'second') return thinkSecond(bt, b);
+  return thinkFront(bt, b);
+}
+
+/** Schildmuur, kring, wig of linie naargelang de dreiging. */
+function keepFormation(bt: Battle, b: Block, engaged: boolean): void {
+  if (b.cls !== 'infantry') return;
+  const cavNear = bt.blocks.filter((o) => o.side !== b.side && o.state === 'ok' && o.cls === 'cavalry' && !isRanged(o) && dist(o, b) < 13);
+  const infNear = enemyNear(bt, b, 8, 'infantry');
+  const shotAt = bt.blocks.some((o) => o.side !== b.side && o.state === 'ok' && isRanged(o) && dist(o, b) < rangeOf(bt, o) + 1);
+  const holding = bt.sides[b.side].template === 'defend' && bt.tick < 500;
+  if (engaged) {
+    // In de melee niet meer wisselen, behalve kring tegen ruiters in de rug.
     return;
   }
-  if (b.cls === 'cavalry') {
-    // Ruiters zoeken schutters of een open flank.
-    const target =
-      nearestEnemy(bt, b, (o) => isRanged(o) && o.cls !== 'cavalry') ??
-      nearestEnemy(bt, b, (o) => o.contacts.length > 0 && o.unit !== 1) ??
-      nearestEnemy(bt, b, (o) => o.unit !== 1) ??
-      nearestEnemy(bt, b);
-    if (!target) return;
-    if (defend && !enemyNear(18)) return;
-    const d = Math.hypot(target.x - b.x, target.y - b.y);
-    if (d > 9 && !isRanged(target)) {
-      // Omtrekken: via een punt achter de flank van het doelwit.
-      const back = target.face + Math.PI;
-      const sideSign = target.y < f.h / 2 ? -1 : 1;
-      let px = target.x + Math.cos(back) * 6;
-      let py = target.y + sideSign * 7;
-      px = Math.max(2, Math.min(f.w - 3, px));
-      py = Math.max(2, Math.min(f.h - 3, py));
-      if (Math.hypot(px - b.x, py - b.y) > 3 && passableCell(cellAt(f, px, py))) {
-        orderMove(bt, b, px, py);
-        b.stance = 'free';
-        return;
-      }
-    }
-    orderAttack(bt, b, target);
+  const flankCav = cavNear.some((o) => facingOf(b, o.x, o.y) !== 'front');
+  if (cavNear.length && flankCav && !infNear && canFormation(b, 'square')) return setFormation(b, 'square');
+  if (cavNear.length && canFormation(b, 'wall')) return setFormation(b, 'wall');
+  if ((holding || (shotAt && !infNear && b.line !== 'front')) && canFormation(b, 'wall') && b.eff.shield) return setFormation(b, 'wall');
+  if (holding && canFormation(b, 'wall')) return setFormation(b, 'wall');
+  // Oprukken: schildmuur is te traag, behalve onder pijlregen.
+  if ((b.formation === 'square' || b.formation === 'wall') && !cavNear.length && !(shotAt && b.eff.shield && !infNear && enemyFarAway(bt, b))) setFormation(b, 'line');
+  if (b.formation === 'column' && enemyNear(bt, b, 14)) setFormation(b, 'line');
+  if (b.formation === 'line' && cellAt(bt.field, b.x, b.y) === C.Forest && !enemyNear(bt, b, 18)) setFormation(b, 'column');
+}
+
+function enemyFarAway(bt: Battle, b: Block): boolean {
+  return !enemyNear(bt, b, 16, 'infantry');
+}
+
+function thinkFront(bt: Battle, b: Block): void {
+  const defend = bt.sides[b.side].template === 'defend' && bt.tick < 500;
+  // Valt aan wat voor ons staat.
+  const t = enemyInFront(bt, b, BATTLE.engageRange) ?? nearestEnemy(bt, b, (o) => o.contacts.length > 0, 6);
+  if (t) return attack(bt, b, t);
+  if (defend && !enemyNear(bt, b, 18)) return;
+  // Geen vijand voor ons: als linie oprukken, in de pas van de traagste.
+  const line = bt.blocks.filter((o) => o.side === b.side && o.state === 'ok' && o.line === 'front' && !o.contacts.length && o.cls !== 'cavalry');
+  let minP = progress(b);
+  for (const o of line) minP = Math.min(minP, progress(o));
+  const anyAhead = enemyInFront(bt, b, 40);
+  if (!anyAhead) {
+    const n = nearestEnemy(bt, b);
+    if (n) attack(bt, b, n);
     return;
   }
-  // Voetvolk.
-  if (b.unit === 1 && ai) {
-    const cavClose = enemyNear(10, 'cavalry');
-    const infClose = enemyNear(9, 'infantry');
-    if (cavClose && !infClose && !b.contacts.length) setFormation(b, 'square');
-    else if (b.formation === 'square' && !cavClose) setFormation(b, 'line');
-    if (b.formation === 'square') return;
+  const dir = b.side === 0 ? 1 : -1;
+  const want = minP + BATTLE.lineStep;
+  const tx = dir * want;
+  // Wie te ver voor de linie loopt, wacht.
+  if (progress(b) > want) {
+    if (b.order.kind !== 'none') b.order = { kind: 'none' };
+    b.face = b.side === 0 ? 0 : Math.PI;
+    return;
   }
-  const t = nearestEnemy(bt, b, (o) => o.cls !== 'cavalry' || o.contacts.length > 0) ?? nearestEnemy(bt, b);
+  // Iets naar de vijand toe buigen.
+  const ty = b.homeY + (anyAhead.y - b.homeY) * 0.25;
+  moveIfFar(bt, b, tx + dir * 1.5, ty, b.side === 0 ? 0 : Math.PI);
+}
+
+/** Tweede linie: volgen, aflossen, gaten vullen. */
+function thinkSecond(bt: Battle, b: Block): void {
+  const dir = b.side === 0 ? 1 : -1;
+  const fronts = bt.blocks.filter((o) => o.side === b.side && o.state === 'ok' && o.line === 'front' && o.cls === 'infantry');
+  let partner: Block | null = null;
+  let pd = Infinity;
+  for (const o of fronts) {
+    const d = Math.abs(o.y - b.y) + Math.abs(o.x - b.x) * 0.3;
+    if (d < pd) {
+      pd = d;
+      partner = o;
+    }
+  }
+  // Geen voorste linie meer: zelf de voorste linie worden.
+  if (!partner || pd > 14) {
+    b.line = 'front';
+    return thinkFront(bt, b);
+  }
+  // Aflossen: een vermoeid of gehavend blok vooraan wisselt met ons.
+  const tired = partner.fatigue > BATTLE.reliefFatigue || partner.morale < BATTLE.reliefMorale || partner.men < partner.startMen * BATTLE.reliefMen;
+  const fresh = b.fatigue < 0.3 && b.morale > 0.65 && b.men > b.startMen * 0.5;
+  const ownSide = bt.sides[b.side].ai || partner.stance === 'free';
+  if (partner.contacts.length && tired && fresh && ownSide && !partner.withdraw) {
+    const foe = blockById(bt, partner.primary) ?? blockById(bt, partner.contacts[0]);
+    orderWithdraw(bt, partner, partner.x - dir * 7, partner.y);
+    partner.line = 'second';
+    b.line = 'front';
+    if (foe) attack(bt, b, foe);
+    return;
+  }
+  // Gat vullen: een vijand die door de linie komt of een buur in de flank aanvalt.
+  const breach = nearestEnemy(bt, b, (o) => -progress(o) < progress(b) + 1 || o.contacts.some((id) => { const x = blockById(bt, id); return !!x && x.side === b.side && facingOf(x, o.x, o.y) !== 'front'; }), 8);
+  if (breach) return attack(bt, b, breach);
+  // Volgen op een paar cellen achter de partner.
+  moveIfFar(bt, b, partner.x - dir * 5.5, partner.y, b.side === 0 ? 0 : Math.PI);
+}
+
+/** Reserve: wachten tot er een gat valt of iemand in de flank zit. */
+function thinkReserve(bt: Battle, b: Block): void {
+  const sec = bt.tick / 10;
+  // Iemand valt een eigen blok in de flank of rug aan.
+  for (const o of bt.blocks) {
+    if (o.side === b.side || o.state !== 'ok') continue;
+    for (const id of o.contacts) {
+      const x = blockById(bt, id);
+      if (x && x.side === b.side && facingOf(x, o.x, o.y) !== 'front' && dist(o, b) < 30) return b.cls === 'cavalry' ? flankAttack(bt, b, o) : attack(bt, b, o);
+    }
+  }
+  // Een vijand komt te dichtbij of door de linie.
+  const close = nearestEnemy(bt, b, undefined, 12);
+  if (close) return attack(bt, b, close);
+  // Een gat: vooraan is een blok gevlucht of gesneuveld.
+  const gap = bt.blocks.some((o) => o.side === b.side && o.line === 'front' && (o.state === 'rout' || o.state === 'dead' || o.state === 'fled'));
+  if (gap || sec > 100) {
+    b.line = b.cls === 'cavalry' ? 'flank' : 'second';
+    return;
+  }
+  b.face = b.side === 0 ? 0 : Math.PI;
+}
+
+function thinkCavalry(bt: Battle, b: Block): void {
+  const sec = bt.tick / 10;
+  const defend = bt.sides[b.side].template === 'defend' && sec < 50;
+  // Flankruiters wachten tot de linies elkaar raken (behalve bij een haak).
+  const fighting = bt.blocks.some((o) => o.side === b.side && o.contacts.length && o.cls !== 'cavalry');
+  const hook = bt.sides[b.side].template === 'hook';
+  const exposedArchers = nearestEnemy(bt, b, (o) => isRanged(o) && o.cls !== 'cavalry', 30);
+  if (!fighting && !hook && !exposedArchers && sec < 30 && !enemyNear(bt, b, 14)) return;
+  if (defend && !enemyNear(bt, b, 18)) return;
+  const target =
+    exposedArchers ??
+    nearestEnemy(bt, b, (o) => o.contacts.length > 0 && o.unit !== 1 && o.formation !== 'wall' && o.formation !== 'square') ??
+    nearestEnemy(bt, b, (o) => o.unit !== 1 && o.formation !== 'wall' && o.formation !== 'square') ??
+    nearestEnemy(bt, b);
+  if (!target) return;
+  flankAttack(bt, b, target);
+}
+
+/** Omtrekken: via een punt naast/achter het doelwit, dan inslaan. */
+function flankAttack(bt: Battle, b: Block, target: Block): void {
+  const f = bt.field;
+  const d = dist(b, target);
+  if (d > 9 && !isRanged(target)) {
+    const back = target.face + Math.PI;
+    const sideSign = target.y < f.h / 2 ? -1 : 1;
+    let px = target.x + Math.cos(back) * 6;
+    let py = target.y + sideSign * 7;
+    px = Math.max(2, Math.min(f.w - 3, px));
+    py = Math.max(2, Math.min(f.h - 3, py));
+    if (Math.hypot(px - b.x, py - b.y) > 3 && passableCell(cellAt(f, px, py))) {
+      moveIfFar(bt, b, px, py);
+      return;
+    }
+  }
+  attack(bt, b, target);
+}
+
+function thinkRanged(bt: Battle, b: Block): void {
+  const f = bt.field;
+  const defend = bt.sides[b.side].template === 'defend' && bt.tick < 500;
+  // Wegwezen als vijandelijk voetvolk of ruiters te dichtbij komen.
+  const threat = bt.blocks.find((o) => o.side !== b.side && o.state === 'ok' && !isRanged(o) && dist(o, b) < 6);
+  if (threat && !b.contacts.length) {
+    const away = Math.atan2(b.y - threat.y, b.x - threat.x);
+    const r = b.cls === 'cavalry' ? 9 : 6;
+    const tx = Math.max(1, Math.min(f.w - 2, b.x + Math.cos(away) * r));
+    const ty = Math.max(1, Math.min(f.h - 2, b.y + Math.sin(away) * r));
+    orderMove(bt, b, tx, ty, b.cls === 'cavalry' ? undefined : away + Math.PI);
+    return;
+  }
+  // Pavesen: achter de schildmuur schieten als er vijandelijke schutters zijn.
+  if (canFormation(b, 'wall') && b.eff.shield) {
+    const archers = bt.blocks.some((o) => o.side !== b.side && o.state === 'ok' && isRanged(o) && dist(o, b) < rangeOf(bt, o) + 4);
+    if (archers && b.formation !== 'wall') setFormation(b, 'wall');
+    else if (!archers && b.formation === 'wall') setFormation(b, 'loose');
+  }
+  const t = nearestEnemy(bt, b);
   if (!t) return;
-  if (defend && !enemyNear(14)) {
-    // Verdedigen: blijven staan op een goede plek (bos of heuvel als het kan).
-    return;
-  }
-  if (b.order.kind === 'attack' && b.order.target === t.id) return;
-  orderAttack(bt, b, t);
-  // In bos zonder formatie: kolom is sneller om te naderen.
-  if (ai && cellAt(f, b.x, b.y) === C.Forest && Math.hypot(t.x - b.x, t.y - b.y) > 15) setFormation(b, 'column');
-  else if (ai && b.formation === 'column' && Math.hypot(t.x - b.x, t.y - b.y) < 12) setFormation(b, 'line');
+  if (dist(t, b) > rangeOf(bt, b) * 0.9) {
+    if (defend && !enemyNear(bt, b, rangeOf(bt, b) * 1.6)) return;
+    attack(bt, b, t);
+  } else if (b.order.kind !== 'attack' || b.order.target !== t.id) b.order = { kind: 'attack', target: t.id };
 }
 
 /** Alle blokken van een kant laten aanvallen (knop 'Ten aanval'). */
@@ -250,7 +446,7 @@ export function allAttack(bt: Battle, side: number): void {
   for (const b of bt.blocks) {
     if (b.side !== side || b.state !== 'ok') continue;
     b.stance = 'free';
-    if (b.order.kind === 'move') b.order = { kind: 'none' };
+    if (b.order.kind === 'move' && !b.withdraw) b.order = { kind: 'none' };
   }
 }
 

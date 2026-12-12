@@ -1,9 +1,11 @@
 /** Tekent een veldslag: terrein, blokken met figuurtjes, pijlen en selectie. */
-import { BATTLE } from '../config/balance';
+import { BATTLE, UNIT_IDS } from '../config/balance';
 import { Battle, Block, C, alive, blockById, formationOf, isRanged, rangeOf, ranksOf, sizeOf, visibleTo } from '../battle/core';
 import { chargeColor, drawUnitGlyph, rgb } from './icons';
 
 const PX = 10;
+
+const ROLE_TAG: Record<string, string> = { front: 'I', second: 'II', reserve: 'R', flank: 'F', skirm: 'S' };
 
 function hash(x: number, y: number): number {
   let h = (x * 374761393 + y * 668265263) | 0;
@@ -318,6 +320,45 @@ export class BattleView {
       ctx.lineTo(D / 2 + cs * 0.2, cs * 0.5);
       ctx.fill();
     }
+    // Schildmuur: schilden langs het front. Pieken/speren steken naar voren.
+    if (!dead && !rout && b.men >= 1) {
+      const n = Math.max(3, Math.min(14, Math.round(W / (cs * 0.9))));
+      const sp = W / n;
+      if (b.formation === 'wall' && b.eff.shield) {
+        ctx.fillStyle = rgb(color, 1.15);
+        ctx.strokeStyle = 'rgba(20,15,10,0.85)';
+        ctx.lineWidth = 1;
+        for (let k = 0; k < n; k++) {
+          const py = -W / 2 + (k + 0.5) * sp;
+          ctx.beginPath();
+          ctx.ellipse(D / 2 + cs * 0.15, py, cs * 0.22, sp * 0.48, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+        }
+      }
+      const spear = UNIT_IDS[b.unit] === 'spear' || (UNIT_IDS[b.unit] === 'militia' && b.eff.pike);
+      if (spear || b.eff.pike) {
+        const len = cs * (b.eff.pike ? 1.6 : 0.9) * (b.formation === 'wall' ? 1 : 0.7);
+        ctx.strokeStyle = 'rgba(225,215,190,0.85)';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        for (let k = 0; k < n; k++) {
+          const py = -W / 2 + (k + 0.5) * sp;
+          ctx.moveTo(D / 2 - cs * 0.2, py);
+          ctx.lineTo(D / 2 + len, py);
+        }
+        ctx.stroke();
+      }
+    }
+    if (b.formation === 'wedge' && !dead && !rout) {
+      ctx.strokeStyle = rgb(color, 1.35);
+      ctx.lineWidth = Math.max(1.5, cs * 0.2);
+      ctx.beginPath();
+      ctx.moveTo(-D / 2, -W / 2);
+      ctx.lineTo(D / 2 + cs * 0.8, 0);
+      ctx.lineTo(-D / 2, W / 2);
+      ctx.stroke();
+    }
     if (b.formation === 'square' && !dead) {
       ctx.strokeStyle = rgb(color, 1.35);
       ctx.lineWidth = Math.max(2, cs * 0.25);
@@ -372,6 +413,25 @@ export class BattleView {
     const label = `${Math.ceil(b.men)}`;
     ctx.strokeText(label, sx, sy + ir + 2);
     ctx.fillText(label, sx, sy + ir + 2);
+    // Positie in de slagorde, formatie wisselen.
+    if (!rout) {
+      const tag = ROLE_TAG[b.line];
+      ctx.font = 'bold 9px Georgia, serif';
+      const tw = ctx.measureText(tag).width + 6;
+      const tx = sx - ir - tw - 1;
+      ctx.fillStyle = 'rgba(20,15,10,0.75)';
+      ctx.fillRect(tx, sy - ir, tw, 11);
+      ctx.fillStyle = '#e8d9b0';
+      ctx.textAlign = 'center';
+      ctx.fillText(tag, tx + tw / 2, sy - ir + 1);
+      if (b.reform > 0) {
+        ctx.strokeStyle = '#f2c94c';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(sx, sy, ir + 3, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * (1 - b.reform / BATTLE.reformSlowTicks));
+        ctx.stroke();
+      }
+    }
     if (rout) {
       ctx.fillStyle = '#ffffff';
       ctx.fillRect(sx + ir - 1, sy - ir - 14, 1.5, 12);

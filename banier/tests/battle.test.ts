@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { T, U, UNIT_COUNT } from '../src/config/balance';
 import { Rng } from '../src/core/rng';
 import { battleThink, chooseTemplate, deploy } from '../src/battle/ai';
-import { Battle, Block, C, battleTick, findCellPath, gapBetween, makeBlock, makeField, sideMen } from '../src/battle/core';
+import { Battle, Block, C, battleTick, canFormation, findCellPath, gapBetween, makeBlock, makeField, setFormation, sideMen } from '../src/battle/core';
 import { applyResult, autoResolve, createBattle, fieldFromMap, runToEnd } from '../src/battle/resolve';
 import { createArmy, tickCombat, buildGrid } from '../src/sim/armies';
 import { effUnit } from '../src/sim/doctrine';
@@ -68,6 +68,18 @@ function army(units: Partial<Record<number, number>>, side: 0 | 1, bt: Battle): 
     const k = Math.max(1, Math.round((n as number) / size));
     for (let q = 0; q < k; q++) add(bt, side, Number(u), (n as number) / k, 0, 0, 0);
   }
+}
+
+function fightStart(a: Partial<Record<number, number>>, b: Partial<Record<number, number>>): Battle {
+  const bt = blank();
+  bt.phase = 'deploy';
+  army(a, 0, bt);
+  army(b, 1, bt);
+  for (const x of bt.blocks) x.stance = 'free';
+  deploy(bt, 0, 'line');
+  deploy(bt, 1, chooseTemplate(bt, 1));
+  bt.phase = 'fight';
+  return bt;
 }
 
 function fight(a: Partial<Record<number, number>>, b: Partial<Record<number, number>>, field?: (bt: Battle) => void): Battle {
@@ -300,5 +312,128 @@ describe('veldslag op de kaart', () => {
     expect(Math.abs(Math.log((ratio(led) + 0.1) / (ratio(auto) + 0.1)))).toBeLessThan(1);
     void applyResult;
     void UNIT_COUNT;
+  });
+});
+
+describe('linies, schildmuur en duwen', () => {
+  it('een schildmuur stopt een charge van voren beter dan een linie, en houdt pijlen tegen', () => {
+    const charge = (wall: boolean) => {
+      const bt = blank();
+      const k = add(bt, 0, U.knight, 20, 18, 25, 0);
+      const d = add(bt, 1, U.sword, 40, 30, 25, Math.PI);
+      add(bt, 1, U.militia, 10, 70, 45, Math.PI);
+      if (wall) setFormation(d, 'wall', true);
+      k.order = { kind: 'attack', target: d.id };
+      k.path = findCellPath(bt.field, k.x, k.y, d.x, d.y, k.cls);
+      for (let t = 0; t < 70; t++) battleTick(bt);
+      return { dLost: 40 - d.men, kLost: 20 - k.men };
+    };
+    const line = charge(false);
+    const wall = charge(true);
+    expect(wall.dLost).toBeLessThan(line.dLost * 0.6);
+    expect(wall.kLost).toBeGreaterThan(line.kLost);
+    const arrows = (wall: boolean) => {
+      const bt = blank();
+      add(bt, 0, U.archer, 30, 20, 25, 0);
+      const d = add(bt, 1, U.spear, 40, 34, 25, Math.PI);
+      if (wall) setFormation(d, 'wall', true);
+      for (let t = 0; t < 100; t++) battleTick(bt);
+      return 40 - d.men;
+    };
+    expect(arrows(true)).toBeLessThan(arrows(false) * 0.6);
+  });
+
+  it('een schildmuur is zwak in de flank', () => {
+    const r = (wall: boolean) =>
+      melee((bt) => {
+        const d = add(bt, 1, U.spear, 40, 30, 25, 0);
+        if (wall) setFormation(d, 'wall', true);
+        return [add(bt, 0, U.sword, 40, 30, 31, -Math.PI / 2), d];
+      }).lostB;
+    expect(r(true)).toBeGreaterThan(r(false));
+  });
+
+  it('alleen blokken met schild of pieken kunnen een schildmuur vormen', () => {
+    const bt = blank();
+    expect(canFormation(add(bt, 0, U.spear, 40, 10, 10, 0), 'wall')).toBe(true);
+    expect(canFormation(add(bt, 0, U.sword, 40, 10, 20, 0, 1), 'wall')).toBe(false); // tweehanders
+    expect(canFormation(add(bt, 0, U.spear, 40, 10, 30, 0, 1), 'wall')).toBe(true); // pikenhaag
+    expect(canFormation(add(bt, 0, U.knight, 20, 10, 40, 0), 'wall')).toBe(false);
+    expect(canFormation(add(bt, 0, U.militia, 40, 20, 10, 0), 'wall')).toBe(false);
+    expect(canFormation(add(bt, 0, U.militia, 40, 20, 20, 0, 2), 'wall')).toBe(true); // schilden
+  });
+
+  it('formatie wisselen kost tijd en maakt kwetsbaar', () => {
+    const bt = blank();
+    const b = add(bt, 0, U.spear, 40, 20, 25, 0);
+    setFormation(b, 'wall');
+    expect(b.reform).toBeGreaterThan(0);
+    b.order = { kind: 'move', x: 40, y: 25 };
+    const x0 = b.x;
+    battleTick(bt);
+    expect(b.x).toBe(x0);
+  });
+
+  it('wie duidelijk wint, duwt de vijand terug', () => {
+    const bt = blank();
+    const a = add(bt, 0, U.sword, 40, 24, 25, 0);
+    const d = add(bt, 1, U.levy, 40, 30, 25, Math.PI);
+    for (let k = 0; k < 400 && gapBetween(a, d) > 0.2; k++) a.x += 0.02;
+    const x0 = d.x;
+    for (let t = 0; t < 30; t++) battleTick(bt);
+    expect(d.x).toBeGreaterThan(x0 + 0.2);
+  });
+
+  it('steun van een blok erachter scheelt moraal', () => {
+    const r = (support: boolean) => {
+      const bt = blank();
+      const a = add(bt, 0, U.sword, 40, 24, 25, 0);
+      const d = add(bt, 1, U.militia, 40, 30, 25, Math.PI);
+      for (let k = 0; k < 400 && gapBetween(a, d) > 0.2; k++) d.x -= 0.02;
+      if (support) add(bt, 1, U.militia, 40, d.x + 4, 25, Math.PI);
+      for (let t = 0; t < 30; t++) battleTick(bt);
+      return d.morale;
+    };
+    expect(r(true)).toBeGreaterThan(r(false) + 0.03);
+  });
+
+  it('de tweede linie lost een vermoeid blok vooraan af', () => {
+    const bt = blank();
+    const foe = add(bt, 1, U.sword, 40, 30, 25, Math.PI);
+    foe.stance = 'free';
+    const f = add(bt, 0, U.spear, 40, 24, 25, 0);
+    for (let k = 0; k < 400 && gapBetween(f, foe) > 0.2; k++) f.x += 0.02;
+    const s2 = add(bt, 0, U.spear, 40, f.x - 6, 25, 0);
+    f.line = 'front';
+    s2.line = 'second';
+    f.stance = s2.stance = 'free';
+    f.fatigue = 0.8;
+    for (let t = 0; t < 120; t++) {
+      battleThink(bt);
+      battleTick(bt);
+    }
+    expect(s2.line).toBe('front');
+    expect(f.line).toBe('second');
+    expect(s2.contacts).toContain(foe.id);
+  });
+
+  it('de voorste linie rukt samen op', () => {
+    const bt = fightStart({ [U.spear]: 160, [U.sword]: 160 }, { [U.archer]: 30 });
+    for (let t = 0; t < 60; t++) {
+      battleThink(bt);
+      battleTick(bt);
+    }
+    const front = bt.blocks.filter((b) => b.side === 0 && b.line === 'front' && b.state === 'ok');
+    expect(front.length).toBeGreaterThan(2);
+    const xs = front.map((b) => b.x);
+    expect(Math.max(...xs) - Math.min(...xs)).toBeLessThan(4.5);
+  });
+
+  it('AI-huizen krijgen bij de start uitrusting naar hun cultuur', async () => {
+    const { newGame } = await import('../src/sim/sim');
+    const s = newGame({ seed: 7, factions: 6, difficulty: 'normaal', mapType: Object.keys((await import('../src/config/balance')).MAP_TYPES)[0], width: 160, height: 100, playerId: 1 });
+    expect(s.factions[1].variants.every((v) => v === 0)).toBe(true);
+    const changed = s.factions.filter((f) => f.ai && f.variants.some((v) => v > 0)).length;
+    expect(changed).toBeGreaterThan(0);
   });
 });

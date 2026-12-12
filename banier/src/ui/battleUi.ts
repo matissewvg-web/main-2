@@ -4,7 +4,7 @@
  */
 import { BATTLE, CULTURES, UNITS, UNIT_COUNT, UNIT_IDS } from '../config/balance';
 import { TEMPLATES, Template, allAttack, battleThink, deploy } from '../battle/ai';
-import { Battle, Block, C, Formation, alive, battleTick, cellAt, isRanged, nearestPassable, orderAttack, orderMove, orderRetreat, passableCell, setFormation, sideMen, sideMorale, visibleTo } from '../battle/core';
+import { Battle, Block, C, Formation, LINE_ROLES, LineRole, alive, battleTick, canFormation, cellAt, isRanged, nearestPassable, orderAttack, orderMove, orderRetreat, orderWithdraw, passableCell, setFormation, sideMen, sideMorale, supported, visibleTo } from '../battle/core';
 import { BattleSummary, applyResult, pendingArmies, placeName } from '../battle/resolve';
 import { tr } from '../i18n';
 import { BattleView } from '../render/battle';
@@ -24,10 +24,14 @@ function compOf(armies: Army[]): number[] {
   return c;
 }
 
-function compChips(c: number[], hidden = false): string {
+function compChips(c: number[], hidden = false, variants?: number[]): string {
   if (hidden) return `<span class="muted">${tr('Samenstelling onbekend: geen verkenners', 'Composition unknown: no scouts')}</span>`;
   return c
-    .map((n, u) => (n >= 1 ? `<span class="bchip">${unitImg(u)}<b>${Math.round(n)}</b> ${esc(UNITS[UNIT_IDS[u]].name)}</span>` : ''))
+    .map((n, u) => {
+      if (n < 1) return '';
+      const v = variants?.[u] ?? 0;
+      return `<span class="bchip">${unitImg(u)}<b>${Math.round(n)}</b> ${esc(UNITS[UNIT_IDS[u]].name)}${v ? ` <small class="muted">· ${esc(variantName(u, v))}</small>` : ''}</span>`;
+    })
     .join('');
 }
 
@@ -48,7 +52,23 @@ const FORM: [Formation, string, string, string, string, string][] = [
   ['column', 'Kolom', 'Column', 'up', 'Smal en 35% sneller, maar zwak in een gevecht.', 'Narrow and 35% faster, but weak in a fight.'],
   ['square', 'Kring', 'Square', 'shield', 'Alleen voetvolk: geen flanken, stopt ruiters, kan niet bewegen.', 'Infantry only: no flanks, stops cavalry, cannot move.'],
   ['loose', 'Los', 'Loose', 'split', 'Verspreid: pijlen doen 45% minder, zwakker in de melee.', 'Spread out: arrows deal 45% less, weaker in melee.'],
+  ['wall', 'Schildmuur', 'Shield wall', 'wall', 'Alleen met schild of piek: stopt charges en pijlen van voren, traag en zwak in de flank.', 'Shield or pike only: stops charges and arrows from the front, slow and weak in the flank.'],
+  ['wedge', 'Wig', 'Wedge', 'up', 'Diep en snel: harde charge en doorbraak van voren, kwetsbaar opzij.', 'Deep and fast: hard charge and breakthrough from the front, vulnerable at the sides.'],
 ];
+const ROLE_NAME: Record<LineRole, [string, string, string]> = {
+  front: ['I', 'Voorste linie', 'Front line'],
+  second: ['II', 'Tweede linie', 'Second line'],
+  reserve: ['R', 'Reserve', 'Reserve'],
+  flank: ['F', 'Flank', 'Flank'],
+  skirm: ['S', 'Schutters', 'Skirmishers'],
+};
+const ROLE_DESC: Record<LineRole, [string, string]> = {
+  front: ['Rukt samen op en houdt de linie.', 'Advances together and holds the line.'],
+  second: ['Volgt de voorste linie, lost vermoeide blokken af en dicht gaten.', 'Follows the front line, relieves tired blocks and plugs gaps.'],
+  reserve: ['Blijft achter en grijpt in als de vijand doorbreekt of omtrekt.', 'Stays back and steps in when the enemy breaks through or flanks.'],
+  flank: ['Ruiters: wachten tot de linies vechten en vallen dan flank of schutters aan.', 'Cavalry: wait until the lines fight, then hit flanks or archers.'],
+  skirm: ['Schutters: schieten achter de linie en wijken voor gevaar.', 'Shooters: fire from behind the line and fall back from danger.'],
+};
 
 /** Keuzevenster: leiden of automatisch. */
 export function battlePromptHtml(s: GameState, p: PendingBattle): string {
@@ -67,12 +87,12 @@ export function battlePromptHtml(s: GameState, p: PendingBattle): string {
       <div class="vside"><h3><span class="sw" style="background:rgb(${fo.color.join(',')})"></span>${esc(fo.name)}</h3>
         <div class="vnum">${n(co)} <small>${tr('man', 'men')}</small></div>
         <div class="muted small">${esc(cultureName(fo.culture))}</div>
-        <div class="bchips">${compChips(co)}</div></div>
+        <div class="bchips">${compChips(co, false, fo.variants)}</div></div>
       <div class="vmid">VS<small>${ratio >= 1 ? '×' + ratio.toFixed(1) : '×' + (1 / ratio).toFixed(1) + ' ' + tr('tegen jou', 'against you')}</small></div>
       <div class="vside"><h3><span class="sw" style="background:rgb(${fe.color.join(',')})"></span>${esc(fe.name)}</h3>
         <div class="vnum">${scouts ? n(ce) : '~' + Math.round(n(ce) / 25) * 25} <small>${tr('man', 'men')}</small></div>
         <div class="muted small">${esc(cultureName(fe.culture))}: ${esc(cultureDesc(fe.culture))}</div>
-        <div class="bchips">${compChips(ce, !scouts)}</div></div>
+        <div class="bchips">${compChips(ce, !scouts, fe?.variants)}</div></div>
     </div>
     <div class="row center">
       <button class="big good" data-action="battle-lead">${ic('flag')} ${tr('Zelf leiden', 'Lead it yourself')}</button>
@@ -139,8 +159,8 @@ export class BattleController {
     $('hud').classList.add('hidden');
     this.root.innerHTML = `<div id="btop"></div><div id="binfo"></div><div id="bbar"></div><div id="bresult" class="overlay hidden"></div><div id="bhelp"></div>`;
     $('bhelp').innerHTML = tr(
-      '<b>Klik</b> selecteren · <b>sleep</b> kader · <b>rechtsklik</b> bewegen / aanvallen · <b>rechtsklik + slepen</b> richting · <b>spatie</b> pauze · <b>1-4</b> formatie · <b>A</b> alle blokken vrij',
-      '<b>Click</b> select · <b>drag</b> box · <b>right-click</b> move / attack · <b>right-click + drag</b> facing · <b>space</b> pause · <b>1-4</b> formation · <b>A</b> all blocks free',
+      '<b>Klik</b> selecteren · <b>sleep</b> kader · <b>rechtsklik</b> bewegen / aanvallen · <b>rechtsklik + slepen</b> richting · <b>spatie</b> pauze · <b>1-6</b> formatie · <b>W</b> terugvallen · <b>A</b> alle blokken vrij',
+      '<b>Click</b> select · <b>drag</b> box · <b>right-click</b> move / attack · <b>right-click + drag</b> facing · <b>space</b> pause · <b>1-6</b> formation · <b>W</b> fall back · <b>A</b> all blocks free',
     );
     this.renderHud(true);
   }
@@ -252,17 +272,24 @@ export class BattleController {
       if (sel.length) {
         const f0 = sel[0].formation;
         const st0 = sel[0].stance;
-        html += `<div class="bgroup"><span class="blabel">${tr('Formatie', 'Formation')} (1-4)</span><div class="seg">${FORM.map(
+        html += `<div class="bgroup"><span class="blabel">${tr('Formatie', 'Formation')} (1-6)</span><div class="seg">${FORM.map(
           ([f, nl, en, icon, dnl, den], k) => {
-            const ok = sel.some((b) => b.cls !== 'siege' && (f !== 'square' || b.cls === 'infantry'));
+            const ok = sel.some((b) => canFormation(b, f));
             return `<button class="${sel.every((b) => b.formation === f) || (sel.length === 1 && f0 === f) ? 'on' : ''}" data-action="b-form:${f}" ${ok ? '' : 'disabled'} title="${esc(`${k + 1}: ${tr(dnl, den)}`)}">${ic(icon)} ${tr(nl, en)}</button>`;
           },
         ).join('')}</div></div>
         <div class="bgroup"><span class="blabel">${tr('Houding', 'Stance')}</span><div class="seg">
           <button class="${sel.every((b) => b.stance === 'hold') || st0 === 'hold' ? 'on' : ''}" data-action="b-stance:hold" title="${tr('Blijft staan en vecht alleen wat het raakt. Jij geeft de bevelen. (H)', 'Stays put and fights only what touches it. You give the orders. (H)')}">${ic('shield')} ${tr('Houden', 'Hold')}</button>
           <button class="${sel.every((b) => b.stance === 'free') || st0 === 'free' ? 'on' : ''}" data-action="b-stance:free" title="${tr('De slag-AI kiest zelf doelen voor dit blok. (F)', 'The battle AI picks targets for this block. (F)')}">${ic('swords')} ${tr('Vrij', 'Free')}</button>
-        </div></div>`;
+        </div></div>
+        <div class="bgroup"><span class="blabel">${tr('Positie', 'Position')}</span><div class="seg">${LINE_ROLES.map(
+          (r) => `<button class="${sel.every((b) => b.line === r) ? 'on' : ''}" data-action="b-role:${r}" title="${esc(`${tr(ROLE_NAME[r][1], ROLE_NAME[r][2])}: ${tr(ROLE_DESC[r][0], ROLE_DESC[r][1])}`)}">${ROLE_NAME[r][0]}</button>`,
+        ).join('')}</div>
+          <button data-action="b-withdraw" title="${tr('Zes stappen achteruit met het gezicht naar de vijand. Vecht slechter tijdens het terugvallen. (W)', 'Six steps back while facing the enemy. Fights worse while falling back. (W)')}">${ic('arrowL')} ${tr('Terugvallen', 'Fall back')}</button></div>`;
       } else html += `<div class="bgroup"><span class="blabel muted">${tr('Selecteer blokken voor formatie en houding.', 'Select blocks for formation and stance.')}</span></div>`;
+      html += `<div class="bgroup"><span class="blabel">${tr('Linies', 'Lines')}</span><div class="seg">${LINE_ROLES.map(
+        (r) => `<button data-action="b-line:${r}" title="${esc(`${tr('Selecteer', 'Select')}: ${tr(ROLE_NAME[r][1], ROLE_NAME[r][2])}`)}">${ROLE_NAME[r][0]}</button>`,
+      ).join('')}</div></div>`;
       html += `<div class="bgroup"><span class="blabel">${tr('Leger', 'Army')}</span>
         <button data-action="b-all" title="${tr('Alle blokken op vrij: de slag-AI valt aan (A)', 'All blocks free: the battle AI attacks (A)')}">${ic('swords')} ${tr('Alle blokken: aanval', 'All blocks: attack')}</button>
         <button class="danger" data-action="b-retreat" title="${tr('Het hele leger verlaat het veld. Minder verliezen dan een vlucht, maar de vijand wint.', 'The whole army leaves the field. Fewer losses than a rout, but the enemy wins.')}">${ic('arrowL')} ${tr('Terugtrekken', 'Retreat')}</button></div>`;
@@ -289,7 +316,11 @@ export class BattleController {
         <div class="stat"><span>${ic('fire')}${tr('Vermoeid', 'Fatigue')}</span>${barH(b.fatigue, b.fatigue > 0.6 ? 'bad' : b.fatigue > 0.3 ? 'mid' : 'good')}<b>${Math.round(b.fatigue * 100)}%</b></div>
         ${isRanged(b) ? `<div class="stat"><span>${ic('sortie')}${tr('Munitie', 'Ammo')}</span>${barH(b.ammo / BATTLE.ammo, b.ammo > 10 ? 'good' : 'bad')}<b>${b.ammo}</b></div>` : ''}
         <div class="kv"><span>${ic(fm[3])}${tr('Formatie', 'Formation')}</span><b>${tr(fm[1], fm[2])}</b></div>
+        <div class="kv"><span>${ic('flag')}${tr('Positie', 'Position')}</span><b>${tr(ROLE_NAME[b.line][1], ROLE_NAME[b.line][2])}</b></div>
         <div class="kv"><span>${ic('map')}${tr('Terrein', 'Terrain')}</span><b>${terrain}</b></div>
+        ${b.reform > 0 ? `<p class="chip">${ic('auto')}${tr('Formatie wisselen…', 'Changing formation…')}</p>` : ''}
+        ${b.withdraw ? `<p class="chip">${ic('arrowL')}${tr('Valt terug', 'Falling back')}</p>` : ''}
+        ${b.state === 'ok' && bt.phase === 'fight' && supported(bt, b) ? `<p class="chip good">${ic('shield')}${tr('Gesteund van achteren', 'Supported from behind')}</p>` : ''}
         ${b.flanked > 0 ? `<p class="chip bad">${ic('fire')}${tr('In de flank aangevallen!', 'Attacked in the flank!')}</p>` : ''}
         ${b.charge > 0 ? `<p class="chip good">${ic('swords')}Charge!</p>` : ''}
       </div>`;
@@ -330,6 +361,25 @@ export class BattleController {
         break;
       case 'b-form':
         for (const b of this.selected()) setFormation(b, arg as Formation);
+        break;
+      case 'b-role':
+        for (const b of this.selected()) b.line = arg as LineRole;
+        break;
+      case 'b-line':
+        this.sel.clear();
+        for (const b of bt.blocks) if (b.side === 0 && b.state === 'ok' && b.line === arg) this.sel.add(b.id);
+        break;
+      case 'b-withdraw':
+        for (const b of this.selected()) {
+          const f = bt.field;
+          const tx = Math.max(0.5, Math.min(f.w - 0.5, b.x - Math.cos(b.face) * 6));
+          const ty = Math.max(0.5, Math.min(f.h - 0.5, b.y - Math.sin(b.face) * 6));
+          const i = nearestPassable(f, Math.floor(ty) * f.w + Math.floor(tx));
+          const ok = passableCell(f.cells[Math.floor(ty) * f.w + Math.floor(tx)]);
+          orderWithdraw(bt, b, ok ? tx : (i % f.w) + 0.5, ok ? ty : Math.floor(i / f.w) + 0.5);
+          b.auto = false;
+          b.stance = 'hold';
+        }
         break;
       case 'b-stance':
         for (const b of this.selected()) {
@@ -492,7 +542,8 @@ export class BattleController {
       e.preventDefault();
       if (bt.phase === 'deploy') this.start();
       else this.action('b-speed', '0');
-    } else if (k >= '1' && k <= '4') this.action('b-form', FORM[Number(k) - 1][0]);
+    } else if (k >= '1' && k <= '6') this.action('b-form', FORM[Number(k) - 1][0]);
+    else if (k === 'w' && bt.phase === 'fight') this.action('b-withdraw', '');
     else if (k === 'a') this.action('b-all', '');
     else if (k === 'h') this.action('b-stance', 'hold');
     else if (k === 'f') this.action('b-stance', 'free');
