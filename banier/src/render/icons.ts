@@ -256,6 +256,7 @@ const BUILDING_BG: Partial<Record<BuildingType, string>> = {
   tower: '#8d867c',
   castle: '#77716a',
   granary: '#b0874e',
+  harbour: '#4f7fa8',
 };
 
 /** Gebouwicoon: gekleurd blokje met een eenvoudig symbool. */
@@ -374,6 +375,19 @@ export function drawBuilding(ctx: CanvasRenderingContext2D, type: BuildingType, 
         ctx.moveTo(x + Math.cos(a) * 3 * u, y + Math.sin(a) * 3 * u);
         ctx.lineTo(x - Math.cos(a) * 3 * u, y - Math.sin(a) * 3 * u);
       }
+      ctx.stroke();
+      break;
+    case 'harbour':
+      // Anker.
+      ctx.beginPath();
+      ctx.arc(x, y - 2.6 * u, 0.9 * u, 0, Math.PI * 2);
+      ctx.moveTo(x, y - 1.7 * u);
+      ctx.lineTo(x, y + 3 * u);
+      ctx.moveTo(x - 2 * u, y - 0.8 * u);
+      ctx.lineTo(x + 2 * u, y - 0.8 * u);
+      ctx.moveTo(x - 3 * u, y + 1 * u);
+      ctx.quadraticCurveTo(x - 2.5 * u, y + 3.2 * u, x, y + 3 * u);
+      ctx.quadraticCurveTo(x + 2.5 * u, y + 3.2 * u, x + 3 * u, y + 1 * u);
       ctx.stroke();
       break;
     case 'granary':

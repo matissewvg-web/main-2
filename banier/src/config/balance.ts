@@ -167,12 +167,26 @@ export const MAPGEN = {
 };
 
 /** Kaarttypes: overschrijven delen van MAPGEN. */
-export const MAP_TYPES: Record<string, { name: string; description: string; over: Partial<typeof MAPGEN> & { warp?: number; ridge?: number } }> = {
+export type MapShape = 'continent' | 'archipel' | 'binnenzee' | 'zeestraat' | 'kust';
+export type Climate = 'gematigd' | 'noord' | 'zuid' | 'herfst';
+export interface MapTypeDef {
+  name: string;
+  description: string;
+  shape?: MapShape;
+  climate?: Climate;
+  over: Partial<typeof MAPGEN> & { warp?: number; ridge?: number };
+}
+export const MAP_TYPES: Record<string, MapTypeDef> = {
   continent: { name: 'Vasteland', description: 'Eén groot land met kusten, rivieren en bergketens.', over: {} },
   rivierland: { name: 'Rivierland', description: 'Vlak en nat: veel rivieren, moerassen en meren. Doorwaadbare plaatsen zijn goud waard.', over: { riverCount: 24, swampMoisture: 0.74, swampMaxHeight: 0.5, hillLevel: 0.86, mountainLevel: 0.95, lakes: 12, fordSpacing: 18, ridge: 0.25 } },
   hooglanden: { name: 'Hooglanden', description: 'Ruige bergketens met passen en dalen. Verdedigers hebben het makkelijk.', over: { hillLevel: 0.66, mountainLevel: 0.84, riverCount: 10, forestMoisture: 0.58, lakes: 5, ridge: 0.75 } },
-  heide: { name: 'Heide en bos', description: 'Droge heide en grote bossen: snel ruiterland naast trage wouden.', over: { heathMoisture: 0.42, forestMoisture: 0.56, swampMoisture: 0.95, riverCount: 9, lakes: 4 } },
-  willekeurig: { name: 'Willekeurig', description: 'Elke seed een andere wereld: zeeniveau, bergen, bossen, rivieren en meren worden gedobbeld.', over: {} },
+  heide: { name: 'Heide en bos', description: 'Droge heide en grote bossen: snel ruiterland naast trage wouden.', climate: 'herfst', over: { heathMoisture: 0.42, forestMoisture: 0.56, swampMoisture: 0.95, riverCount: 9, lakes: 4 } },
+  archipel: { name: 'Eilandenrijk', description: 'Grote en kleine eilanden. Zonder haven en vloot kom je nergens: oorlog wordt over zee gevoerd.', shape: 'archipel', over: { seaLevel: 0.5, riverCount: 6, lakes: 2, warp: 34 } },
+  binnenzee: { name: 'Binnenzee', description: 'Land rond een grote zee in het midden. Wie de zee beheerst, kan overal landen.', shape: 'binnenzee', climate: 'zuid', over: { seaLevel: 0.3, riverCount: 12, lakes: 3, heathMoisture: 0.32, forestMoisture: 0.68 } },
+  zeestraat: { name: 'Twee rijken', description: 'Twee landmassa\'s, gescheiden door een zeestraat met één smalle landengte.', shape: 'zeestraat', over: { seaLevel: 0.26, riverCount: 12 } },
+  noorden: { name: 'Het Noorden', description: 'Koud en ruig: fjordkusten, sneeuw op de toppen, dennenwouden en veel eilanden langs de kust.', shape: 'kust', climate: 'noord', over: { forestMoisture: 0.5, hillLevel: 0.74, mountainLevel: 0.9, heathMoisture: 0.25, swampMoisture: 0.8, lakes: 10, warp: 40, ridge: 0.65 } },
+  steppe: { name: 'Zuiderse steppe', description: 'Droog en open: heide, weinig bos en lange rivieren. Ruiters heersen hier.', climate: 'zuid', over: { heathMoisture: 0.55, heathMaxHeight: 0.8, forestMoisture: 0.8, swampMoisture: 0.97, riverCount: 10, lakes: 3, seaLevel: 0.18 } },
+  willekeurig: { name: 'Willekeurig', description: 'Elke seed een andere wereld: vorm, klimaat, zeeniveau, bergen, bossen, rivieren en meren worden gedobbeld.', over: {} },
 };
 
 export const RESOURCE = {
@@ -294,7 +308,8 @@ export type BuildingType =
   | 'siegeworks'
   | 'tower'
   | 'castle'
-  | 'granary';
+  | 'granary'
+  | 'harbour';
 
 /** Terreinregels; de code in sim/buildings.ts voert ze uit. */
 export type PlacementRule =
@@ -307,6 +322,7 @@ export type PlacementRule =
   | 'inTown'
   | 'plainsOrRiver'
   | 'nearWater'
+  | 'coast'
   | 'land';
 
 export interface BuildingDef {
@@ -337,7 +353,34 @@ export const BUILDINGS: Record<BuildingType, BuildingDef> = {
   siegeworks: { name: 'Belegeringswerkplaats', cost: { wood: 200, stone: 60, gold: 120 }, buildTime: 20, rule: 'inTown', usesSlot: true, hp: 220, description: 'Stormram en trebuchet. Alleen in een stad.' },
   tower: { name: 'Wachttoren', cost: { wood: 60, stone: 40 }, buildTime: 10, rule: 'land', usesSlot: false, hp: 300, description: 'Zicht, kleine verdedigingsbonus en invloed.' },
   granary: { name: 'Voorraadschuur', cost: { wood: 80, stone: 20, gold: 30 }, buildTime: 10, rule: 'land', usesSlot: false, hp: 220, description: 'Bevoorradingspunt: verlengt de bevoorrading naar het front, legers vlakbij herstellen sneller.' },
+  harbour: { name: 'Haven', cost: { wood: 150, stone: 40, gold: 70 }, buildTime: 16, rule: 'coast', produces: { gold: 0.6 }, usesSlot: true, hp: 240, description: 'Aan zee. Je legers kunnen inschepen en over zee varen; hier bouw je oorlogsschepen. Wat goud uit visserij en handel (niet als een vijandelijke vloot de haven blokkeert).' },
   castle: { name: 'Burcht', cost: { wood: 150, stone: 250, gold: 150 }, buildTime: 30, rule: 'land', usesSlot: false, hp: 1500, description: 'Garnizoen, grote verdedigingsbonus en invloed. Alleen in te nemen met belegering.' },
+};
+
+/**
+ * Zee: met een haven mogen legers over water varen (inschepen kost tijd).
+ * Oorlogsschepen vormen vloten die vijandelijke vloten en ingescheepte legers aanvallen.
+ */
+export const NAVAL = {
+  /** Bewegingskost van een watertegel voor een ingescheept leger (vlakte = 1). */
+  seaCost: 0.7,
+  /** Extra kost bij in- of ontschepen. */
+  embarkCost: 4,
+  /** Een leger dat vanaf zee aanvalt, doet maar zoveel schade (landing). */
+  landingMult: 0.6,
+  ship: { name: 'Oorlogsschip', cost: { wood: 140, iron: 20, gold: 90 } as Cost, buildTime: 22, hp: 100, attack: 7 },
+  maxQueue: 5,
+  /** Tegels per seconde. */
+  fleetSpeed: 2.6,
+  engageRange: 3,
+  /** Soldaten per schip per seconde die een vloot doodt van een ingescheept leger. */
+  killPerShip: 1.6,
+  /** Schade (hp per seconde) die een ingescheept leger per 100 man terugdoet. */
+  armyHitBack: 6,
+  blockadeRadius: 6,
+  /** Herstel per seconde (hp) voor een vloot vlak bij een eigen haven. */
+  repairPerSec: 2,
+  vision: 9,
 };
 
 /** Productie- en upgradefactoren per niveau (index = niveau). */

@@ -1,4 +1,5 @@
-import { BuildingType, CAPTURE_SETTLEMENT_LAND, GRANARY, SETTLEMENT_TIERS, SUPPLY, TOWER, CASTLE } from '../config/balance';
+import { fleetPos, fleetsOf } from '../sim/naval';
+import { BuildingType, CAPTURE_SETTLEMENT_LAND, GRANARY, SETTLEMENT_TIERS, SUPPLY, TOWER, CASTLE, T } from '../config/balance';
 import { armySize, dominantUnit } from '../sim/armies';
 import { canBridge, canPlace } from '../sim/buildings';
 import { isActive } from '../sim/economy';
@@ -45,6 +46,10 @@ export interface UIState {
   selFront: number;
   /** Bevoorradingskaart tonen (B). */
   showSupply: boolean;
+  /** Geselecteerde vloot (-1 = geen). */
+  selFleet: number;
+  /** Pijl die de speler nu met rechts-slepen tekent. */
+  drawArrow?: Pt[] | null;
 }
 
 /** Laatst geziene positie van een vijandelijk leger. */
@@ -126,6 +131,7 @@ export class Renderer {
     this.updateGhosts();
     this.drawGhosts(inView);
     this.drawConvoys(inView, dt);
+    this.drawFleets(ui, inView, time);
     this.drawArmies(ui, inView, time);
     this.updateParticles(dt, inView);
     this.drawCursor(ui);
@@ -255,6 +261,104 @@ export class Renderer {
   }
 
   /** Karavanen (goud) en bevoorradingskonvooien (zakken) als kleine wagens. */
+  /** Vloten: romp met zeil in de huiskleur, aantal schepen erbij. */
+  private drawFleets(ui: UIState, inView: (x: number, y: number) => boolean, time: number): void {
+    const { ctx, cam, s } = this;
+    const z = this.armyTokenSize() * 1.15;
+    for (const fl of fleetsOf(s).values()) {
+      if (!fl.visible) continue;
+      const p = fleetPos(fl);
+      if (!inView(p.x, p.y)) continue;
+      const [x, y0] = cam.toScreen(p.x, p.y);
+      const y = y0 + Math.sin(time * 2 + fl.id) * 1.2;
+      const f = s.factions[fl.owner];
+      const sel = ui.selFleet === fl.id;
+      if (sel && fl.pathIdx < fl.path.length) {
+        ctx.strokeStyle = 'rgba(200,230,255,0.8)';
+        ctx.lineWidth = 2;
+        ctx.setLineDash([5, 4]);
+        ctx.beginPath();
+        ctx.moveTo(x, y0);
+        for (let k = fl.pathIdx; k < fl.path.length; k += 2) {
+          const i = fl.path[k];
+          const [px, py] = cam.toScreen((i % s.map.w) + 0.5, Math.floor(i / s.map.w) + 0.5);
+          ctx.lineTo(px, py);
+        }
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
+      // Kielzog
+      ctx.fillStyle = 'rgba(230,240,250,0.35)';
+      ctx.beginPath();
+      ctx.ellipse(x, y + z * 0.35, z * 0.75, z * 0.18, 0, 0, Math.PI * 2);
+      ctx.fill();
+      if (sel) {
+        ctx.strokeStyle = '#f2c94c';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.ellipse(x, y + z * 0.35, z * 0.95, z * 0.32, 0, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      // Romp
+      ctx.fillStyle = '#1b1612';
+      ctx.beginPath();
+      ctx.moveTo(x - z * 0.7, y + z * 0.05);
+      ctx.lineTo(x + z * 0.7, y + z * 0.05);
+      ctx.lineTo(x + z * 0.45, y + z * 0.38);
+      ctx.lineTo(x - z * 0.45, y + z * 0.38);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = '#7a5232';
+      ctx.fillRect(x - z * 0.55, y + z * 0.08, z * 1.1, z * 0.18);
+      // Mast en zeil
+      ctx.fillStyle = '#3a2a1c';
+      ctx.fillRect(x - 1, y - z * 0.75, 2, z * 0.8);
+      ctx.fillStyle = rgb(f.color);
+      ctx.strokeStyle = '#1b1612';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(x - z * 0.4, y - z * 0.65);
+      ctx.quadraticCurveTo(x, y - z * 0.5, x + z * 0.4, y - z * 0.65);
+      ctx.lineTo(x + z * 0.4, y - z * 0.05);
+      ctx.quadraticCurveTo(x, y + z * 0.05, x - z * 0.4, y - z * 0.05);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      // Aantal schepen
+      ctx.font = `bold ${Math.round(z * 0.55)}px sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = '#1b1612';
+      ctx.strokeText(String(fl.ships), x + z * 0.75, y - z * 0.6);
+      ctx.fillStyle = fl.inCombat ? '#ff8a6a' : '#f3ead2';
+      ctx.fillText(String(fl.ships), x + z * 0.75, y - z * 0.6);
+      if (fl.owner !== s.playerId && s.playerId && atWar(s, fl.owner, s.playerId)) {
+        ctx.strokeStyle = '#e2553a';
+        ctx.lineWidth = 1.5;
+        ctx.strokeRect(x - z * 0.8, y - z * 0.85, z * 1.6, z * 1.3);
+      }
+    }
+  }
+
+  fleetAt(sx: number, sy: number): number {
+    const { cam, s } = this;
+    const z = this.armyTokenSize() * 1.15;
+    let best = -1;
+    let bd = z * z;
+    for (const fl of fleetsOf(s).values()) {
+      if (!fl.visible) continue;
+      const p = fleetPos(fl);
+      const [x, y] = cam.toScreen(p.x, p.y);
+      const d = (x - sx) ** 2 + (y - sy + z * 0.2) ** 2;
+      if (d < bd) {
+        bd = d;
+        best = fl.id;
+      }
+    }
+    return best;
+  }
+
   private drawConvoys(inView: (x: number, y: number) => boolean, dt: number): void {
     const { ctx, cam, s } = this;
     const z = Math.max(7, Math.min(16, cam.zoom * 1.1));
@@ -428,6 +532,17 @@ export class Renderer {
         ctx.fill();
       }
     }
+    // Getekende marsroute (rechts-slepen): pijl langs de resterende tussenpunten.
+    for (const id of ui.selArmies) {
+      const a = s.armies.get(id);
+      if (!a || !a.waypoints.length || a.frontId >= 0) continue;
+      const p = armyPos(a);
+      const pts: Pt[] = [{ x: p.x - 0.5, y: p.y - 0.5 }];
+      if (a.target) pts.push(a.target);
+      for (const w of a.waypoints) pts.push(w);
+      this.arrow(pts, 'rgba(242,201,76,0.85)');
+    }
+    if (ui.drawArrow && ui.drawArrow.length >= 2) this.arrow(ui.drawArrow, '#f2c94c');
     // Achtervolgen / versterken: lijn naar het doelleger.
     for (const id of ui.selArmies) {
       const a = s.armies.get(id);
@@ -637,6 +752,19 @@ export class Renderer {
       ctx.beginPath();
       ctx.ellipse(x, y0 + 2, w * 0.45, w * 0.16, 0, 0, Math.PI * 2);
       ctx.fill();
+      // Ingescheept: transportschip onder het leger.
+      if (s.map.terrain[s.map.idx(a.x, a.y)] === T.Water) {
+        ctx.fillStyle = '#1b1612';
+        ctx.beginPath();
+        ctx.moveTo(x - w * 0.75, y0 - w * 0.12);
+        ctx.lineTo(x + w * 0.75, y0 - w * 0.12);
+        ctx.lineTo(x + w * 0.5, y0 + w * 0.22);
+        ctx.lineTo(x - w * 0.5, y0 + w * 0.22);
+        ctx.closePath();
+        ctx.fill();
+        ctx.fillStyle = '#8a6040';
+        ctx.fillRect(x - w * 0.6, y0 - w * 0.09, w * 1.2, w * 0.12);
+      }
       if (sel) {
         ctx.strokeStyle = '#f2c94c';
         ctx.lineWidth = 3;

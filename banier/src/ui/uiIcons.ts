@@ -52,6 +52,7 @@ const P: Record<string, string> = {
   army: '<path d="M8 2l5 2v4c0 3-2 5-5 6-3-1-5-3-5-6V4zM5 8l2 2 4-4"/>',
   tower: '<path d="M5 15V6H4V2h2v1h1V2h2v1h1V2h2v4h-1v9z"/>',
   sword: '<path d="M3 13L12 4V2h2v2l-9 9M4 10l2 2"/>',
+  ship: '<path d="M2 10h12l-2 4H4z" fill="currentColor" fill-opacity=".35"/><path d="M2 10h12l-2 4H4zM8 10V2M8 3l4 5H8"/>',
   armor: '<path d="M4 2h8l1 4-2 1v7H5V7L3 6z"/>',
   arrowL: '<path d="M10 3L5 8l5 5"/>',
 };

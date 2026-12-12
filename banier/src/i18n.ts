@@ -54,6 +54,7 @@ const EN_BUILDINGS: Record<BuildingType, [string, string]> = {
   smithy: ['Smithy', 'Weapon and armour upgrades.'],
   siegeworks: ['Siege workshop', 'Battering ram and trebuchet. Towns only.'],
   tower: ['Watchtower', 'Vision, a small defence bonus and influence.'],
+  harbour: ['Harbour', 'On the sea. Your armies can embark and sail; build warships here. Some gold from fishing and trade (not while an enemy fleet blockades the harbour).'],
   granary: ['Granary', 'Supply point: extends supply towards the front, nearby armies recover faster.'],
   castle: ['Castle', 'Garrison, big defence bonus and influence. Can only be taken by siege.'],
 };
@@ -77,7 +78,12 @@ const EN_MAPS: Record<string, [string, string]> = {
   rivierland: ['River country', 'Flat and wet: many rivers, swamps and lakes. Fords are worth gold.'],
   hooglanden: ['Highlands', 'Rugged mountain ranges with passes and valleys. Defenders have it easy.'],
   heide: ['Heath and forest', 'Dry heath and large forests: fast cavalry country next to slow woods.'],
-  willekeurig: ['Random', 'Every seed a different world: sea level, mountains, forests, rivers and lakes are rolled.'],
+  archipel: ['Island realm', 'Large and small islands. Without a harbour and a fleet you go nowhere: war is fought across the sea.'],
+  binnenzee: ['Inland sea', 'Land around a great sea in the middle. Whoever rules the sea can land anywhere.'],
+  zeestraat: ['Two realms', 'Two landmasses split by a strait with one narrow isthmus.'],
+  noorden: ['The North', 'Cold and rugged: fjord coasts, snowy peaks, pine woods and many islands off the coast.'],
+  steppe: ['Southern steppe', 'Dry and open: heath, little forest and long rivers. Riders rule here.'],
+  willekeurig: ['Random', 'Every seed a different world: shape, climate, sea level, mountains, forests, rivers and lakes are rolled.'],
 };
 const EN_RES: Record<ResKey, string> = { food: 'Food', wood: 'Wood', stone: 'Stone', iron: 'Iron', gold: 'Gold' };
 const EN_RESOURCE = ['', 'Fertile land', 'Stone field', 'Iron vein', 'Gold vein'];

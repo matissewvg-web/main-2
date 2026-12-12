@@ -40,8 +40,10 @@ URL-parameters: `?seed=1234&factions=8&start=1` (start meteen zonder menu), `?la
 | Aanvallen / standhouden | H / G |
 | Naar hoofdstad | C of Home |
 | Volgend leger | Tab |
-| Snel uitbreiden | rechtsklik op neutraal land (niets geselecteerd) |
-| Heerban op gehucht | rechtsklik op een neutraal gehucht (niets geselecteerd) |
+| Snel uitbreiden | linksklik op neutraal land (niets geselecteerd) |
+| Heerban aanvallen | linksklik op een neutraal gehucht of een vijandelijk dorp (in oorlog) |
+| Marsroute tekenen | rechts slepen met een geselecteerd leger: het leger volgt de pijl |
+| Vloot varen | vloot aanklikken, rechtsklik op het water |
 | Help | `?` of F1 |
 | Opslaan | Ctrl+S of het vinkje bovenaan (autosave elke 2 min speltijd) |
 
@@ -104,7 +106,17 @@ Wegen en bruggen heffen de klassestraf op. Alles staat in `TERRAIN` in `balance.
 - **Vasteland**: één groot land met kusten, rivieren, meren en bergketens.
 - **Rivierland**: vlak en nat, veel rivieren, moerassen en meren.
 - **Hooglanden**: ruige bergketens met passen; verdedigers hebben het makkelijk.
-- **Heide en bos**: droge heide (ruiterland) naast grote wouden.
+- **Heide en bos**: droge heide (ruiterland) naast grote wouden, in herfstkleuren.
+- **Eilandenrijk**: grote en kleine eilanden; zonder haven en vloot geen oorlog.
+- **Binnenzee**: land rond een grote zee in het midden (zuiders klimaat).
+- **Twee rijken**: twee landmassa's, gescheiden door een zeestraat met één landengte.
+- **Het Noorden**: fjordkust, sneeuw, dennenbossen, eilanden voor de kust.
+- **Zuiderse steppe**: droog en open, veel heide.
+- **Willekeurig**: vorm (vasteland, eilanden, binnenzee, zeestraat, kust), klimaat en alle knoppen gedobbeld per seed.
+
+## Zee
+
+Een **haven** (aan zee) laat al je legers inschepen: een bevel over zee volstaat. In- en ontschepen kost tijd, op zee zijn legers kwetsbaar en een landing doet 60% schade. In de haven bouw je **oorlogsschepen**, die een vloot vormen. Vloten vallen vijandelijke vloten en ingescheepte legers aan en blokkeren vijandelijke havens (geen goud). De AI bouwt havens (vroeg op eilandkaarten), schepen en vaart zelf over zee. Getallen: `NAVAL` in `balance.ts`.
 
 Elke kaart heeft ook oude handelswegen tussen gehuchten. URL: `?map=hooglanden`.
 
@@ -126,4 +138,6 @@ legers; muren als upgrade van een nederzetting; extra gebouw **Goudmijn**; markt
 - Af en toe (zelden) een simulatietick van 30–50 ms (een lange padzoektocht).
 - Bots nemen nog steeds weinig echte dorpen in: in 20 minuten AI-tegen-AI wisselen een handvol factienederzettingen van eigenaar, de rest zijn neutrale gehuchten. Geen enkele factie wordt in die tijd uitgeschakeld.
 - Bij gelijke mankracht winnen ridders van speren; bij gelijke kosten winnen speren. Militie is erg kostenefficiënt.
+- Zee is eenvoudig: één soort oorlogsschip, geen aparte transportschepen (elk leger kan met een haven inschepen), geen kustbombardement. Vloten van de speler vechten alleen automatisch; je kunt een vijandelijke vloot niet "achtervolgen".
+- Een leger dat al op zee is, kun je niet van koers laten veranderen naar een ander continent als je haven intussen verloren is: het vaart verder, maar nieuwe zeepaden worden niet meer gezocht.
 - De terugtrek-AI in veldslagen bespaart weinig: de meeste verliezen vallen in de eerste 20 seconden.

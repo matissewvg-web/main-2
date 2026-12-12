@@ -1,4 +1,4 @@
-import { MAPGEN, MAP_TYPES, RESOURCE, T } from '../config/balance';
+import { Climate, MAPGEN, MAP_TYPES, MapShape, RESOURCE, T } from '../config/balance';
 import { MinHeap } from '../core/heap';
 import { Noise, Rng } from '../core/rng';
 import { F, GameMap, neighbors4 } from './map';
@@ -14,6 +14,8 @@ export interface MapGenResult {
   map: GameMap;
   starts: Point[];
   hamlets: HamletSpot[];
+  shape: MapShape;
+  climate: Climate;
 }
 
 /** Zet ruwe waarden om naar percentielen 0..1 (histogram-egalisatie). */
@@ -42,12 +44,18 @@ const N4b = new Int32Array(4);
  * Willekeurige kaart: alle knoppen van de generator binnen speelbare grenzen,
  * afgeleid van de seed (zelfde seed = zelfde wereld).
  */
-export function randomMapParams(seed: number): Partial<typeof MAPGEN> & { warp: number; ridge: number } {
+export function randomMapParams(seed: number): Partial<typeof MAPGEN> & { warp: number; ridge: number; shape: MapShape; climate: Climate } {
   const r = new Rng((seed ^ 0x9e3779b9) >>> 0);
   const between = (a: number, b: number) => a + r.next() * (b - a);
   const mountainLevel = between(0.86, 0.95);
+  const shapes: MapShape[] = ['continent', 'continent', 'archipel', 'binnenzee', 'zeestraat', 'kust'];
+  const climates: Climate[] = ['gematigd', 'gematigd', 'noord', 'zuid', 'herfst'];
+  const shape = shapes[Math.floor(r.next() * shapes.length)];
+  const climate = climates[Math.floor(r.next() * climates.length)];
   return {
-    seaLevel: between(0.15, 0.36),
+    shape,
+    climate,
+    seaLevel: shape === 'archipel' ? between(0.44, 0.54) : between(0.15, 0.36),
     hillLevel: between(0.68, mountainLevel - 0.06),
     mountainLevel,
     forestMoisture: between(0.5, 0.72),
@@ -65,7 +73,10 @@ export function randomMapParams(seed: number): Partial<typeof MAPGEN> & { warp: 
 
 export function generateMap(seed: number, w: number, h: number, factionCount: number, mapType = 'continent'): MapGenResult {
   const type = MAP_TYPES[mapType] ?? MAP_TYPES.continent;
-  const over = mapType === 'willekeurig' ? randomMapParams(seed) : type.over;
+  const rnd = mapType === 'willekeurig' ? randomMapParams(seed) : null;
+  const over = rnd ?? type.over;
+  const shape: MapShape = rnd?.shape ?? type.shape ?? 'continent';
+  const climate: Climate = rnd?.climate ?? type.climate ?? 'gematigd';
   const G = { ...MAPGEN, ...over };
   const warp = over.warp ?? 26;
   const ridgeW = over.ridge ?? 0.45;
@@ -83,6 +94,9 @@ export function generateMap(seed: number, w: number, h: number, factionCount: nu
   const moist = new Float32Array(m.size);
   const edgeX = w * 0.09;
   const edgeY = h * 0.11;
+  const mask = shapeMask(shape, w, h, factionCount, new Rng((seed ^ 0x2545f491) >>> 0), warpN);
+  // Bij een binnenzee mag het land tot aan de rand doorlopen.
+  const edgeW = shape === 'binnenzee' ? 0.2 : shape === 'kust' ? 0.3 : 0.5;
   for (let y = 0; y < h; y++) {
     for (let x = 0; x < w; x++) {
       const i = y * w + x;
@@ -94,7 +108,7 @@ export function generateMap(seed: number, w: number, h: number, factionCount: nu
       const ex = Math.min(x, w - 1 - x) / edgeX;
       const ey = Math.min(y, h - 1 - y) / edgeY;
       const edge = Math.min(1, Math.min(ex, ey) * (0.85 + warpN.fbm(x / 20, y / 20, 2) * 0.3));
-      elev[i] = base * 0.75 + Math.pow(r, 5) * ridgeW - (1 - edge) * 0.5;
+      elev[i] = (shape === 'archipel' ? base * 0.45 : base * 0.75) + Math.pow(r, 5) * ridgeW - (1 - edge) * edgeW + mask[i];
       moist[i] = moistN.fbm(wx / 40, wy / 40, 4) * 0.85 + moistN.fbm(x / 9, y / 9, 2) * 0.15;
     }
   }
@@ -103,6 +117,13 @@ export function generateMap(seed: number, w: number, h: number, factionCount: nu
   m.height.set(elev);
 
   // 2. Basisterrein -----------------------------------------------------------
+  // Heuvel- en berggrenzen gelden voor het land (zoals bij zeeniveau 0.27), zodat
+  // een waterrijke kaart niet half uit bergen bestaat.
+  const rel = (lvl: number) => G.seaLevel + ((lvl - 0.27) / 0.73) * (1 - G.seaLevel);
+  G.hillLevel = rel(G.hillLevel);
+  G.mountainLevel = rel(G.mountainLevel);
+  G.swampMaxHeight = rel(G.swampMaxHeight);
+  G.heathMaxHeight = rel(G.heathMaxHeight);
   for (let i = 0; i < m.size; i++) {
     const e = elev[i];
     const mo = moist[i];
@@ -234,8 +255,8 @@ export function generateMap(seed: number, w: number, h: number, factionCount: nu
 
   // 4. Grootste landmassa ---------------------------------------------------
   const comp = new Int32Array(m.size).fill(-1);
-  let bestComp = -1;
   let bestSize = 0;
+  const compSize: number[] = [];
   {
     let cid = 0;
     const stack: number[] = [];
@@ -256,14 +277,15 @@ export function generateMap(seed: number, w: number, h: number, factionCount: nu
           }
         }
       }
-      if (size > bestSize) {
-        bestSize = size;
-        bestComp = cid;
-      }
+      compSize.push(size);
+      if (size > bestSize) bestSize = size;
       cid++;
     }
   }
-  const inMain = (i: number) => comp[i] === bestComp;
+  // Eilandkaarten: elk eiland dat groot genoeg is, telt mee voor starts en gehuchten.
+  const multi = shape === 'archipel' || shape === 'kust';
+  const minComp = multi ? Math.max(500, bestSize * 0.12) : bestSize;
+  const inMain = (i: number) => comp[i] >= 0 && compSize[comp[i]] >= minComp;
 
   // 5. Startposities ---------------------------------------------------------
   const starts: Point[] = [];
@@ -291,7 +313,7 @@ export function generateMap(seed: number, w: number, h: number, factionCount: nu
       const i = y * w + x;
       if (m.terrain[i] !== T.Plains || !inMain(i)) continue;
       const land = landAround(x, y, 10);
-      if (land < 0.7) continue;
+      if (land < (multi ? 0.5 : 0.7)) continue;
       let minD = Infinity;
       for (const p of starts) minD = Math.min(minD, Math.hypot(p.x - x, p.y - y));
       const score = (starts.length ? minD : rng.next() * 10) + land * 20;
@@ -450,7 +472,82 @@ export function generateMap(seed: number, w: number, h: number, factionCount: nu
       }
   }
 
-  return { map: m, starts, hamlets };
+  return { map: m, starts, hamlets, shape, climate };
+}
+
+/** Vormmasker bovenop de hoogteruis: eilanden, binnenzee, zeestraat of fjordkust. */
+function shapeMask(shape: MapShape, w: number, h: number, factions: number, r: Rng, warpN: Noise): Float32Array {
+  const out = new Float32Array(w * h);
+  if (shape === 'continent') return out;
+  const sm = (t: number) => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));
+  const S = Math.min(w, h);
+  if (shape === 'archipel') {
+    // Eilanden: een paar grote (startgebieden) en veel kleine.
+    const isl: { x: number; y: number; r: number }[] = [];
+    const big = Math.max(5, Math.ceil(factions * 0.7));
+    for (let k = 0; k < big * 30 && isl.length < big; k++) {
+      const x = w * (0.12 + r.next() * 0.76);
+      const y = h * (0.14 + r.next() * 0.72);
+      const rad = S * (0.13 + r.next() * 0.07);
+      if (isl.some((o) => Math.hypot(o.x - x, o.y - y) < (o.r + rad) * 0.85)) continue;
+      isl.push({ x, y, r: rad });
+    }
+    const small = 10 + factions;
+    for (let k = 0; k < small; k++) isl.push({ x: w * (0.06 + r.next() * 0.88), y: h * (0.06 + r.next() * 0.88), r: S * (0.03 + r.next() * 0.05) });
+    for (let y = 0; y < h; y++)
+      for (let x = 0; x < w; x++) {
+        const wx = x + (warpN.fbm(x / 30, y / 30, 3) - 0.5) * 40;
+        const wy = y + (warpN.fbm(x / 30 + 50, y / 30, 3) - 0.5) * 40;
+        let best = 0;
+        for (const o of isl) best = Math.max(best, sm((1 - Math.hypot(wx - o.x, wy - o.y) / o.r) * 2.2));
+        out[y * w + x] = best * 0.9;
+      }
+    return out;
+  }
+  if (shape === 'binnenzee') {
+    const cx = w * (0.45 + r.next() * 0.1);
+    const cy = h * (0.45 + r.next() * 0.1);
+    const rx = w * 0.3;
+    const ry = h * 0.27;
+    for (let y = 0; y < h; y++)
+      for (let x = 0; x < w; x++) {
+        const wx = x + (warpN.fbm(x / 40, y / 40, 3) - 0.5) * 60;
+        const wy = y + (warpN.fbm(x / 40, y / 40 + 70, 3) - 0.5) * 60;
+        const d = Math.hypot((wx - cx) / rx, (wy - cy) / ry);
+        out[y * w + x] = -sm(1.15 - d) * 0.9;
+      }
+    return out;
+  }
+  if (shape === 'zeestraat') {
+    // Zeestraat dwars over de kaart, met één landengte.
+    const vertical = w >= h;
+    const len = vertical ? h : w;
+    const across = vertical ? w : h;
+    const isth = len * (0.3 + r.next() * 0.4);
+    const bw = across * 0.075;
+    for (let y = 0; y < h; y++)
+      for (let x = 0; x < w; x++) {
+        const a = vertical ? x : y;
+        const l = vertical ? y : x;
+        const c = across * 0.5 + (warpN.fbm(l / 70, 3.3, 3) - 0.5) * across * 0.3;
+        const strait = sm(1 - Math.abs(a - c) / bw);
+        const neck = 1 - sm(1 - Math.abs(l - isth) / (len * 0.045));
+        out[y * w + x] = -strait * neck * 1.1;
+      }
+    return out;
+  }
+  // Fjordkust: land aan één kant, zee met eilanden aan de andere.
+  const ang = r.next() * Math.PI * 2;
+  const dx = Math.cos(ang);
+  const dy = Math.sin(ang);
+  for (let y = 0; y < h; y++)
+    for (let x = 0; x < w; x++) {
+      const u = ((x - w / 2) * dx + (y - h / 2) * dy) / (Math.abs(dx) * w + Math.abs(dy) * h);
+      const fj = (warpN.fbm(x / 9, y / 9, 3) - 0.5) * 0.5;
+      const isl = Math.max(0, warpN.fbm(x / 16 + 90, y / 16, 3) - 0.55) * 1.6;
+      out[y * w + x] = -sm((u + 0.05) * 3) * 0.75 + fj * sm(1 - Math.abs(u + 0.05) * 4) + isl * sm(u * 3);
+    }
+  return out;
 }
 
 /**

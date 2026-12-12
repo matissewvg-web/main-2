@@ -30,6 +30,7 @@ import {
 import { Rng } from '../core/rng';
 import { generateMap } from '../world/mapgen';
 import { aiThink } from './ai';
+import { tickFleetMovement, tickNaval, tickShipyards, updateFleetVisibility } from './naval';
 import {
   armySize,
   buildGrid,
@@ -172,6 +173,8 @@ export function newGame(opts: NewGameOptions): GameState {
   }
   const s = createState(gen.map, opts.seed, opts.factions, playerId);
   s.difficulty = opts.difficulty;
+  s.climate = gen.climate;
+  s.shape = gen.shape;
   s.pace = opts.pace ?? 'snel';
   s.mode = opts.mode ?? 'normaal';
   const fast = s.pace === 'snel';
@@ -335,6 +338,8 @@ export function step(s: GameState): void {
   tickFront(s, grid);
   tickSieges(s, grid);
   tickMovement(s);
+  tickShipyards(s);
+  tickFleetMovement(s);
   tickConvoys(s);
   tickContested(s);
   controlPass(s, sub, TICK_RATE);
@@ -342,6 +347,7 @@ export function step(s: GameState): void {
   if (sub === 0) {
     economyTick(s, 1);
     tickSupply(s, 1);
+    tickNaval(s);
     tickConvoySecond(s);
     tickExchange(s);
     if (s.mode === 'oorlog') tickReinforcements(s);
@@ -354,7 +360,10 @@ export function step(s: GameState): void {
       if (f.alive && f.ai && (sec + f.id * 11) % AI_GEAR.reviewSec === 0) aiReviewGear(s, f.id, warsOf(s, f.id));
     }
   }
-  if (sub % 5 === 2) updateVisibility(s);
+  if (sub % 5 === 2) {
+    updateVisibility(s);
+    updateFleetVisibility(s);
+  }
   for (const f of s.factions) {
     if (!f.alive || !f.ai) continue;
     if (s.tick >= f.ai.nextThink) aiThink(s, f);

@@ -32,7 +32,11 @@ export const HELP_EN = `
             <h3>Mode and pace</h3>
             <p><b>Total war</b>: everyone is at war from the start, every realm begins with an army and gets free reinforcements at its capital every 30 s. There is no peace, but there are vassals. <b>Fast pace</b> (default): double starting resources, half the build times, faster recruiting and expansion, and armies wear down much more slowly outside your land.</p>
             <h3>Quick orders</h3>
-            <p>Nothing selected? <b>Right-click neutral land</b> to start an expansion that way. <b>Right-click a neutral hamlet</b>: the levy of your nearest settlements attacks it. In the new-game menu, <b>Choose my own starting spot</b> lets you click where your capital goes.</p>
+            <p><b>Left-click a neutral hamlet</b> (or an enemy village you are at war with): the levy of your nearest settlements attacks it. Nothing selected and <b>left-click neutral land</b>: you expand that way. <b>Right-drag</b> with a selected army draws an arrow: the army follows that route point by point and attacks if the arrow ends in hostile land. In the new-game menu, <b>Choose my own starting spot</b> lets you click where your capital goes.</p>
+            <h3>Sea and fleets</h3>
+            <p>Build a <b>harbour</b> (Military tab, on the coast). Then all your armies can <b>embark</b>: just order them to a place across the sea and they sail there (embarking and landing take some time). At sea armies are vulnerable and a <b>landing</b> does only 60% damage. In the harbour you build <b>warships</b>; they form a <b>fleet</b>. Select a fleet and right-click the water to sail. Fleets attack nearby enemy fleets and embarked armies by themselves, and an enemy fleet off a harbour <b>blockades</b> it (no gold). On the <b>Island realm</b> map you go nowhere without a harbour.</p>
+            <h3>Maps</h3>
+            <p>Mainland, River country, Highlands, Heath and forest (autumn), <b>Island realm</b>, <b>Inland sea</b>, <b>Two realms</b> (strait with one isthmus), <b>The North</b> (fjords, snow) and <b>Southern steppe</b>. <b>Random</b> also rolls the shape and the climate.</p>
             <h3>Market and mercenaries</h3>
             <p>With a <b>market</b> you buy and sell wood, stone, iron and food in lots of 50 for gold (Trade tab). Every purchase makes the next one dearer, every sale the next one cheaper; prices slowly recover. With barracks, a range or a stable you hire <b>mercenaries</b> (Army tab): they cost only gold (a lot) and no population, and are ready in half the time.</p>
             <h3>After the battle</h3>
@@ -51,7 +55,8 @@ export const HELP_EN = `
             <ul>
               <li>Left-click: select · drag: pan map · scroll: zoom</li>
               <li>Shift+drag: select armies · Shift+click: add army</li>
-              <li>Right-click: move or attack with selected armies</li>
+              <li>Right-click: move or attack with selected armies (or fleet) · right-drag: draw a march route</li>
+              <li>Left-click neutral hamlet/enemy village: levy attacks · neutral land (nothing selected): expand</li>
               <li>Right-click enemy: chase · own army: reinforce · Shift+right-click: waypoint</li>
               <li>H: attack · G: defend · Tab: next army · C: capital</li>
               <li>R: raise levy (settlement) or rally army · L: line · P: diplomacy · B: supply map · Enter: finish drawing</li>

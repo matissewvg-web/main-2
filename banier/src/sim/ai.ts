@@ -49,7 +49,8 @@ import {
   upgradeBuilding,
 } from './buildings';
 import { strength } from './combat';
-import { isFlat } from '../world/map';
+import { F, isFlat } from '../world/map';
+import { aiNaval } from './naval';
 import { ExRes, canExchange, canResearch, exchange, exchangePrice, hasMarket, research } from './economy';
 import { Army, Comp, Faction, GameState, Settlement, armyPos, atWar, emptyComp } from './state';
 import { warsOf } from './diplomacy';
@@ -96,6 +97,7 @@ function findSpot(s: GameState, fid: number, type: BuildingType, near?: { x: num
       if (rule === 'goldVein' && m.resource[i] !== RESOURCE.Gold) continue;
       if (rule === 'nearForest' && (t === T.Forest || !m.nearTerrain(x, y, T.Forest, 1))) continue;
       if (rule === 'nearWater' && !m.nearTerrain(x, y, T.Water, 1) && !m.nearTerrain(x, y, T.River, 1)) continue;
+      if (rule === 'coast' && !(m.flags[i] & F.Coast)) continue;
       let score = -Math.hypot(dx, dy) * 0.3 + s.rng.next();
       const res = m.resource[i];
       if (type === 'farm') {
@@ -163,6 +165,15 @@ function thinkEconomy(s: GameState, f: Faction): void {
   if (!has('siegeworks') && sts.some((st) => st.tier >= 2)) wants.push('siegeworks');
   if (late(150) && has('tower') < 1 + Math.floor(f.landTiles / 600)) wants.push('tower');
   if (late(360) && has('castle') < Math.floor(f.landTiles / 1400)) wants.push('castle');
+  // Haven: op eilandkaarten vroeg en belangrijk, elders later.
+  {
+    const islands = s.shape === 'archipel' || s.shape === 'kust';
+    const coastal = sts.some((st) => s.map.nearTerrain(st.x, st.y, T.Water, SETTLEMENT_TIERS[st.tier].radius));
+    if (coastal && late(islands ? 45 : 240) && has('harbour') < (islands ? Math.min(3, 1 + Math.floor(f.landTiles / 1500)) : 1)) {
+      if (islands) wants.unshift('harbour');
+      else wants.push('harbour');
+    }
+  }
 
   // Vol dorp zonder markt: een boerderij of houthakker opofferen voor een markt
   // (zonder markt geen handel, en zonder steen groeit het dorp nooit).
@@ -679,4 +690,5 @@ export function aiThink(s: GameState, f: Faction): void {
   thinkTrade(s, f);
   thinkExpansion(s, f);
   thinkMilitary(s, f);
+  aiNaval(s, f.id);
 }

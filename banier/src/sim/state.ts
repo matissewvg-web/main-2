@@ -144,6 +144,31 @@ export interface Building {
   /** Burcht: muurpunten. */
   wallHp: number;
   garrisonId: number;
+  /** Haven: schepen in aanbouw (aantal) en resterende ticks voor het eerste. */
+  shipQueue?: number;
+  shipLeft?: number;
+}
+
+/** Vloot oorlogsschepen. */
+export interface Fleet {
+  id: number;
+  owner: number;
+  x: number;
+  y: number;
+  nx: number;
+  ny: number;
+  progress: number;
+  path: number[];
+  pathIdx: number;
+  /** Totale scheepspunten; schepen = ceil(hp / NAVAL.ship.hp). */
+  hp: number;
+  ships: number;
+  target: { x: number; y: number } | null;
+  name: string;
+  inCombat: boolean;
+  visible: boolean;
+  /** Haven waar de vloot vandaan komt (id), voor herstel en terugkeer. */
+  home: number;
 }
 
 export type Stance = 'hold' | 'attack' | 'plunder';
@@ -292,6 +317,10 @@ export interface GameState {
   pace?: 'snel' | 'normaal';
   /** Spelmodus: 'oorlog' = iedereen in oorlog, gratis versterkingen. */
   mode?: 'normaal' | 'oorlog';
+  /** Klimaat van de kaart (alleen kleuren). */
+  climate?: string;
+  /** Vorm van de kaart (eilanden enz.). */
+  shape?: string;
   map: GameMap;
   rng: Rng;
   seed: number;
@@ -302,6 +331,8 @@ export interface GameState {
   settlements: Settlement[];
   buildings: Map<number, Building>;
   armies: Map<number, Army>;
+  /** Vloten (optioneel voor oude opslag). */
+  fleets?: Map<number, Fleet>;
   /** Afstand (tegels) tot de dichtstbijzijnde eigen invloed; 0 = binnen invloed. */
   supportDist: Uint16Array;
   /** Bevoorradingskost vanaf eigen bron (alleen geldig voor de eigenaar van de tegel). */
@@ -396,6 +427,7 @@ export function createState(map: GameMap, seed: number, factionCount: number, pl
     settlements: [],
     buildings: new Map(),
     armies: new Map(),
+    fleets: new Map(),
     supportDist: new Uint16Array(map.size).fill(65535),
     supplyCost: new Float32Array(map.size).fill(Infinity),
     held: new Uint8Array(map.size),

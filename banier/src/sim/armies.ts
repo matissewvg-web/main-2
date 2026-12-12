@@ -5,6 +5,7 @@
 import { ordinal, tr } from '../i18n';
 import {
   FAST,
+  NAVAL,
   ARMY,
   BATTLE,
   DIPLOMACY,
@@ -37,6 +38,7 @@ import {
   MERCENARY,
 } from '../config/balance';
 import { MinHeap } from '../core/heap';
+import { armyAtSea, hasNavy } from './naval';
 import { F, GameMap } from '../world/map';
 import { canAfford, pay, removeBuilding, settlementHas } from './buildings';
 import { Side, moraleAfterLoss, applyLosses, casualties, strength } from './combat';
@@ -437,9 +439,12 @@ function stepCost(s: GameState, fid: number, i: number): number {
  * (zelfde start en doel): zo'n mislukte zoektocht doorzoekt de hele limiet en
  * werd anders elke seconde herhaald (konvooien, AI-bevelen).
  */
-export function findPath(s: GameState, fid: number, sx: number, sy: number, tx: number, ty: number, maxNodes = 60000, trade = false): number[] | null {
+export function findPath(s: GameState, fid: number, sx: number, sy: number, tx: number, ty: number, maxNodes = 60000, trade = false, sea = false): number[] | null {
   const m = s.map;
   pathTrade = trade;
+  // Met een haven mogen legers inschepen en over water varen.
+  const navy = sea && !trade && hasNavy(s, fid);
+  const walk = (i: number) => m.passable(i) || (navy && m.terrain[i] === T.Water);
   if (gScore.length !== m.size) {
     gScore = new Float32Array(m.size);
     came = new Int32Array(m.size);
@@ -465,7 +470,7 @@ export function findPath(s: GameState, fid: number, sx: number, sy: number, tx: 
   const gy = (goal - gx) / m.w;
   const start = m.idx(sx, sy);
   if (start === goal) return [];
-  const key = `${fid}:${start}:${goal}:${trade ? 1 : 0}:${maxNodes}`;
+  const key = `${fid}:${start}:${goal}:${trade ? 1 : 0}:${maxNodes}:${navy ? 1 : 0}`;
   const failed = (s.pathFail ??= new Map()).get(key);
   if (failed && s.tick < failed.until) return failed.path.slice();
   pathLeaveOwner = m.owner[start] !== fid ? m.owner[start] : 0;
@@ -501,8 +506,13 @@ export function findPath(s: GameState, fid: number, sx: number, sy: number, tx: 
       if (nx < 0 || ny < 0 || nx >= m.w || ny >= m.h) continue;
       const j = ny * m.w + nx;
       if (closedStamp[j] === gen) continue;
-      if (dx && dy && (!m.passable(cy * m.w + nx) || !m.passable(ny * m.w + cx))) continue;
-      const sc = stepCost(s, fid, j);
+      if (dx && dy && (!walk(cy * m.w + nx) || !walk(ny * m.w + cx))) continue;
+      let sc: number;
+      if (navy && m.terrain[j] === T.Water) sc = NAVAL.seaCost + (m.terrain[c] !== T.Water ? NAVAL.embarkCost : 0);
+      else {
+        sc = stepCost(s, fid, j);
+        if (navy && m.terrain[c] === T.Water) sc += NAVAL.embarkCost;
+      }
       if (!isFinite(sc)) continue;
       const ng = gScore[c] + sc * mult;
       if (stamp[j] !== gen || ng < gScore[j]) {
@@ -556,7 +566,7 @@ export function orderMove(s: GameState, a: Army, tx: number, ty: number): void {
   if (a.pathIdx < a.path.length && a.path[a.path.length - 1] === goal) return;
   // AI-legers zoeken minder ver (piekbeperking); halen ze het doel niet, dan lopen ze
   // het beste deelpad en zoeken onderweg opnieuw.
-  const path = findPath(s, a.owner, a.x, a.y, tx, ty, s.factions[a.owner]?.ai ? AI_PATH_NODES : 60000);
+  const path = findPath(s, a.owner, a.x, a.y, tx, ty, s.factions[a.owner]?.ai ? AI_PATH_NODES : 60000, false, true);
   a.path = path ?? [];
   a.pathIdx = 0;
   a.repathAt = s.tick + 30;
@@ -601,7 +611,7 @@ export function tickMovement(s: GameState): void {
       else if (s.tick >= a.repathAt && a.target) {
         // Af en toe een betere weg zoeken (de front verschuift).
         a.repathAt = s.tick + 40;
-        const p = findPath(s, a.owner, a.x, a.y, a.target.x, a.target.y, 20000);
+        const p = findPath(s, a.owner, a.x, a.y, a.target.x, a.target.y, 20000, false, true);
         if (p) {
           a.path = p;
           a.pathIdx = 0;
@@ -613,7 +623,9 @@ export function tickMovement(s: GameState): void {
     const ny = (next - nx) / m.w;
     a.nx = nx;
     a.ny = ny;
-    let cost = m.moveCost(next);
+    let cost = m.terrain[next] === T.Water ? NAVAL.seaCost : m.moveCost(next);
+    // In- of ontschepen kost tijd.
+    if ((m.terrain[next] === T.Water) !== (m.terrain[m.idx(a.x, a.y)] === T.Water)) cost += NAVAL.embarkCost * 0.5;
     if (!isFinite(cost)) {
       stopArmy(a);
       continue;
@@ -824,8 +836,11 @@ export function tickCombat(s: GameState, grid: Map<number, Army[]>): void {
     const sa = sideOf(s, a);
     const sb = sideOf(s, b);
     const opening = Math.min(a.combatTicks, b.combatTicks) < COMBAT.rangedOpeningTicks;
-    const casB = casualties(sa, sb, opening, 1 / (enemies.get(a.id) ?? 1));
-    const casA = casualties(sb, sa, opening, 1 / (enemies.get(b.id) ?? 1));
+    const seaA = armyAtSea(s, a);
+    const seaB = armyAtSea(s, b);
+    // Vanaf zee aanvallen (landing) of op zee vechten tegen land: zwakker.
+    const casB = casualties(sa, sb, opening, (1 / (enemies.get(a.id) ?? 1)) * (seaA && !seaB ? NAVAL.landingMult : 1));
+    const casA = casualties(sb, sa, opening, (1 / (enemies.get(b.id) ?? 1)) * (seaB && !seaA ? NAVAL.landingMult : 1));
     const nA = armySize(a);
     const nB = armySize(b);
     const lossA = applyLosses(a.comp, casA) * moraleLossMult(a);
@@ -910,7 +925,7 @@ export function rout(s: GameState, a: Army): void {
   }
   if (best) {
     a.target = { x: best.x, y: best.y };
-    a.path = findPath(s, a.owner, a.x, a.y, best.x, best.y, 20000) ?? [];
+    a.path = findPath(s, a.owner, a.x, a.y, best.x, best.y, 20000, false, true) ?? [];
     a.pathIdx = 0;
   } else stopArmy(a);
   if (a.owner && s.factions[a.owner].isPlayer) log(s, a.owner, tr('Je leger slaat op de vlucht!', 'Your army is routing!'), a.x, a.y);
@@ -960,7 +975,7 @@ export function tickFront(s: GameState, grid: Map<number, Army[]>): void {
     const defComp = emptyComp();
     for (const d of defenders) for (let u = 0; u < UNIT_COUNT; u++) defComp[u] += d.comp[u];
     const avgTerrain = m.terrain[cand[0].i];
-    const att = strength(sideOf(s, a), defComp, avgTerrain);
+    const att = strength(sideOf(s, a), defComp, avgTerrain) * (armyAtSea(s, a) ? NAVAL.landingMult : 1);
     let def = FRONT.landResistance * (terrainSum / cand.length);
     for (const d of defenders) def += strength(sideOf(s, d), a.comp, m.terrain[m.idx(a.x, a.y)]);
     markContested(s, ax, ay, 2);
@@ -1021,6 +1036,7 @@ export function captureBuilding(s: GameState, b: Building, owner: number): void 
     b.garrisonId = -1;
   }
   if (b.type === 'tower' || b.type === 'castle') s.influenceDirty = true;
+  if (b.type === 'harbour') b.shipQueue = 0;
   markDirty(s, s.map.idx(b.x, b.y));
   if (s.factions[prev]?.isPlayer) log(s, prev, tr(`${BUILDINGS[b.type].name} ingenomen door ${s.factions[owner].name}`, `${BUILDINGS[b.type].name} captured by ${s.factions[owner].name}`), b.x, b.y);
 }

@@ -3,6 +3,7 @@ import { AI, BuildingType, CULTURES, EMBLEM_COUNT, FACTION_STYLES, MAP_DEFAULTS,
 import { drawShield } from './render/icons';
 import { hashSeed } from './core/rng';
 import { Camera, Mode, Renderer, UIState } from './render/renderer';
+import { buildShip, fleetsOf, mergeFleets, orderFleet, splitFleet } from './sim/naval';
 import {
   createArmy,
   armyName,
@@ -50,6 +51,8 @@ class Game {
     roadPreview: [],
     selFront: -1,
     showSupply: false,
+    drawArrow: null,
+    selFleet: -1,
   };
   diploOpen = false;
   renderer: Renderer;
@@ -198,6 +201,7 @@ class Game {
   }
 
   clearSelection(): void {
+    this.ui.selFleet = -1;
     this.ui.selFront = -1;
     this.ui.selArmies = [];
     this.ui.selSettlement = -1;
@@ -291,7 +295,12 @@ class Game {
       const dx = e.clientX - d.sx;
       const dy = e.clientY - d.sy;
       if (Math.abs(dx) + Math.abs(dy) > 5) d.moved = true;
-      if (d.moved) {
+      if (d.moved && d.button === 2 && this.ui.mode.kind === 'select' && this.selectedOwn().some((a) => a.garrisonOf < 0)) {
+        // Rechts slepen: marsroute tekenen.
+        const pts = (this.ui.drawArrow ??= [{ x: Math.floor(this.cam.toWorld(d.sx, d.sy)[0]), y: Math.floor(this.cam.toWorld(d.sx, d.sy)[1]) }]);
+        const last = pts[pts.length - 1];
+        if (Math.hypot(last.x - wx, last.y - wy) >= 1.5) pts.push({ x: Math.floor(wx), y: Math.floor(wy) });
+      } else if (d.moved) {
         if (d.box) this.ui.box = { x0: Math.min(d.sx, e.clientX), y0: Math.min(d.sy, e.clientY), x1: Math.max(d.sx, e.clientX), y1: Math.max(d.sy, e.clientY) };
         else if (d.button === 0 || d.button === 1) {
           this.cam.cx = d.cx - dx / this.cam.zoom;
@@ -327,6 +336,11 @@ class Game {
       }
       this.hud.forceRefresh();
       return;
+    }
+    if (d.button === 2 && this.ui.drawArrow) {
+      const pts = this.ui.drawArrow;
+      this.ui.drawArrow = null;
+      if (d.moved && pts.length >= 2) return this.followArrow(pts);
     }
     if (d.moved) return;
     if (e.button === 2) this.rightClick(e);
@@ -399,6 +413,30 @@ class Game {
     }
     // Selecteren
     const a = this.armyAt(e.clientX, e.clientY);
+    if (!a) {
+      const fid = this.renderer.fleetAt(e.clientX, e.clientY);
+      if (fid >= 0) {
+        this.clearSelection();
+        this.ui.selFleet = fid;
+        this.hud.forceRefresh();
+        return;
+      }
+    }
+    if (!a && !e.shiftKey) {
+      // Linksklik op een neutraal of vijandelijk gehucht/dorp: heerban valt aan.
+      const stQ = this.settlementAtScreen(e.clientX, e.clientY);
+      const tq = stQ >= 0 ? s.settlements[stQ] : null;
+      if (tq && (tq.owner === 0 || atWar(s, pid, tq.owner))) {
+        this.quickOrder(e);
+        return;
+      }
+      // Niets geselecteerd en neutraal land: uitbreiden.
+      const nothing = !this.ui.selArmies.length && this.ui.selSettlement < 0 && this.ui.selBuilding < 0 && this.ui.selFront < 0;
+      if (nothing && stQ < 0 && s.map.inBounds(x, y) && s.map.owner[s.map.idx(x, y)] === 0 && s.map.isLand(s.map.idx(x, y))) {
+        this.quickOrder(e);
+        return;
+      }
+    }
     if (a) {
       if (e.shiftKey && a.owner === pid) {
         if (!this.ui.selArmies.includes(a.id)) this.ui.selArmies.push(a.id);
@@ -464,6 +502,11 @@ class Game {
     }
     const s = this.s;
     const pid = s.playerId;
+    const fl = this.ui.selFleet >= 0 ? fleetsOf(s).get(this.ui.selFleet) : undefined;
+    if (fl && fl.owner === pid) {
+      if (!orderFleet(s, fl, this.ui.hoverX, this.ui.hoverY)) this.flash(tr('Daar kan de vloot niet komen (geen verbinding over water).', 'The fleet cannot get there (no connection by water).'));
+      return;
+    }
     const own = this.selectedOwn().filter((a) => a.garrisonOf < 0);
     if (!own.length) {
       this.quickOrder(e);
@@ -555,6 +598,39 @@ class Game {
     });
   }
 
+  /**
+   * Getekende pijl: de geselecteerde legers volgen de route punt voor punt
+   * (tussenpunten om de ~4 tegels) en vallen aan als de pijl in vijandig land eindigt.
+   */
+  followArrow(raw: { x: number; y: number }[]): void {
+    const s = this.s;
+    const own = this.selectedOwn().filter((a) => a.garrisonOf < 0);
+    if (!own.length) return;
+    const pts: { x: number; y: number }[] = [];
+    for (const p of raw) {
+      const x = Math.max(0, Math.min(s.map.w - 1, p.x));
+      const y = Math.max(0, Math.min(s.map.h - 1, p.y));
+      const last = pts[pts.length - 1];
+      if (!last || Math.hypot(last.x - x, last.y - y) >= 4) pts.push({ x, y });
+    }
+    const end = raw[raw.length - 1];
+    const last = pts[pts.length - 1];
+    if (last.x !== end.x || last.y !== end.y) pts.push({ x: end.x, y: end.y });
+    // Het eerste punt ligt bij het leger zelf: overslaan.
+    if (pts.length > 1) pts.shift();
+    const o = s.map.owner[s.map.idx(end.x, end.y)];
+    const hostileEnd = o !== 0 && o !== s.playerId && atWar(s, s.playerId, o);
+    for (const a of own) {
+      this.manual(a);
+      if (hostileEnd) a.stance = 'attack';
+      a.path = [];
+      a.pathIdx = 0;
+      orderMove(s, a, pts[0].x, pts[0].y);
+      a.waypoints = pts.slice(1).map((p) => ({ x: p.x, y: p.y }));
+    }
+    this.flash(tr(`Marsroute getekend (${pts.length} punten). Het leger volgt de pijl.`, `March route drawn (${pts.length} points). The army follows the arrow.`));
+  }
+
   /** Een handmatig bevel heft linie, achtervolging, versterking en tussenpunten op. */
   /**
    * Rechtsklik zonder selectie: op een neutraal gehucht valt de heerban van de
@@ -568,7 +644,7 @@ class Game {
     if (!s.map.inBounds(x, y)) return;
     const stId = this.settlementAtScreen(e.clientX, e.clientY);
     const target = stId >= 0 ? s.settlements[stId] : null;
-    if (target && !target.owner) {
+    if (target && (!target.owner || (target.owner !== pid && atWar(s, pid, target.owner)))) {
       const g = target.garrisonId >= 0 ? s.armies.get(target.garrisonId) : undefined;
       const defenders = g ? armySize(g) : 0;
       const homes = s.settlements
@@ -795,6 +871,41 @@ class Game {
       case 'research':
         research(s, pid, arg as 'weapon' | 'armor');
         break;
+      case 'ship': {
+        const b = s.buildings.get(this.ui.selBuilding);
+        if (b) buildShip(s, b);
+        break;
+      }
+      case 'fleet-split': {
+        const fl = fleetsOf(s).get(this.ui.selFleet);
+        if (fl && fl.owner === pid) splitFleet(s, fl);
+        break;
+      }
+      case 'fleet-merge': {
+        const fl = fleetsOf(s).get(this.ui.selFleet);
+        if (fl && fl.owner === pid) {
+          const m = mergeFleets(s, [fl, ...[...fleetsOf(s).values()].filter((o) => o !== fl && o.owner === pid && Math.hypot(o.x - fl.x, o.y - fl.y) < 5)]);
+          if (m) this.ui.selFleet = m.id;
+        }
+        break;
+      }
+      case 'fleet-home': {
+        const fl = fleetsOf(s).get(this.ui.selFleet);
+        if (!fl || fl.owner !== pid) break;
+        let best: { x: number; y: number } | null = null;
+        let bd = Infinity;
+        for (const b of s.buildings.values())
+          if (b.owner === pid && b.type === 'harbour') {
+            const d = Math.hypot(b.x - fl.x, b.y - fl.y);
+            if (d < bd) {
+              bd = d;
+              best = b;
+              fl.home = b.id;
+            }
+          }
+        if (best) orderFleet(s, fl, best.x, best.y);
+        break;
+      }
       case 'help':
         $('help').classList.toggle('hidden');
         break;

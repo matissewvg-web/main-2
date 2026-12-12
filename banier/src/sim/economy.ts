@@ -2,6 +2,7 @@
  * Economie: productie, verbruik, bevolking, onderhoud, honger en onrust.
  * `computeRates` is puur (leest alleen); `economyTick` past alles toe.
  */
+import { blockaded } from './naval';
 import { tr } from '../i18n';
 import {
   FAST,
@@ -84,6 +85,9 @@ export function buildingOutput(s: GameState, b: Building, markets = 0): Resource
       break;
     case 'ironmine':
       out.iron = (def.produces!.iron ?? 0) * mult * (res === RESOURCE.Iron ? PRODUCTION.ironVeinBonus : 1);
+      break;
+    case 'harbour':
+      if (!blockaded(s, b)) out.gold = (def.produces!.gold ?? 0) * mult;
       break;
     case 'market':
       out.gold = ((def.produces!.gold ?? 0) + Math.min(PRODUCTION.tradeMaxPartners, Math.max(0, markets - 1)) * PRODUCTION.tradePerMarket) * mult;

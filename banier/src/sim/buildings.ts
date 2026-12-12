@@ -1,3 +1,4 @@
+import { isSeaCoast } from './naval';
 import { getLang, tr } from '../i18n';
 import {
   FAST,
@@ -119,6 +120,9 @@ export function canPlace(s: GameState, fid: number, type: BuildingType, x: numbe
     case 'plains':
     case 'plainsOrRiver':
       if (!isFlat(t)) return fail(tr('Alleen op vlakte of heide', 'Plains or heath only'));
+      break;
+    case 'coast':
+      if (!isSeaCoast(s, x, y)) return fail(tr('Moet aan zee of een meer liggen', 'Must be on the sea or a lake shore'));
       break;
     case 'nearWater':
       if (!m.nearTerrain(x, y, T.Water, 1) && !m.nearTerrain(x, y, T.River, 1)) return fail(tr('Moet aan zee, meer of rivier staan', 'Must be next to sea, lake or river'));

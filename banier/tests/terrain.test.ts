@@ -125,11 +125,13 @@ describe('opstand', () => {
 describe('kaarttypes', () => {
   for (const type of Object.keys(MAP_TYPES)) {
     it(`${type}: speelbare kaart met 8 startplekken`, () => {
-      const { map, starts } = generateMap(99, 400, 250, 8, type);
+      const { map, starts, shape } = generateMap(99, 400, 250, 8, type);
       expect(starts.length).toBe(8);
       let land = 0;
       for (let i = 0; i < map.size; i++) if (map.terrain[i] !== T.Water) land++;
-      expect(land / map.size).toBeGreaterThan(0.5);
+      expect(land / map.size).toBeGreaterThan(shape === 'archipel' ? 0.4 : 0.5);
+      // Startplekken liggen op land, niet in de zee of op een berg.
+      for (const p of starts) expect([T.Water, T.Mountain]).not.toContain(map.terrain[map.idx(p.x, p.y)]);
     });
   }
   it('heidekaart heeft meer heide, hooglanden meer bergen', () => {

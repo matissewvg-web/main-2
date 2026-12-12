@@ -568,6 +568,7 @@ export function annex(s: GameState, o: number, v: number): boolean {
     a.owner = o;
     a.targetSettlement = -1;
   }
+  for (const fl of s.fleets?.values() ?? []) if (fl.owner === v) fl.owner = o;
   for (const [id, c] of s.convoys) if (c.owner === v) s.convoys.delete(id);
   s.routes = s.routes.filter((r) => r.owner !== v);
   s.fronts = s.fronts.filter((f) => f.owner !== v);

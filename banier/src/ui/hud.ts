@@ -37,6 +37,8 @@ import { BRIDGE_COST, ROAD_COST, canBuildWalls, canGrow, canUpgrade, costText, s
 import { buildingOutput, canResearch, isActive, smithyResearchCost } from '../sim/economy';
 import { Army, Comp, Convoy, GameState, REL, allied, atWar, castleName, emptyComp, isWarMode, relation, vassalOf } from '../sim/state';
 import { totalSoldiers } from '../sim/sim';
+import { blockaded, canBuildShip, fleetsOf } from '../sim/naval';
+import { NAVAL } from '../config/balance';
 import { canStartExpansion } from '../sim/territory';
 import { F } from '../world/map';
 import { UIState } from '../render/renderer';
@@ -62,7 +64,7 @@ function pct(n: number): string {
 
 export const BUILD_GROUPS: { name: [string, string]; items: (BuildingType | 'road' | 'bridge')[] }[] = [
   { name: ['Economie', 'Economy'], items: ['farm', 'lumber', 'quarry', 'ironmine', 'goldmine', 'market'] },
-  { name: ['Leger', 'Military'], items: ['barracks', 'range', 'stable', 'smithy', 'siegeworks', 'granary'] },
+  { name: ['Leger', 'Military'], items: ['barracks', 'range', 'stable', 'smithy', 'siegeworks', 'granary', 'harbour'] },
   { name: ['Verdediging & invloed', 'Defence & influence'], items: ['tower', 'castle'] },
   { name: ['Wegen', 'Roads'], items: ['road', 'bridge'] },
 ];
@@ -236,9 +238,14 @@ export class Hud {
     let key = '';
     const armies = ui.selArmies.map((id) => s.armies.get(id)).filter((a): a is Army => !!a);
     ui.selArmies = armies.map((a) => a.id);
+    const fleet = ui.selFleet >= 0 ? fleetsOf(s).get(ui.selFleet) : undefined;
+    if (ui.selFleet >= 0 && !fleet) ui.selFleet = -1;
     if (armies.length) {
       html = this.armyPanel(armies);
       key = `a${armies.map((a) => a.id).join(',')}`;
+    } else if (fleet) {
+      html = this.fleetPanel(fleet.id);
+      key = `f${fleet.id}`;
     } else if (ui.selSettlement >= 0) {
       html = this.settlementPanel(ui.selSettlement);
       key = `s${ui.selSettlement}:${this.tabs.s}`;
@@ -456,7 +463,30 @@ export class Hud {
         html += `<div class="row">${btn(`research:${kind}`, kind === 'weapon' ? 'sword' : 'armor', label, { disabled: !c.ok, title: c.reason, small: cur < 3 ? costHtml(smithyResearchCost(cur + 1)) : '' })}</div>`;
       }
     }
+    if (b.type === 'harbour') {
+      if (blockaded(s, b)) html += `<p class="warn">${tr('Geblokkeerd door een vijandelijke vloot: geen goud.', 'Blockaded by an enemy fleet: no gold.')}</p>`;
+      const c = canBuildShip(s, b);
+      html += `<h3>${tr('Scheepswerf', 'Shipyard')}</h3>`;
+      if (b.shipQueue) html += `<div class="stat"><span>${ic('ship')}${tr('In aanbouw', 'Building')}: ${b.shipQueue}</span>${bar(1 - (b.shipLeft ?? 0) / (NAVAL.ship.buildTime * TICK_RATE), 0)}</div>`;
+      html += `<div class="row">${btn('ship', 'ship', tr('Oorlogsschip bouwen', 'Build warship'), { disabled: !c.ok, title: c.reason || tr('Vecht tegen vijandelijke vloten en ingescheepte legers', 'Fights enemy fleets and embarked armies'), small: costHtml(NAVAL.ship.cost) })}</div>`;
+      html += `<p class="hint">${tr('Met een haven kunnen al je legers inschepen: geef gewoon een bevel over zee. Op zee zijn ze kwetsbaar voor vijandelijke vloten, en een landing is zwakker.', 'With a harbour all your armies can embark: just order them across the sea. At sea they are vulnerable to enemy fleets, and a landing is weaker.')}</p>`;
+    }
     if (b.type === 'castle' && b.buildLeft === 0) html += `<p class="hint">${tr('Zet een leger in garnizoen: selecteer het naast de burcht en klik op Garnizoen.', 'To garrison an army: select it next to the castle and click Garrison.')}</p>`;
+    return html;
+  }
+
+  private fleetPanel(id: number): string {
+    const { s } = this.g;
+    const fl = fleetsOf(s).get(id)!;
+    const f = s.factions[fl.owner];
+    const own = fl.owner === s.playerId;
+    let html = this.header(f.color, esc(fl.name), `${tr('vloot', 'fleet')} · ${esc(f.name)}`);
+    html += `<div class="kv"><span>${ic('ship')}${tr('Oorlogsschepen', 'Warships')}</span><b>${fl.ships}</b></div>`;
+    html += `<div class="stat"><span>${ic('shield')}${tr('Staat', 'Condition')}</span>${bar(fl.hp / Math.max(1, fl.ships * NAVAL.ship.hp), 0)}</div>`;
+    if (fl.inCombat) html += `<p class="warn">${tr('In gevecht!', 'In combat!')}</p>`;
+    if (!own) return html;
+    html += `<p class="muted">${tr('Rechtsklik op het water om te varen. Een vloot valt vijandelijke vloten en ingescheepte legers in de buurt vanzelf aan, en blokkeert vijandelijke havens (geen goud). Bij een eigen haven herstelt ze.', 'Right-click on the water to sail. A fleet attacks nearby enemy fleets and embarked armies by itself and blockades enemy harbours (no gold). It repairs next to an own harbour.')}</p>`;
+    html += `<div class="row">${btn('fleet-split', 'split', tr('Splitsen', 'Split'), { disabled: fl.ships < 2 })}${btn('fleet-merge', 'merge', tr('Samenvoegen', 'Merge'), { title: tr('Met eigen vloten binnen 5 tegels', 'With own fleets within 5 tiles') })}${btn('fleet-home', 'castle', tr('Naar haven', 'To harbour'))}</div>`;
     return html;
   }
 

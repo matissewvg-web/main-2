@@ -22,6 +22,9 @@ const BASE: Record<number, RGB> = {
   [T.Heath]: [156, 140, 96],
 };
 
+/** Landterreinen waartussen de grens zacht wordt getekend. */
+const SOFT = new Set<number>([T.Plains, T.Forest, T.Hills, T.Swamp, T.Heath]);
+
 function makeCanvas(w: number, h: number): HTMLCanvasElement {
   const c = document.createElement('canvas');
   c.width = w;
@@ -63,6 +66,7 @@ export class TerrainLayer {
   private shoreDist: Uint8Array;
   /** Hoogtepercentiel binnen bergen, voor sneeuw. */
   private snowLine: number;
+  private climate: string;
   constructor(private s: GameState) {
     const m = s.map;
     this.canvas = makeCanvas(m.w * TP, m.h * TP);
@@ -72,7 +76,8 @@ export class TerrainLayer {
     const mh: number[] = [];
     for (let i = 0; i < m.size; i += 3) if (m.terrain[i] === T.Mountain) mh.push(m.height[i]);
     mh.sort((a, b) => a - b);
-    this.snowLine = mh.length ? mh[Math.floor(mh.length * 0.9)] : 2;
+    this.climate = s.climate ?? 'gematigd';
+    this.snowLine = mh.length ? mh[Math.floor(mh.length * (this.climate === 'noord' ? 0.35 : this.climate === 'zuid' ? 0.97 : 0.9))] : 2;
     for (let i = 0; i < m.size; i++) this.paintTile(i);
     this.ctx.putImageData(this.img, 0, 0);
   }
@@ -134,6 +139,39 @@ export class TerrainLayer {
     return -(gx + gy) * 0.5;
   }
 
+  /** Basiskleur per terrein, met grote kleurvlekken en het klimaat van de kaart. */
+  private baseColor(t: number, x: number, y: number): RGB {
+    const patch = vnoise(x, y, 7, 1);
+    const patch2 = vnoise(x, y, 3, 2);
+    const cl = this.climate;
+    switch (t) {
+      case T.Plains:
+        if (cl === 'noord') return mix(mix([100, 132, 84], [126, 142, 92], patch), [90, 120, 86], patch2 * 0.35);
+        if (cl === 'zuid') return mix(mix([150, 158, 82], [182, 170, 98], patch), [130, 150, 76], patch2 * 0.35);
+        if (cl === 'herfst') return mix(mix([132, 150, 74], [168, 160, 84], patch), [116, 142, 70], patch2 * 0.35);
+        return mix(mix([112, 150, 74], [150, 164, 88], patch), [96, 140, 70], patch2 * 0.35);
+      case T.Forest:
+        if (cl === 'noord') return mix([30, 64, 50], [40, 76, 56], patch);
+        if (cl === 'zuid') return mix([74, 96, 48], [92, 108, 54], patch);
+        if (cl === 'herfst') return patch2 > 0.62 ? mix([158, 84, 34], [176, 120, 40], patch) : patch2 < 0.22 ? [128, 56, 36] : mix([60, 90, 44], [92, 98, 42], patch);
+        return mix([44, 86, 44], [62, 98, 46], patch);
+      case T.Heath:
+        if (cl === 'noord') return mix([130, 128, 108], [112, 118, 100], patch);
+        if (cl === 'zuid') return mix([204, 178, 118], [184, 158, 104], patch);
+        return mix([158, 146, 100], [136, 128, 96], patch);
+      case T.Hills:
+        if (cl === 'noord') return mix([128, 132, 112], [110, 122, 100], patch);
+        if (cl === 'zuid') return mix([182, 150, 96], [160, 140, 88], patch);
+        return mix([150, 140, 92], [128, 134, 84], patch);
+      case T.Swamp:
+        if (cl === 'zuid') return mix([98, 112, 70], [112, 118, 76], patch);
+        return mix([78, 98, 68], [92, 104, 72], patch);
+      case T.Mountain:
+        return cl === 'zuid' ? [146, 126, 104] : cl === 'noord' ? [118, 118, 120] : BASE[t];
+    }
+    return BASE[t];
+  }
+
   paintTile(i: number): void {
     const m: GameMap = this.s.map;
     const x = i % m.w;
@@ -149,15 +187,28 @@ export class TerrainLayer {
     // Bergkammen en heuvelruggen: extra reliëf uit fijne ruis (de hoogtekaart is daar vrij vlak).
     if (t === T.Mountain) lit += (vnoise(x, y, 2.2, 21) - vnoise(x + 1, y + 1, 2.2, 21)) * 1.4;
     else if (t === T.Hills) lit += (vnoise(x, y, 3, 22) - vnoise(x + 1, y + 1, 3, 22)) * 0.7;
-    // Grote kleurvlekken voor afwisseling (droger/natter gras, ander bos).
-    const patch = vnoise(x, y, 7, 1);
-    const patch2 = vnoise(x, y, 3, 2);
-    let base: RGB = BASE[t];
-    if (t === T.Plains) base = mix(mix([112, 150, 74], [150, 164, 88], patch), [96, 140, 70], patch2 * 0.35);
-    else if (t === T.Forest) base = mix([44, 86, 44], [62, 98, 46], patch);
-    else if (t === T.Heath) base = mix([158, 146, 100], [136, 128, 96], patch);
-    else if (t === T.Hills) base = mix([150, 140, 92], [128, 134, 84], patch);
-    else if (t === T.Swamp) base = mix([78, 98, 68], [92, 104, 72], patch);
+    const base = this.baseColor(t, x, y);
+    // Overgangen: randpixels nemen soms de kleur van het buurterrein over (zachtere grenzen).
+    const soft = SOFT.has(t);
+    const nbT = (dx: number, dy: number) => {
+      if (!m.inBounds(x + dx, y + dy)) return t;
+      const nt = m.terrain[(y + dy) * m.w + x + dx];
+      return SOFT.has(nt) ? nt : t;
+    };
+    const tl = soft ? nbT(-1, 0) : t;
+    const tr = soft ? nbT(1, 0) : t;
+    const tu = soft ? nbT(0, -1) : t;
+    const td = soft ? nbT(0, 1) : t;
+    // Schaduw van bos of bergen ten noordwesten van deze tegel.
+    let shade = 1;
+    if (t !== T.Water && t !== T.Forest && t !== T.Mountain && x > 0 && y > 0) {
+      const nw = m.terrain[i - m.w - 1];
+      const n = m.terrain[i - m.w];
+      const wv = m.terrain[i - 1];
+      const tall = (q: number) => q === T.Forest || q === T.Mountain;
+      shade = (tall(nw) ? 0.93 : 1) * (tall(n) ? 0.95 : 1) * (tall(wv) ? 0.96 : 1);
+    }
+    lit *= shade;
     for (let py = 0; py < TP; py++)
       for (let px = 0; px < TP; px++) {
         const gx = ox + px;
@@ -165,14 +216,25 @@ export class TerrainLayer {
         const n = hash2(gx, gy) * 0.1 - 0.05;
         const k = Math.max(0.45, Math.min(1.45, lit + n));
         let c: RGB = mul(base, k);
+        if (soft) {
+          const nt = px === 0 ? tl : px === TP - 1 ? tr : py === 0 ? tu : py === TP - 1 ? td : t;
+          if (nt !== t && hash2(gx, gy, 31) < 0.55) {
+            this.put(gx, gy, mul(this.baseColor(nt, x, y), k));
+            continue;
+          }
+        }
         switch (t) {
           case T.Water: {
             // Diepte: van ondiep turkoois aan de kust naar donkerblauw.
             const depth = Math.min(1, (sd - 1 + hash2(gx, gy, 4) * 0.8) / 9);
             const lake = fl & F.Lake;
-            const shallow: RGB = lake ? [78, 140, 160] : [72, 136, 176];
-            const deep: RGB = lake ? [44, 96, 128] : [28, 60, 112];
+            const cl = this.climate;
+            const shallow: RGB = lake ? [78, 140, 160] : cl === 'zuid' ? [64, 168, 184] : cl === 'noord' ? [70, 118, 146] : [72, 136, 176];
+            const deep: RGB = lake ? [44, 96, 128] : cl === 'zuid' ? [24, 72, 126] : cl === 'noord' ? [22, 46, 80] : [28, 60, 112];
             c = mix(shallow, deep, depth);
+            // Dieptelijn en lichte golfjes.
+            if (!lake && sd === 4 && hash2(gx, gy, 14) < 0.6) c = mix(c, deep, 0.35);
+            if (sd > 3 && vnoise(gx, gy * 3, 5, 15) > 0.82) c = mix(c, [120, 170, 206], 0.25);
             const wave = hash2(gx >> 1, gy, 6);
             if (sd > 2 && wave < 0.04) c = mix(c, [150, 186, 214], 0.45);
             if (sd === 1 && hash2(gx, gy, 8) < 0.5) c = mix(c, [210, 226, 230], 0.55);
@@ -187,6 +249,10 @@ export class TerrainLayer {
             break;
           }
           case T.Hills: {
+            if (this.climate === 'noord' && h > this.snowLine - 0.04 && vnoise(gx, gy, 4, 24) > 0.55) {
+              c = mul([226, 230, 236], Math.max(0.75, Math.min(1.05, k)));
+              break;
+            }
             const ridge = (px + py * 2 + x * 3 + y) % 6;
             if (ridge === 0) c = mul(base, k * 0.82);
             else if (ridge === 1) c = mul(base, k * 1.1);
@@ -197,7 +263,7 @@ export class TerrainLayer {
             const rock = hash2(gx, gy, 7);
             c = mul(rock < 0.2 ? [96, 90, 86] : rock > 0.85 ? [150, 144, 136] : base, k);
             if (h > this.snowLine) {
-              const snow = vnoise(gx, gy, 3, 23) * 0.6 + hash2(gx, gy, 11) * 0.4;
+              const snow = this.climate === 'noord' ? vnoise(gx, gy, 5, 23) * 0.85 + hash2(gx, gy, 11) * 0.15 + (h - this.snowLine) * 3 : vnoise(gx, gy, 3, 23) * 0.6 + hash2(gx, gy, 11) * 0.4;
               if (snow > 0.42) c = mul([232, 236, 240], Math.max(0.72, Math.min(1.08, k)));
             }
             break;
