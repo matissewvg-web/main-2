@@ -8,6 +8,10 @@
   --panel: rgba(36, 28, 20, 0.92);
   --panel-line: #6b5536;
   font-family: Georgia, 'Times New Roman', serif;
+  color-scheme: light;
+}
+:root[data-theme] {
+  color-scheme: light;
 }
 
 * {
@@ -403,7 +407,15 @@ table.comp td.num {
   border: 1px solid #7a6341;
   border-radius: 4px;
   background: #fbf5e3;
+  color: var(--ink);
   flex: 1;
+}
+.overlay option {
+  background: #fbf5e3;
+  color: var(--ink);
+}
+.overlay input[type='range'] {
+  accent-color: var(--accent);
 }
 .overlay .row input {
   min-width: 0;
@@ -1660,7 +1672,7 @@ button.big {
 #bbar .seg button { white-space: nowrap; }
 #saves { display: flex; flex-direction: column; gap: 4px; margin-top: 10px; }
 #saves .saverow { text-align: left; font-size: 13px; padding: 6px 10px; }
-#saves .blabel { font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; opacity: 0.7; }
+#saves .blabel { font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--ink-2); }
 .exch { margin-top: 8px; display: flex; flex-direction: column; gap: 3px; }
 .exch .blabel { font-size: 11px; letter-spacing: 0.06em; text-transform: uppercase; opacity: 0.7; }
 .exrow { display: flex; align-items: center; gap: 4px; }
