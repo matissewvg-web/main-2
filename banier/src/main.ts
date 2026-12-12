@@ -510,7 +510,9 @@ class Game {
   }
 
   flash(text: string): void {
+    if (!text) return;
     log(this.s, this.s.playerId, text);
+    this.hud.toast(text);
     this.hud.forceRefresh();
   }
 
@@ -667,6 +669,12 @@ class Game {
         for (const a of armies) a.autoConvoy = on;
         break;
       }
+      case 'ptab':
+        this.hud.setTab(arg);
+        break;
+      case 'tooltab':
+        this.hud.toolTab = Number(arg);
+        break;
       case 'supply-map':
         this.ui.showSupply = !this.ui.showSupply;
         break;
