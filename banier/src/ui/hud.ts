@@ -389,13 +389,8 @@ export class Hud {
       h += `<div class="kv"><span>${ic('shield')}${tr('Extra troepen voor het troepenmaximum', 'Extra troop maximum')}</span><b>+${TERR.capPerTier[st.tier] ?? 0}</b></div>`;
       if (st.owner && !own) h += `<div class="kv"><span>${resIcon('soldiers')}${tr('Troepen van dit land', 'Troops of this realm')}</span><b>${fmt(troops(f))}</b></div>`;
       if (own) {
-        h += `<h3>${tr('Leger rekruteren', 'Recruit army')}</h3><div class="recruit">`;
-        for (const u of SIMPLE_UNITS) {
-          const d = UNITS[u];
-          const c = canSimpleRecruit(s, st, u);
-          h += `<button class="ucard" data-action="srecruit:${u}" ${c.ok ? '' : 'disabled'} title="${esc(`${d.name}: ${d.role}. ${tr('Aanval', 'Attack')} ${d.attack}, ${tr('verdediging', 'defence')} ${d.defense}, ${tr('pantser', 'armour')} ${d.armor}.${c.ok ? '' : ' — ' + c.reason}`)}">${unitImg(U[u])}<span class="un">${d.name}</span><small>+${recruitCount(u)} · ${resIcon('soldiers')}${recruitCost(u)}</small></button>`;
-        }
-        h += `</div><p class="hint">${tr('Rekruteren gaat meteen en kost troepen uit je pool. Rechtsklik met een leger geselecteerd om te marcheren of aan te vallen; botst het op een vijandelijk leger, dan volgt een veldslag. Een leger op vijandelijk land neemt dat land in, en rond een leger betalen vijandelijke golven 3× zoveel per tegel.', 'Recruiting is instant and costs troops from your pool. Right-click with an army selected to march or attack; meeting an enemy army starts a battle. An army on enemy land takes it, and around an army enemy waves pay 3× per tile.')}</p>`;
+        h += `<h3>${tr('Leger rekruteren', 'Recruit army')}</h3>${this.recruitGrid(st, st.id)}`;
+        h += `<p class="hint">${tr('Rekruteren gaat meteen en kost troepen uit je pool. Rechtsklik met een leger geselecteerd om te marcheren of aan te vallen; botst het op een vijandelijk leger, dan volgt een veldslag. Een leger op vijandelijk land neemt dat land in, en rond een leger betalen vijandelijke golven 3× zoveel per tegel.', 'Recruiting is instant and costs troops from your pool. Right-click with an army selected to march or attack; meeting an enemy army starts a battle. An army on enemy land takes it, and around an army enemy waves pay 3× per tile.')}</p>`;
       } else h += `<p class="hint">${tr('Klik op land eromheen om aan te vallen. Een nederzetting innemen kost extra troepen; met een leger met stormram kun je haar ook belegeren.', 'Click the land around it to attack. Taking a settlement costs extra troops; an army with a ram can also besiege it.')}</p>`;
       return h;
     }
@@ -578,6 +573,18 @@ export class Hud {
     return html;
   }
 
+  /** Rekruteerknoppen voor een eigen nederzetting. */
+  private recruitGrid(st: GameState['settlements'][number], sid: number): string {
+    const { s } = this.g;
+    let h = '<div class="recruit">';
+    for (const u of SIMPLE_UNITS) {
+      const d = UNITS[u];
+      const c = canSimpleRecruit(s, st, u);
+      h += `<button class="ucard" data-action="srecruit:${u}:${sid}" ${c.ok ? '' : 'disabled'} title="${esc(`${d.name}: ${d.role}. ${tr('Aanval', 'Attack')} ${d.attack}, ${tr('verdediging', 'defence')} ${d.defense}, ${tr('pantser', 'armour')} ${d.armor}.${c.ok ? '' : ' — ' + c.reason}`)}">${unitImg(U[u])}<span class="un">${d.name}</span><small>+${recruitCount(u)} · ${resIcon('soldiers')}${recruitCost(u)}</small></button>`;
+    }
+    return h + '</div>';
+  }
+
   private simpleOverview(): string {
     const { s } = this.g;
     const f = s.factions[s.playerId];
@@ -597,6 +604,7 @@ export class Hud {
       <div class="kv"><span>${resIcon('land')}${tr('Land', 'Land')}</span><b>${((f.landTiles / s.totalLand) * 100).toFixed(1)}%</b></div>
       ${landings ? `<div class="kv"><span>${ic('ship')}${tr('Landingen onderweg', 'Landings under way')}</span><b>${landings}</b></div>` : ''}
       ${waves ? `<h3>${tr('Aanvallen', 'Attacks')}</h3>${waves}` : ''}
+      ${s.style === 'territoriaal' && s.settlements[f.capitalId] ? `<h3>${tr('Leger rekruteren (hoofdstad)', 'Recruit army (capital)')}</h3>${this.recruitGrid(s.settlements[f.capitalId], f.capitalId)}<p class="hint">${tr('Of klik op een andere eigen stad om daar te rekruteren. Selecteer het leger en rechtsklik om te marcheren.', 'Or click another own city to recruit there. Select the army and right-click to march.')}</p>` : ''}
       ${wars.length ? `<h3>${tr('Oorlogen', 'Wars')}</h3>${wars.map((o) => `<div class="kv"><span style="color: rgb(${s.factions[o].color.join(',')})">${esc(s.factions[o].name)}</span><b>${tr('score', 'score')} ${Math.round(warScore(s, f.id, o))}</b></div>`).join('')}` : ''}
       <h3>${tr('Steden', 'Cities')}</h3>
       <div class="slist">${sts.map((st) => `<div class="sitem link" data-goto="${st.x},${st.y}" data-select-settlement="${st.id}">${ic(st.id === f.capitalId ? 'star' : 'castle')}<span>${esc(st.name)}</span></div>`).join('')}</div>

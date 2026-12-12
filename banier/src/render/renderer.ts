@@ -104,7 +104,7 @@ export class Renderer {
     const { ctx, cam, s } = this;
     this.terrain.update(s.terrainDirty);
     this.territory.update();
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    // Geen setTransform hier: de aanroeper zet de schaal voor scherpe schermen (devicePixelRatio).
     ctx.fillStyle = '#1d3354';
     ctx.fillRect(0, 0, cam.w, cam.h);
 

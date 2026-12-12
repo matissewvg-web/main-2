@@ -165,6 +165,7 @@ class Game {
     }
     if (steps >= 16) this.acc = 0;
     this.panKeys(dt);
+    this.updateHover();
     this.ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     this.renderer.draw(this.ui, dt, now / 1000);
     if (now - this.lastHud > 250) {
@@ -297,8 +298,19 @@ class Game {
     this.drag = { sx: px, sy: py, cx: this.cam.cx, cy: this.cam.cy, moved: false, box: e.shiftKey && e.button === 0 && this.ui.mode.kind === 'select', button: e.button };
   }
 
+  /** Laatste muispositie (canvas-pixels): de hover blijft kloppen na zoomen of schuiven met toetsen. */
+  private mouse: [number, number] | null = null;
+
+  updateHover(): void {
+    if (!this.mouse) return;
+    const [wx, wy] = this.cam.toWorld(this.mouse[0], this.mouse[1]);
+    this.ui.hoverX = Math.floor(wx);
+    this.ui.hoverY = Math.floor(wy);
+  }
+
   onMouseMove(e: MouseEvent): void {
     if (this.battle) return this.battle.onMouseMove(e);
+    this.mouse = this.pt(e);
     const [wx, wy] = this.cam.toWorld(...this.pt(e));
     this.ui.hoverX = Math.floor(wx);
     this.ui.hoverY = Math.floor(wy);
@@ -339,6 +351,11 @@ class Game {
     const d = this.drag;
     this.drag = null;
     if (!d) return;
+    // Klik altijd op de tegel onder de muis op dit moment.
+    if (e.target === this.canvas) {
+      this.mouse = this.pt(e);
+      this.updateHover();
+    }
     if (d.box && this.ui.box) {
       const b = this.ui.box;
       this.ui.box = null;
@@ -830,7 +847,8 @@ class Game {
   action(act: string): void {
     const s = this.s;
     const pid = s.playerId;
-    const [cmd, arg] = act.split(':');
+    const [cmd, ...restArg] = act.split(':');
+    const arg = restArg.join(':');
     const armies = this.ui.selArmies.map((id) => s.armies.get(id)).filter((a): a is Army => !!a && a.owner === pid);
     if (this.battle && cmd.startsWith('b-')) {
       this.battle.action(cmd, arg);
@@ -886,9 +904,10 @@ class Game {
         cancelExpansion(s, pid, Number(arg));
         break;
       case 'srecruit': {
-        const st = s.settlements[this.ui.selSettlement];
+        const [unit, sidArg] = arg.split(':');
+        const st = s.settlements[sidArg !== undefined ? Number(sidArg) : this.ui.selSettlement];
         if (!st || st.owner !== pid) break;
-        const a = simpleRecruit(s, st, arg as UnitId);
+        const a = simpleRecruit(s, st, unit as UnitId);
         if (!a) this.flash(tr('Te weinig troepen', 'Not enough troops'));
         break;
       }
