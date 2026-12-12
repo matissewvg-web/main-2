@@ -38,11 +38,37 @@ function equalize(vals: Float32Array): void {
 const N4 = new Int32Array(4);
 const N4b = new Int32Array(4);
 
+/**
+ * Willekeurige kaart: alle knoppen van de generator binnen speelbare grenzen,
+ * afgeleid van de seed (zelfde seed = zelfde wereld).
+ */
+export function randomMapParams(seed: number): Partial<typeof MAPGEN> & { warp: number; ridge: number } {
+  const r = new Rng((seed ^ 0x9e3779b9) >>> 0);
+  const between = (a: number, b: number) => a + r.next() * (b - a);
+  const mountainLevel = between(0.86, 0.95);
+  return {
+    seaLevel: between(0.15, 0.36),
+    hillLevel: between(0.68, mountainLevel - 0.06),
+    mountainLevel,
+    forestMoisture: between(0.5, 0.72),
+    swampMoisture: between(0.72, 0.95),
+    swampMaxHeight: between(0.35, 0.55),
+    heathMoisture: between(0.08, 0.4),
+    riverCount: Math.round(between(6, 26)),
+    lakes: Math.round(between(2, 14)),
+    fordSpacing: Math.round(between(16, 28)),
+    goldVeins: Math.round(between(6, 14)),
+    warp: between(10, 45),
+    ridge: between(0.15, 0.85),
+  };
+}
+
 export function generateMap(seed: number, w: number, h: number, factionCount: number, mapType = 'continent'): MapGenResult {
   const type = MAP_TYPES[mapType] ?? MAP_TYPES.continent;
-  const G = { ...MAPGEN, ...type.over };
-  const warp = type.over.warp ?? 26;
-  const ridgeW = type.over.ridge ?? 0.45;
+  const over = mapType === 'willekeurig' ? randomMapParams(seed) : type.over;
+  const G = { ...MAPGEN, ...over };
+  const warp = over.warp ?? 26;
+  const ridgeW = over.ridge ?? 0.45;
   const rng = new Rng(seed);
   const m = new GameMap(w, h);
   const elevN = new Noise(seed);

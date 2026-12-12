@@ -77,6 +77,7 @@ const EN_MAPS: Record<string, [string, string]> = {
   rivierland: ['River country', 'Flat and wet: many rivers, swamps and lakes. Fords are worth gold.'],
   hooglanden: ['Highlands', 'Rugged mountain ranges with passes and valleys. Defenders have it easy.'],
   heide: ['Heath and forest', 'Dry heath and large forests: fast cavalry country next to slow woods.'],
+  willekeurig: ['Random', 'Every seed a different world: sea level, mountains, forests, rivers and lakes are rolled.'],
 };
 const EN_RES: Record<ResKey, string> = { food: 'Food', wood: 'Wood', stone: 'Stone', iron: 'Iron', gold: 'Gold' };
 const EN_RESOURCE = ['', 'Fertile land', 'Stone field', 'Iron vein', 'Gold vein'];

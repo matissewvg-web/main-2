@@ -172,6 +172,7 @@ export const MAP_TYPES: Record<string, { name: string; description: string; over
   rivierland: { name: 'Rivierland', description: 'Vlak en nat: veel rivieren, moerassen en meren. Doorwaadbare plaatsen zijn goud waard.', over: { riverCount: 24, swampMoisture: 0.74, swampMaxHeight: 0.5, hillLevel: 0.86, mountainLevel: 0.95, lakes: 12, fordSpacing: 18, ridge: 0.25 } },
   hooglanden: { name: 'Hooglanden', description: 'Ruige bergketens met passen en dalen. Verdedigers hebben het makkelijk.', over: { hillLevel: 0.66, mountainLevel: 0.84, riverCount: 10, forestMoisture: 0.58, lakes: 5, ridge: 0.75 } },
   heide: { name: 'Heide en bos', description: 'Droge heide en grote bossen: snel ruiterland naast trage wouden.', over: { heathMoisture: 0.42, forestMoisture: 0.56, swampMoisture: 0.95, riverCount: 9, lakes: 4 } },
+  willekeurig: { name: 'Willekeurig', description: 'Elke seed een andere wereld: zeeniveau, bergen, bossen, rivieren en meren worden gedobbeld.', over: {} },
 };
 
 export const RESOURCE = {
