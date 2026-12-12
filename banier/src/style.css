@@ -368,6 +368,8 @@ table.comp td.num {
   border-radius: 6px;
   padding: 24px 30px;
   width: min(440px, 92vw);
+  max-height: calc(100vh - 16px);
+  overflow-y: auto;
   box-shadow: 0 10px 40px rgba(0, 0, 0, 0.6);
 }
 .overlay .box.wide {
