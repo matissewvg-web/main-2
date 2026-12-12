@@ -1749,3 +1749,102 @@ button.big {
   margin-top: 5px;
   align-items: center;
 }
+
+/* Legersamensteller */
+.overlay .box.dz {
+  width: min(520px, 94vw);
+}
+.dz h2 {
+  margin: 0 0 10px;
+}
+.dz-rows {
+  display: grid;
+  gap: 4px;
+  margin: 10px 0;
+}
+.dz-row {
+  display: grid;
+  grid-template-columns: 34px 1fr 30px 44px 30px 54px;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 6px;
+  border-radius: 4px;
+  background: rgba(107, 85, 54, 0.08);
+}
+.dz-ic img,
+.dz-ic svg {
+  width: 28px;
+  height: 28px;
+}
+.dz-name {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.15;
+}
+.dz-name small,
+.dz-step {
+  opacity: 0.7;
+  font-size: 11px;
+}
+.dz-row button {
+  font-size: 18px;
+  font-weight: bold;
+  padding: 0;
+  height: 28px;
+  cursor: pointer;
+}
+.dz-n {
+  text-align: center;
+  font-weight: bold;
+  font-variant-numeric: tabular-nums;
+}
+.dz-bar {
+  display: flex;
+  height: 20px;
+  border-radius: 4px;
+  overflow: hidden;
+  border: 1px solid #6b5536;
+  font-size: 11px;
+}
+.dz-bar span {
+  display: grid;
+  place-items: center;
+  background: #8a6d44;
+  color: #f3ead2;
+  border-right: 1px solid #f3ead2;
+  overflow: hidden;
+}
+.dz-bar span:nth-child(2n) {
+  background: #5e4a2d;
+}
+.dz-sum {
+  margin: 10px 0;
+}
+.dz-poor {
+  color: #b0302a;
+}
+.dz-btns {
+  display: flex;
+  gap: 8px;
+}
+.dz-btns button {
+  padding: 6px 12px;
+  cursor: pointer;
+}
+.dz-ok {
+  font-weight: bold;
+}
+.dz-del {
+  color: #b0302a;
+}
+.bcard.unit.plus .bi {
+  font-size: 26px;
+  font-weight: bold;
+  line-height: 1;
+}
+.bcard.unit.tpl .bn {
+  max-width: 70px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

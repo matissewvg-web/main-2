@@ -38,7 +38,7 @@ import { buildingOutput, canResearch, isActive, smithyResearchCost } from '../si
 import { Army, Comp, Convoy, GameState, REL, allied, atWar, castleName, emptyComp, isSimple, isWarMode, relation, vassalOf } from '../sim/state';
 import { SIMPLE_UNITS, SimpleBuild, canDisbandToPool, canLand, canSimpleRecruit, recruitCost, recruitCount, simpleCost, tileCost, troopCap, troops, armyValue } from '../sim/waves';
 import { TERR } from '../config/balance';
-import { isSupplied, placeCost, placeCount, pocketTiles } from '../sim/encircle';
+import { isSupplied, pocketTiles, templateCost, templateMen } from '../sim/encircle';
 import { totalSoldiers } from '../sim/sim';
 import { blockaded, canBuildShip, fleetsOf } from '../sim/naval';
 import { NAVAL } from '../config/balance';
@@ -906,16 +906,22 @@ export class Hud {
     const hint = combat
       ? tr('Kies een legertype en klik op bevoorrade eigen grond om in te zetten. Rechtsklik om te marcheren. Rood gearceerd = afgesneden eigen land, geel = vijandelijke zak.', 'Pick an army type and click supplied own ground to deploy. Right-click to march. Red hatched = your cut-off land, yellow = enemy pocket.')
       : tr('Linksklik op neutraal of vijandelijk land: golf sturen. Klik op een eigen stad om een leger te rekruteren.', 'Left-click neutral or enemy land: send a wave. Click an own city to recruit an army.') + (land ? tr(' Over zee: landing vanuit je haven.', ' Across the sea: landing from your harbour.') : '');
-    const units = SIMPLE_UNITS.map((u) => {
-      const d = UNITS[u];
-      const c = placeCost(u);
-      const on = ui.mode.kind === 'place' && ui.mode.unit === u;
-      return `<button data-action="place:${u}" class="bcard unit ${on ? 'on' : ''} ${t >= c ? '' : 'poor'}" title="${esc(`${d.name} (${placeCount(u)} ${tr('man', 'men')}): ${d.role}. ${tr('Klik of sleep over eigen land om units te plaatsen; nog eens klikken op dezelfde plek maakt de unit groter.', 'Click or drag over own land to place units; clicking the same spot again makes the unit bigger.')}`)}"><span class="bi">${unitImg(U[u])}</span><span class="bn">${d.short}</span><small>${fmt(c)}</small></button>`;
-    }).join('');
-    const unitHint = tr('Units: kies een soort en klik of sleep over eigen land. Sleep een eigen unit om hem te verplaatsen, Shift+slepen selecteert er meerdere, Q selecteert alles in beeld, rechtsklik stuurt de selectie.', 'Units: pick a type and click or drag over own land. Drag an own unit to move it, Shift+drag selects several, Q selects everything in view, right-click sends the selection.');
+    const tpls = ui.templates ?? [];
+    const units =
+      `<button data-action="tpl-new" class="bcard unit plus" title="${esc(tr('Nieuw leger samenstellen', 'Design a new army'))}"><span class="bi">+</span><span class="bn">${tr('Nieuw', 'New')}</span><small>${tr('leger', 'army')}</small></button>` +
+      tpls
+        .map((tp, i) => {
+          const c = templateCost(tp.comp);
+          const on = ui.mode.kind === 'place' && ui.mode.tpl === i;
+          let best = 0;
+          for (let u = 1; u < tp.comp.length; u++) if (tp.comp[u] > tp.comp[best]) best = u;
+          return `<button data-action="place:${i}" data-edit="${i}" class="bcard unit tpl ${on ? 'on' : ''} ${t >= c ? '' : 'poor'}" title="${esc(`${tp.name}: ${templateMen(tp.comp)} ${tr('man', 'men')}, ${c} ${tr('troepen', 'troops')}. ${tr('Klik en daarna op eigen land om dit leger neer te zetten. Rechtsklik: aanpassen.', 'Click, then click own land to put this army down. Right-click: edit.')}`)}"><span class="bi">${unitImg(best)}</span><span class="bn">${esc(tp.name)}</span><small>${templateMen(tp.comp)} · ${fmt(c)}</small></button>`;
+        })
+        .join('');
+    const unitHint = tr('Legers: + om een leger samen te stellen, klik een leger en dan eigen land om het neer te zetten. Klik een eigen leger om het te selecteren, klik daarna op de kaart om het te sturen. Esc = deselecteren.', 'Armies: + to design an army, click an army then own land to put it down. Click one of your armies to select it, then click the map to send it. Esc = deselect.');
     const html = combat
-      ? `<div class="ttabs"><span class="tlabel">${tr('Units plaatsen', 'Place units')}</span></div><div class="titems">${units}<span class="tsep"></span>${builds}</div><p class="thint">${unitHint} ${tr('Alleen op bevoorrade grond. Rood gearceerd = afgesneden eigen land, geel = vijandelijke zak.', 'Only on supplied ground. Red hatched = your cut-off land, yellow = enemy pocket.')}</p>`
-      : `<div class="ttabs"><span class="tlabel">${tr('Aanvalsgrootte', 'Attack size')}</span></div><div class="titems">${ratios}<span class="tsep"></span>${builds}</div><div class="titems trow2"><span class="tlabel">${tr('Units', 'Units')}</span>${units}</div><p class="thint">${hint} ${unitHint}</p>`;
+      ? `<div class="ttabs"><span class="tlabel">${tr('Legers', 'Armies')}</span></div><div class="titems">${units}<span class="tsep"></span>${builds}</div><p class="thint">${unitHint} ${tr('Alleen op bevoorrade grond. Rood gearceerd = afgesneden eigen land, geel = vijandelijke zak.', 'Only on supplied ground. Red hatched = your cut-off land, yellow = enemy pocket.')}</p>`
+      : `<div class="ttabs"><span class="tlabel">${tr('Aanvalsgrootte', 'Attack size')}</span></div><div class="titems">${ratios}<span class="tsep"></span>${builds}</div><div class="titems trow2"><span class="tlabel">${tr('Legers', 'Armies')}</span>${units}</div><p class="thint">${hint} ${unitHint}</p>`;
     void deploys;
     if (html !== this.lastToolbar) {
       this.toolbar.innerHTML = html;

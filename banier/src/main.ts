@@ -16,7 +16,8 @@ import {
   splitArmy,
   stationArmy,
 } from './sim/armies';
-import { Preset, canDeploy, canPlaceUnit, deployArmy, placeUnit } from './sim/encircle';
+import { ArmyTemplate, Preset, canDeploy, canPlaceArmy, defaultTemplates, deployArmy, placeArmy, templateStep } from './sim/encircle';
+import { DesignerDraft, blankDraft, designerHtml } from './ui/designer';
 import { annex, answerOffer, breakAlliance, canDeclareWar, declareWar, fairTribute, propose, releaseVassal } from './sim/diplomacy';
 import { SimpleBuild, disbandToPool, simpleRecruit, canLand, canLaunch, cancelWave, launchLanding, launchWave, reachableByLand, simpleBuild, troops, canSimpleBuild } from './sim/waves';
 import { TERR } from './config/balance';
@@ -57,8 +58,11 @@ class Game {
     drawArrow: null,
     selFleet: -1,
     ratio: 0.5,
+    templates: loadTemplates(),
   };
   diploOpen = false;
+  /** Legersamensteller (null = dicht). */
+  draft: DesignerDraft | null = null;
   renderer: Renderer;
   hud: Hud;
   speed = 1;
@@ -78,7 +82,6 @@ class Game {
   private mini = $<HTMLCanvasElement>('minimap');
   private drag: { sx: number; sy: number; cx: number; cy: number; moved: boolean; box: boolean; button: number; moveArmy?: number } | null = null;
   /** Units plaatsen door te slepen: laatst geplaatste tegel. */
-  private painting = -1;
   private raf = 0;
   stopped = false;
 
@@ -315,40 +318,12 @@ class Game {
     const [px, py] = this.pt(e);
     this.mouse = [px, py];
     this.updateHover();
-    // Plaatsmodus: klikken of slepen zet units neer.
-    if (this.ui.mode.kind === 'place' && e.button === 0) {
-      this.painting = -1;
-      this.paintAt();
-      this.drag = null;
-      return;
-    }
     this.drag = { sx: px, sy: py, cx: this.cam.cx, cy: this.cam.cy, moved: false, box: e.shiftKey && e.button === 0 && this.ui.mode.kind === 'select', button: e.button };
     // Eigen unit vastpakken en slepen: verplaatsen.
     if (e.button === 0 && !e.shiftKey && this.ui.mode.kind === 'select') {
       const a = this.armyAt(px, py);
       if (a && a.owner === this.s.playerId && a.garrisonOf < 0) this.drag.moveArmy = a.id;
     }
-  }
-
-  /** Plaats een unit op de tegel onder de muis (één keer per tegel tijdens het slepen). */
-  paintAt(): void {
-    const mode = this.ui.mode;
-    if (mode.kind !== 'place') return;
-    const s = this.s;
-    const x = this.ui.hoverX;
-    const y = this.ui.hoverY;
-    if (!s.map.inBounds(x, y)) return;
-    const i = s.map.idx(x, y);
-    if (i === this.painting) return;
-    const first = this.painting < 0;
-    this.painting = i;
-    const c = canPlaceUnit(s, s.playerId, x, y, mode.unit);
-    if (!c.ok) {
-      if (first) this.flash(c.reason);
-      return;
-    }
-    placeUnit(s, s.playerId, x, y, mode.unit);
-    this.hud.forceRefresh();
   }
 
   /** Geselecteerde units samen verplaatsen; onderlinge posities blijven behouden. */
@@ -397,7 +372,6 @@ class Game {
     this.ui.hoverX = Math.floor(wx);
     this.ui.hoverY = Math.floor(wy);
     if (this.ui.mode.kind === 'road' && this.ui.mode.start >= 0) this.ui.roadPreview = this.roadLine(this.ui.mode.start, this.ui.hoverX, this.ui.hoverY);
-    if (this.painting !== -1 && (e.buttons & 1)) this.paintAt();
     const d = this.drag;
     if (d) {
       const [px, py] = this.pt(e);
@@ -435,17 +409,12 @@ class Game {
     if (this.battle) return this.battle.onMouseUp(e);
     const d = this.drag;
     this.drag = null;
-    if (this.painting !== -1) {
-      this.painting = -1;
-      return;
-    }
     if (!d) return;
     // Klik altijd op de tegel onder de muis op dit moment.
     if (e.target === this.canvas) {
       this.mouse = this.pt(e);
       this.updateHover();
     }
-    if (this.ui.mode.kind === 'place' && e.button === 0) return;
     if (d.moveArmy !== undefined && d.moved) {
       this.ui.dragMove = null;
       const s = this.s;
@@ -480,6 +449,30 @@ class Game {
     else if (e.button === 0) this.leftClick(e);
   }
 
+  openDesigner(index: number): void {
+    const tps = this.ui.templates ?? [];
+    this.draft = blankDraft(index, index >= 0 ? tps[index] : undefined);
+    if (index >= 0 && !tps[index]) this.draft.index = -1;
+    this.renderDesigner();
+    $('designer').classList.remove('hidden');
+  }
+
+  private readDraftName(): void {
+    const el = document.getElementById('dz-name') as HTMLInputElement | null;
+    if (el && this.draft) this.draft.name = el.value;
+  }
+
+  renderDesigner(): void {
+    if (!this.draft) return;
+    $('designer').innerHTML = designerHtml(this.draft, troops(this.s.factions[this.s.playerId]));
+  }
+
+  closeDesigner(): void {
+    this.draft = null;
+    $('designer').classList.add('hidden');
+    this.hud.forceRefresh();
+  }
+
   leftClick(e: MouseEvent): void {
     const s = this.s;
     const x = this.ui.hoverX;
@@ -492,6 +485,22 @@ class Game {
       const cb = this.pickStart;
       this.endPickStart();
       cb?.(x, y);
+      return;
+    }
+    if (mode.kind === 'place') {
+      const tp = this.ui.templates?.[mode.tpl];
+      if (!tp) return this.setMode({ kind: 'select' });
+      const c = canPlaceArmy(s, pid, x, y, tp.comp);
+      if (!c.ok) return this.flash(c.reason);
+      const na = placeArmy(s, pid, x, y, tp.comp, tp.name);
+      if (!e.shiftKey) {
+        this.setMode({ kind: 'select' });
+        if (na) {
+          this.clearSelection();
+          this.ui.selArmies = [na.id];
+        }
+      }
+      this.hud.forceRefresh();
       return;
     }
     if (mode.kind === 'deploy') {
@@ -572,6 +581,24 @@ class Game {
       if (fid >= 0) {
         this.clearSelection();
         this.ui.selFleet = fid;
+        this.hud.forceRefresh();
+        return;
+      }
+    }
+    // Eigen leger(s) geselecteerd: klikken op de kaart stuurt ze erheen.
+    if (!a && !e.shiftKey && (s.style === 'strijd' || s.style === 'territoriaal') && s.map.inBounds(x, y)) {
+      const own = this.selectedOwn().filter((q) => q.garrisonOf < 0);
+      const stC = this.settlementAtScreen(...this.pt(e));
+      const ownCity = stC >= 0 && s.settlements[stC].owner === pid;
+      if (own.length && !ownCity) {
+        const o = s.map.owner[s.map.idx(x, y)];
+        if (o !== 0 && o !== pid && !atWar(s, pid, o)) {
+          const c = canDeclareWar(s, pid, o);
+          if (!c.ok) return this.flash(c.reason);
+          if (!confirm(tr(`Oorlog verklaren aan ${s.factions[o].name}?`, `Declare war on ${s.factions[o].name}?`))) return;
+          if (!declareWar(s, pid, o)) return this.flash(tr('Oorlog verklaren lukt niet', 'Cannot declare war'));
+        }
+        this.formationMove(own, x, y);
         this.hud.forceRefresh();
         return;
       }
@@ -1003,8 +1030,58 @@ class Game {
       case 'ratio':
         this.ui.ratio = Number(arg);
         break;
-      case 'place':
-        this.setMode(this.ui.mode.kind === 'place' && this.ui.mode.unit === arg ? { kind: 'select' } : { kind: 'place', unit: arg as UnitId });
+      case 'place': {
+        const i = Number(arg);
+        this.setMode(this.ui.mode.kind === 'place' && this.ui.mode.tpl === i ? { kind: 'select' } : { kind: 'place', tpl: i });
+        break;
+      }
+      case 'tpl-new':
+        this.openDesigner(-1);
+        break;
+      case 'tpl-edit':
+        this.openDesigner(Number(arg));
+        break;
+      case 'tpl-add':
+      case 'tpl-sub': {
+        const d = this.draft;
+        if (!d) break;
+        this.readDraftName();
+        const u = U[arg as UnitId];
+        const st = templateStep(arg as UnitId);
+        d.comp[u] = Math.max(0, Math.min(500, d.comp[u] + (cmd === 'tpl-add' ? st : -st)));
+        this.renderDesigner();
+        break;
+      }
+      case 'tpl-save': {
+        const d = this.draft;
+        if (!d) break;
+        this.readDraftName();
+        const tps = (this.ui.templates ??= []);
+        const tp: ArmyTemplate = { name: d.name.trim() || tr('Leger', 'Army'), comp: d.comp.slice() };
+        let i = d.index;
+        if (i >= 0 && i < tps.length) tps[i] = tp;
+        else {
+          tps.push(tp);
+          i = tps.length - 1;
+        }
+        saveTemplates(tps);
+        this.closeDesigner();
+        this.setMode({ kind: 'place', tpl: i });
+        break;
+      }
+      case 'tpl-del': {
+        const d = this.draft;
+        const tps = this.ui.templates ?? [];
+        if (d && d.index >= 0 && d.index < tps.length) {
+          tps.splice(d.index, 1);
+          saveTemplates(tps);
+        }
+        if (this.ui.mode.kind === 'place') this.setMode({ kind: 'select' });
+        this.closeDesigner();
+        break;
+      }
+      case 'tpl-close':
+        this.closeDesigner();
         break;
       case 'select-all': {
         // Alle eigen units in beeld selecteren.
@@ -1301,6 +1378,10 @@ class Game {
       return;
     }
     if (this.promptOpen) return;
+    if (this.draft) {
+      if (down && e.key === 'Escape') this.closeDesigner();
+      return;
+    }
     const k = e.key.toLowerCase();
     if (down) this.keys.add(k);
     else this.keys.delete(k);
@@ -1569,7 +1650,7 @@ function startGame(): void {
       else if (s.style === 'strijd') {
         // Inzetfase: het spel staat stil tot de speler op spatie drukt.
         game.paused = true;
-        game.setMode({ kind: 'place', unit: 'spear' });
+        game.setMode({ kind: 'place', tpl: 0 });
       }
     }, 30);
   };
@@ -1717,6 +1798,12 @@ function init(): void {
   window.addEventListener('mouseup', (e) => game?.onMouseUp(e));
   canvas.addEventListener('wheel', (e) => game?.onWheel(e), { passive: false });
   canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+  document.addEventListener('contextmenu', (e) => {
+    const el = (e.target as HTMLElement).closest<HTMLElement>('[data-edit]');
+    if (!el || !game) return;
+    e.preventDefault();
+    game.openDesigner(Number(el.dataset.edit));
+  });
   canvas.addEventListener('mouseleave', () => game?.hud.hideTooltip());
   window.addEventListener('keydown', (e) => game?.onKey(e, true));
   window.addEventListener('keyup', (e) => game?.onKey(e, false));
@@ -1774,3 +1861,23 @@ function init(): void {
 }
 
 init();
+
+function loadTemplates(): ArmyTemplate[] {
+  try {
+    const raw = JSON.parse(localStorage.getItem('banier-armies') || 'null');
+    if (Array.isArray(raw) && raw.every((t) => typeof t?.name === 'string' && Array.isArray(t.comp))) {
+      return raw.map((t: ArmyTemplate) => ({ name: t.name, comp: Array.from({ length: UNIT_COUNT }, (_, i) => Math.max(0, Number(t.comp[i]) || 0)) }));
+    }
+  } catch {
+    /* kapotte opslag: standaard gebruiken */
+  }
+  return defaultTemplates();
+}
+
+function saveTemplates(t: ArmyTemplate[]): void {
+  try {
+    localStorage.setItem('banier-armies', JSON.stringify(t));
+  } catch {
+    /* geen opslag beschikbaar */
+  }
+}

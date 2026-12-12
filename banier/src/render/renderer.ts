@@ -1,10 +1,10 @@
 import { fleetPos, fleetsOf } from '../sim/naval';
-import { BuildingType, UnitId, CAPTURE_SETTLEMENT_LAND, GRANARY, SETTLEMENT_TIERS, SUPPLY, TOWER, CASTLE, T } from '../config/balance';
+import { BuildingType, CAPTURE_SETTLEMENT_LAND, GRANARY, SETTLEMENT_TIERS, SUPPLY, TOWER, CASTLE, T } from '../config/balance';
 import { armySize, dominantUnit } from '../sim/armies';
 import { canBridge, canPlace } from '../sim/buildings';
 import { isActive } from '../sim/economy';
 import { canSimpleBuild } from '../sim/waves';
-import { canDeploy, canPlaceUnit, suppliedMap } from '../sim/encircle';
+import { ArmyTemplate, canDeploy, canPlaceArmy, suppliedMap, templateMen } from '../sim/encircle';
 import { Army, GameState, armyPos, atWar, allied, convoyPos } from '../sim/state';
 import { Pt, frontArmies, lineSlots } from '../sim/fronts';
 import { drawBuilding, drawLevelPips, drawSettlement, drawShield, drawUnitGlyph, rgb } from './icons';
@@ -36,7 +36,7 @@ export type Mode =
   | { kind: 'pickstart' }
   | { kind: 'sbuild'; type: 'city' | 'fort' | 'harbour' }
   | { kind: 'deploy'; preset: 'infanterie' | 'schutters' | 'ruiters' | 'gemengd' }
-  | { kind: 'place'; unit: UnitId };
+  | { kind: 'place'; tpl: number };
 
 export interface UIState {
   selArmies: number[];
@@ -59,6 +59,8 @@ export interface UIState {
   dragMove?: { id: number; x: number; y: number } | null;
   /** Territoriaal: deel van de troepen per aanval. */
   ratio?: number;
+  /** Zelfgemaakte legersamenstellingen. */
+  templates?: ArmyTemplate[];
 }
 
 /** Laatst geziene positie van een vijandelijk leger. */
@@ -1074,12 +1076,18 @@ export class Renderer {
       ctx.fillRect(x, y, z, z);
       if (z >= 3) drawBuilding(ctx, ui.mode.type, x + z / 2, y + z / 2, Math.max(8, z), s.factions[s.playerId].color, false);
     } else if (ui.mode.kind === 'place') {
-      const ok = canPlaceUnit(s, s.playerId, ui.hoverX, ui.hoverY, ui.mode.unit).ok;
+      const tp = ui.templates?.[ui.mode.tpl];
+      if (!tp) return;
+      const ok = canPlaceArmy(s, s.playerId, ui.hoverX, ui.hoverY, tp.comp).ok;
       ctx.fillStyle = ok ? 'rgba(120,220,120,0.5)' : 'rgba(220,70,60,0.45)';
       ctx.fillRect(x, y, z, z);
       ctx.strokeStyle = '#f3ead2';
       ctx.lineWidth = 1;
       ctx.strokeRect(x, y, z, z);
+      ctx.fillStyle = '#f3ead2';
+      ctx.font = 'bold 12px Georgia, serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(`${tp.name} · ${templateMen(tp.comp)}`, x + z / 2, y - 6);
     } else if (ui.mode.kind === 'deploy') {
       const amt = Math.floor((s.factions[s.playerId].troops ?? 0) * (ui.ratio ?? 0.5));
       const ok = canDeploy(s, s.playerId, ui.hoverX, ui.hoverY, amt).ok;

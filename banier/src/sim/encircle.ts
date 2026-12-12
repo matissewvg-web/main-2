@@ -11,7 +11,7 @@ import { tr } from '../i18n';
 import { COMBAT_X, COMPANY_SIZE, STRIJD, T, TICK_RATE, U, UNIT_COUNT, UNIT_IDS, TERR, UnitId } from '../config/balance';
 import { neighbors4 } from '../world/map';
 import { Army, Faction, GameState, atWar, log } from './state';
-import { armySize, captureTile, createArmy, dominantUnit, orderMove } from './armies';
+import { armySize, captureTile, createArmy, orderMove } from './armies';
 import { armyZone, simpleBuild, troopCap, troops } from './waves';
 import { warsOf } from './diplomacy';
 
@@ -384,44 +384,65 @@ function nearestSupplied(s: GameState, fid: number, x: number, y: number): [numb
 }
 
 // ---------------------------------------------------------------------------
-// Units vrij plaatsen (Territoriaal en Strijd): één kleine unit per tegel
+// Legers samenstellen (sjablonen) en met één klik plaatsen
 // ---------------------------------------------------------------------------
 
-/** Soldaten per geplaatste unit (twee compagnieën). */
-export function placeCount(unit: UnitId): number {
-  return COMPANY_SIZE[unit] * 2;
+/** Een zelfgemaakte legersamenstelling: aantal man per soort (index = UNIT_IDS). */
+export type ArmyTemplate = { name: string; comp: number[] };
+
+/** Stapgrootte per soort in de samensteller (één compagnie). */
+export function templateStep(unit: UnitId): number {
+  return COMPANY_SIZE[unit];
 }
 
-export function placeCost(unit: UnitId): number {
-  return Math.round(placeCount(unit) * (TERR.unitTroops[unit] ?? 1));
+export function templateMen(comp: number[]): number {
+  return comp.reduce((a, b) => a + b, 0);
 }
 
-export function canPlaceUnit(s: GameState, fid: number, x: number, y: number, unit: UnitId): { ok: boolean; reason: string } {
+/** Troepen die het leger kost. */
+export function templateCost(comp: number[]): number {
+  let c = 0;
+  for (let u = 0; u < UNIT_COUNT; u++) c += comp[u] * (TERR.unitTroops[UNIT_IDS[u]] ?? 1);
+  return Math.round(c);
+}
+
+export function defaultTemplates(): ArmyTemplate[] {
+  const mk = (name: string, parts: Partial<Record<UnitId, number>>): ArmyTemplate => {
+    const comp = new Array(UNIT_COUNT).fill(0);
+    for (const [k, v] of Object.entries(parts)) comp[U[k as UnitId]] = v!;
+    return { name, comp };
+  };
+  return [
+    mk(tr('Infanterie', 'Infantry'), { spear: 60, sword: 30, archer: 20 }),
+    mk(tr('Schutters', 'Shooters'), { spear: 30, archer: 50, crossbow: 20 }),
+    mk(tr('Ruiters', 'Riders'), { knight: 30, spear: 20 }),
+  ];
+}
+
+export function canPlaceArmy(s: GameState, fid: number, x: number, y: number, comp: number[]): { ok: boolean; reason: string } {
   const m = s.map;
+  if (templateMen(comp) <= 0) return { ok: false, reason: tr('Dit leger is leeg', 'This army is empty') };
   if (!m.inBounds(x, y)) return { ok: false, reason: tr('Buiten de kaart', 'Off the map') };
   const i = m.idx(x, y);
   if (m.owner[i] !== fid) return { ok: false, reason: tr('Alleen op eigen land', 'Only on own land') };
   const t = m.terrain[i];
-  if (t === T.Water || t === T.Mountain) return { ok: false, reason: tr('Hier kan geen unit staan', 'No unit can stand here') };
+  if (t === T.Water || t === T.Mountain) return { ok: false, reason: tr('Hier kan geen leger staan', 'No army can stand here') };
   if (s.style === 'strijd' && !isSupplied(s, i)) return { ok: false, reason: tr('Afgesneden land: hier kun je niet plaatsen', 'Cut-off land: you cannot place here') };
-  if (troops(s.factions[fid]) < placeCost(unit)) return { ok: false, reason: tr('Te weinig troepen', 'Not enough troops') };
+  if (troops(s.factions[fid]) < templateCost(comp)) return { ok: false, reason: tr(`Te weinig troepen (nodig: ${templateCost(comp)})`, `Not enough troops (needed: ${templateCost(comp)})`) };
   return { ok: true, reason: '' };
 }
 
-/** Plaatst een unit op (x, y); staat er al een stilstaande unit van hetzelfde soort, dan wordt die groter. */
-export function placeUnit(s: GameState, fid: number, x: number, y: number, unit: UnitId): Army | null {
-  if (!canPlaceUnit(s, fid, x, y, unit).ok) return null;
+/** Zet een heel leger met deze samenstelling neer op (x, y). */
+export function placeArmy(s: GameState, fid: number, x: number, y: number, comp: number[], name = ''): Army | null {
+  if (!canPlaceArmy(s, fid, x, y, comp).ok) return null;
   const f = s.factions[fid];
-  f.troops = troops(f) - placeCost(unit);
-  const u = U[unit];
-  for (const a of s.armies.values())
-    if (a.owner === fid && a.garrisonOf < 0 && !a.landing && a.x === x && a.y === y && a.pathIdx >= a.path.length && !a.inCombat && dominantUnit(a) === u) {
-      a.comp[u] += placeCount(unit);
-      return a;
-    }
-  const comp = new Array(UNIT_COUNT).fill(0);
-  comp[u] = placeCount(unit);
-  const a = createArmy(s, fid, x, y, comp);
+  f.troops = troops(f) - templateCost(comp);
+  const a = createArmy(s, fid, x, y, comp.slice());
   a.stance = 'hold';
+  if (name) {
+    let n = 1;
+    for (const b of s.armies.values()) if (b !== a && b.owner === fid && b.name.startsWith(name + ' ')) n++;
+    a.name = `${name} ${n}`;
+  }
   return a;
 }
