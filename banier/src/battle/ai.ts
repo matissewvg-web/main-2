@@ -14,7 +14,7 @@
  * voor eigen blokken op 'vrij'.
  */
 import { BATTLE } from '../config/balance';
-import { Battle, Block, C, LineRole, alive, blockById, canFormation, cellAt, facingOf, isRanged, nearestPassable, normAngle, orderAttack, orderMove, orderWithdraw, passableCell, rangeOf, setFormation } from './core';
+import { Battle, Block, C, LineRole, alive, blockById, canFormation, cellAt, facingOf, isRanged, nearestPassable, normAngle, orderAttack, orderMove, orderRetreat, orderWithdraw, passableCell, rangeOf, setFormation, sideMen, sideMorale } from './core';
 
 export type Template = 'line' | 'defend' | 'hook' | 'wedge';
 export const TEMPLATES: Template[] = ['line', 'defend', 'hook', 'wedge'];
@@ -229,6 +229,7 @@ function attack(bt: Battle, b: Block, t: Block): void {
 
 /** Eén denkstap voor alle blokken die de AI bestuurt. */
 export function battleThink(bt: Battle): void {
+  if (bt.tick % 50 === 25 && bt.retreated < 0) for (const side of [0, 1] as const) if (bt.sides[side].ai && shouldRetreat(bt, side)) orderRetreat(bt, side);
   for (const b of bt.blocks) {
     if (b.state !== 'ok' || b.order.kind === 'retreat') continue;
     const ai = bt.sides[b.side].ai;
@@ -249,6 +250,19 @@ export function battleThink(bt: Battle): void {
   }
 }
 
+/**
+ * Een verloren slag afbreken: liever met de helft naar huis dan alles verliezen.
+ * Alleen als de verhouding echt slecht is en de moraal wegzakt.
+ */
+function shouldRetreat(bt: Battle, side: 0 | 1): boolean {
+  if (bt.tick < BATTLE.aiRetreatAfter * 10) return false;
+  const ours = sideMen(bt, side, true);
+  const theirs = sideMen(bt, 1 - side, true);
+  if (ours <= 0) return false;
+  const lostShare = 1 - ours / Math.max(1, bt.sides[side].startMen);
+  return ours < theirs * BATTLE.aiRetreatRatio && sideMorale(bt, side) < BATTLE.aiRetreatMorale && lostShare > 0.3;
+}
+
 function thinkBlock(bt: Battle, b: Block): void {
   if (b.cls === 'siege') return;
   if (isRanged(b)) return thinkRanged(bt, b);
@@ -267,11 +281,14 @@ function keepFormation(bt: Battle, b: Block, engaged: boolean): void {
   const cavNear = bt.blocks.filter((o) => o.side !== b.side && o.state === 'ok' && o.cls === 'cavalry' && !isRanged(o) && dist(o, b) < 13);
   const infNear = enemyNear(bt, b, 8, 'infantry');
   const shotAt = bt.blocks.some((o) => o.side !== b.side && o.state === 'ok' && isRanged(o) && dist(o, b) < rangeOf(bt, o) + 1);
-  const holding = bt.sides[b.side].template === 'defend' && bt.tick < 500;
+  const holding = isHolding(bt, b.side);
   if (engaged) {
     // In de melee niet meer wisselen, behalve kring tegen ruiters in de rug.
     return;
   }
+  // Al gesloten tegen ruiters: niet heen en weer wisselen (elke wissel maakt het blok kwetsbaar).
+  if (cavNear.length && (b.formation === 'wall' || b.formation === 'square')) return;
+  if (b.reform > 0) return;
   const flankCav = cavNear.some((o) => facingOf(b, o.x, o.y) !== 'front');
   if (cavNear.length && flankCav && !infNear && canFormation(b, 'square')) return setFormation(b, 'square');
   if (cavNear.length && canFormation(b, 'wall')) return setFormation(b, 'wall');
@@ -279,8 +296,28 @@ function keepFormation(bt: Battle, b: Block, engaged: boolean): void {
   if (holding && canFormation(b, 'wall')) return setFormation(b, 'wall');
   // Oprukken: schildmuur is te traag, behalve onder pijlregen.
   if ((b.formation === 'square' || b.formation === 'wall') && !cavNear.length && !(shotAt && b.eff.shield && !infNear && enemyFarAway(bt, b))) setFormation(b, 'line');
+  // Oprukken onder pijlvuur: verspreid (loose), pas vlak voor het contact weer sluiten.
+  if (shotAt && !infNear && !cavNear.length && !holding && b.formation !== 'wall' && !enemyNear(bt, b, 10)) return setFormation(b, 'loose');
+  if (b.formation === 'loose' && (infNear || cavNear.length || !shotAt || enemyNear(bt, b, 8))) return setFormation(b, 'line');
   if (b.formation === 'column' && enemyNear(bt, b, 14)) setFormation(b, 'line');
   if (b.formation === 'line' && cellAt(bt.field, b.x, b.y) === C.Forest && !enemyNear(bt, b, 18)) setFormation(b, 'column');
+}
+
+/** Ranged-kracht van een kant (mannen × aanval van schutters). */
+function rangedPower(bt: Battle, side: number): number {
+  let p = 0;
+  for (const o of bt.blocks) if (o.side === side && o.state === 'ok' && isRanged(o) && o.ammo > 0) p += o.men * o.eff.attack;
+  return p;
+}
+
+/**
+ * Verdedigingsopstelling: de eerste 50 s blijven staan en de vijand laten komen.
+ * Alleen zinvol als de vijand ons niet van ver kan bestoken: wie minder schutters
+ * heeft, moet oprukken in plaats van stil te staan onder pijlregen.
+ */
+function isHolding(bt: Battle, side: number): boolean {
+  if (bt.sides[side].template !== 'defend' || bt.tick >= 500) return false;
+  return rangedPower(bt, side) >= rangedPower(bt, 1 - side) * 0.8;
 }
 
 function enemyFarAway(bt: Battle, b: Block): boolean {
@@ -288,7 +325,7 @@ function enemyFarAway(bt: Battle, b: Block): boolean {
 }
 
 function thinkFront(bt: Battle, b: Block): void {
-  const defend = bt.sides[b.side].template === 'defend' && bt.tick < 500;
+  const defend = isHolding(bt, b.side);
   // Valt aan wat voor ons staat.
   const t = enemyInFront(bt, b, BATTLE.engageRange) ?? nearestEnemy(bt, b, (o) => o.contacts.length > 0, 6);
   if (t) return attack(bt, b, t);
@@ -416,7 +453,7 @@ function flankAttack(bt: Battle, b: Block, target: Block): void {
 
 function thinkRanged(bt: Battle, b: Block): void {
   const f = bt.field;
-  const defend = bt.sides[b.side].template === 'defend' && bt.tick < 500;
+  const defend = isHolding(bt, b.side);
   // Wegwezen als vijandelijk voetvolk of ruiters te dichtbij komen.
   const threat = bt.blocks.find((o) => o.side !== b.side && o.state === 'ok' && !isRanged(o) && dist(o, b) < 6);
   if (threat && !b.contacts.length) {

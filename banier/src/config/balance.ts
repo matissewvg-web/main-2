@@ -673,6 +673,51 @@ export const CONVOY = {
 };
 
 /** Handelsroutes: karavanen ruilen voedsel voor goud tussen een markt en een andere nederzetting. */
+/**
+ * Markthandel: met minstens één markt koop of verkoop je grondstoffen voor goud.
+ * Elke partij duwt de prijs op (per factie); die druk zakt langzaam terug.
+ */
+export const EXCHANGE = {
+  lot: 50,
+  buy: { wood: 1.4, stone: 2.2, iron: 2.8, food: 0.45 } as Record<string, number>,
+  sell: { wood: 0.45, stone: 0.7, iron: 0.9, food: 0.18 } as Record<string, number>,
+  /** Prijsdruk per partij (+8%) en hoeveel daarvan per seconde terugzakt. */
+  pressurePerLot: 0.08,
+  pressureDecayPerSec: 0.004,
+  maxPressure: 2,
+};
+
+/** Huurlingen: soldaten voor goud, zonder bevolking. */
+export const MERCENARY = {
+  /** Goudwaarde van elke grondstof in de normale prijs. */
+  goldValue: { food: 0.3, wood: 0.6, stone: 0.8, iron: 1.1, gold: 1 } as Record<string, number>,
+  priceMult: 2.2,
+  /** Prijsstijging per huur (zakt terug zoals de marktprijs). */
+  pressurePerHire: 0.15,
+  /** Huurlingen staan sneller klaar. */
+  timeMult: 0.5,
+};
+
+/** AI-handel op de markt. */
+export const AI_TRADE = {
+  goldReserve: 200,
+  warReserve: 250,
+  /** Boven dit goud bouwt en verbetert de AI extra. */
+  richGold: 1500,
+  minStone: 120,
+  minWood: 150,
+  minIron: 60,
+  minFood: 200,
+  keepFood: 2500,
+  keepOther: 1500,
+  lotsPerThink: 3,
+  /** Koop niet als de prijs hoger is dan zoveel keer de basisprijs. */
+  maxPriceMult: 1.8,
+  /** Een vijandelijk veldleger binnen zoveel tegels aanvallen als we zoveel sterker zijn. */
+  preyRange: 14,
+  preyRatio: 1.5,
+};
+
 export const TRADE = {
   /** Voedsel dat een karavaan bij vertrek meeneemt. */
   cargoFood: 60,
@@ -743,7 +788,9 @@ export const AI = {
   /** Maximale afstand (tegels) van de hoofdstad tot een aanvalsdoel. */
   maxTargetDistance: 140,
   /** Een doel moet binnen zoveel tegels van eigen land liggen (bevoorrading!). */
-  maxBorderGap: 10,
+  maxBorderGap: 28,
+  /** Scorebonus voor een vijandelijke nederzetting als doel (in oorlog). */
+  warTargetBonus: 20,
   /** Voor neutrale gehuchten mag de afstand tot eigen land groter zijn. */
   maxHamletGap: 30,
   /** Vanaf welke seconde AI's mogen aanvallen (rustige opening). */
@@ -1050,7 +1097,11 @@ export const BATTLE = {
   ammo: 40,
   /** Schoten per seconde (een schot = één schadeberekening). */
   fireRate: 1,
-  rangedRate: 0.13,
+  rangedRate: 0.085,
+  /** Slag-AI trekt zich terug: na zoveel seconden, bij minder dan zoveel keer de vijand en lage moraal. */
+  aiRetreatAfter: 15,
+  aiRetreatRatio: 0.45,
+  aiRetreatMorale: 0.5,
   /** Schieten over eigen linies heen. */
   overheadMult: 0.6,
   /** Heuvel: schutters schieten verder, wie omhoog vecht is zwakker. */

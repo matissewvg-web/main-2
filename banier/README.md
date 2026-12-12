@@ -10,6 +10,7 @@ npm install
 npm run dev        # ontwikkelserver
 npm run build      # statische build in dist/
 npm test           # vitest (pure logica)
+npm run balance    # balanstabellen voor veldslagen (BAL_N=40 voor meer runs)
 ```
 
 URL-parameters: `?seed=1234&factions=8&start=1` (start meteen zonder menu), `?lang=en` (Engels).
@@ -40,6 +41,7 @@ URL-parameters: `?seed=1234&factions=8&start=1` (start meteen zonder menu), `?la
 | Naar hoofdstad | C of Home |
 | Volgend leger | Tab |
 | Help | `?` of F1 |
+| Opslaan | Ctrl+S of het vinkje bovenaan (autosave elke 2 min speltijd) |
 
 ## Mechanieken in het kort
 
@@ -57,6 +59,12 @@ URL-parameters: `?seed=1234&factions=8&start=1` (start meteen zonder menu), `?la
 - **Vereenvoudigd**: molen, kerk, visserij en herberg, verkopen op de markt, geschenken, schatting eisen en de drie uitbreidingspakketten zijn geschrapt. Het militaire deel is onaangetast.
 - **Heerban**: je begint zonder kazerne. Elke nederzetting kan tot 35% van haar inwoners oproepen (max. 30/80/160 per niveau): gratis en meteen, maar zwak (aanval 3, verdediging 2), met lage moraal die anderhalf keer zo snel daalt. Zolang ze dienen, bewerken ze het land niet. Ontbinden op eigen land brengt de overlevenden terug; gesneuvelde boeren zijn weg. Beroepssoldaten vragen een kazerne, schietbaan, stal of belegeringswerkplaats.
 - **Landopbrengst**: eigen land binnen de invloed van een nederzetting levert per terrein (vlakte voedsel, bos hout, heuvels steen/ijzer, heide wat goud, extra op vruchtbare grond en aan het water). Per 2 inwoners wordt één tegel bewerkt. Te zien in het nederzettingspaneel.
+- **Marktruil**: met een markt koop/verkoop je hout, steen, ijzer en voedsel per 50 tegen goud. Prijsdruk per factie stijgt per lot en zakt langzaam terug.
+- **Huurlingen**: met kazerne/schietbaan/stal; alleen goud (2,2× de goudwaarde van de normale kost), geen inwoners, halve trainingstijd.
+- **Cultuurkeuze**: in het startmenu. Het huis dat die cultuur had krijgt de jouwe.
+- **Slagverslag**: na een tactische slag: verliezen per oorzaak, eerste vluchter, flanken, charges op een muur, tijdlijn.
+- **Opslaan/laden**: volledige spelstaat, gzip in IndexedDB (een standaardkaart is ~4,6 MB tekst, gecomprimeerd veel minder). Een geladen spel loopt tick voor tick gelijk met het origineel (getest).
+- **Bots**: kopen tekorten (vaak steen) op de markt, verkopen overschotten, huren huurlingen als ze rijk zijn, breken een boerderij af voor een markt, trekken zich terug voor een veel sterker leger, vallen zwakke vijandelijke legers in de buurt aan, verkiezen in oorlog vijandelijke dorpen boven gehuchten en sturen vroeg konvooien op veldtocht (en wachten erop in plaats van om te keren). Ingesloten bots verklaren sneller oorlog. In een veldslag trekt de AI zich terug bij zware verliezen en lage moraal.
 - **Bevelen**: legers kunnen een vijand achtervolgen, zich bij een ander leger voegen, tussenpunten volgen en rekruten naar een verzamelleger sturen.
 - **Linies en plannen**: teken een linie, wijs legers toe; ze verdelen zich gelijkmatig en houden stand. Teken een offensiefpijl en voer hem uit: de legers trekken naast elkaar langs de pijl in de aanval, daarna schuift de linie op.
 - **Diplomatie**: iedereen begint in vrede en vredesland is verboden terrein (neutrale gehuchten niet). Oorlog verklaren, vrede (de verliezer betaalt volgens de oorlogsscore), bondgenootschappen (bondgenoten komen te hulp). Mening drijft naar een basis (grens −10, bondgenoot +25, oorlog −40, gemeenschappelijke vijand +10). De AI verklaart zwakkere buren de oorlog, zoekt bondgenoten tegen gemeenschappelijke vijanden, en vraagt vrede als het verliest of bij een patstelling.
@@ -102,8 +110,11 @@ legers; muren als upgrade van een nederzetting; extra gebouw **Goudmijn**; markt
 
 - De AI is eenvoudig (regelgebaseerd). Oorlogen beginnen rond minuut 6–10 (na verklaring), grensgevechten daarna; het innemen van dorpen en steden duurt lang. De AI gebruikt zelf geen linies of plannen.
 - Linies zijn een eenvoudige verdeling langs een lijn: geen slimme reserves en geen automatische aanpassing aan de vijand.
-- Veldslagen: alleen speler-tegen-AI wordt tactisch; AI tegen AI en belegeringen blijven automatisch op de kaart. Geen aanvoerders, veteranen, weer of reserves die later binnenkomen. De AI kiest uitrusting niet zelf (blijft standaard). Bondgenoten doen niet mee aan een veldslag.
-- De slag-AI is eenvoudig: voetvolk zoekt het dichtstbijzijnde doel, ruiters zoeken schutters of een open flank, schutters houden afstand. Ze houdt geen echte linie aan en gebruikt geen reserves.
+- Veldslagen: alleen speler-tegen-AI wordt tactisch; AI tegen AI en belegeringen blijven automatisch op de kaart. Geen aanvoerders, veteranen, weer of reserves die later binnenkomen. Bondgenoten doen niet mee aan een veldslag.
+- De slag-AI reageert, maar plant niet: ze kiest een opstelling en uitrusting, houdt alleen stand als haar schutters minstens even sterk zijn, wisselt formatie tegen ruiters en pijlen en trekt zich terug bij zware verliezen. Geen schijnaanvallen of geplande omtrekkingen.
 - Balans is alleen getest met AI-tegen-AI-runs en korte handmatige tests.
-- Geen opslaan/laden, geen multiplayer.
-- Af en toe (zelden) een simulatietick van 10–30 ms.
+- Geen multiplayer. Saves staan alleen in de browser waarin je speelt; browserdata wissen = saves weg.
+- Af en toe (zelden) een simulatietick van 30–50 ms (een lange padzoektocht).
+- Bots nemen nog steeds weinig echte dorpen in: in 20 minuten AI-tegen-AI wisselen een handvol factienederzettingen van eigenaar, de rest zijn neutrale gehuchten. Geen enkele factie wordt in die tijd uitgeschakeld.
+- Bij gelijke mankracht winnen ridders van speren; bij gelijke kosten winnen speren. Militie is erg kostenefficiënt.
+- De terugtrek-AI in veldslagen bespaart weinig: de meeste verliezen vallen in de eerste 20 seconden.

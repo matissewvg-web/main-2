@@ -17,6 +17,8 @@ import {
   UnitId,
   WALLS,
   RESOURCE,
+  AI_TRADE,
+  EXCHANGE,
 } from '../config/balance';
 import {
   armySize,
@@ -28,6 +30,9 @@ import {
   orderMove,
   recruit,
   stationArmy,
+  canHire,
+  hire,
+  mercCost,
 } from './armies';
 import {
   buildWalls,
@@ -37,6 +42,7 @@ import {
   canGrow,
   canPlace,
   canUpgrade,
+  demolish,
   growSettlement,
   placeBuilding,
   slotsUsed,
@@ -44,9 +50,10 @@ import {
 } from './buildings';
 import { strength } from './combat';
 import { isFlat } from '../world/map';
-import { canResearch, research } from './economy';
+import { ExRes, canExchange, canResearch, exchange, exchangePrice, hasMarket, research } from './economy';
 import { Army, Comp, Faction, GameState, Settlement, armyPos, atWar, emptyComp } from './state';
 import { warsOf } from './diplomacy';
+import { convoyFor, sendConvoy } from './convoys';
 import { canDisband, disbandLevies, raiseLevy } from './levy';
 import { canStartExpansion, claimable, startExpansion, totalPop } from './territory';
 
@@ -157,6 +164,15 @@ function thinkEconomy(s: GameState, f: Faction): void {
   if (late(150) && has('tower') < 1 + Math.floor(f.landTiles / 600)) wants.push('tower');
   if (late(360) && has('castle') < Math.floor(f.landTiles / 1400)) wants.push('castle');
 
+  // Vol dorp zonder markt: een boerderij of houthakker opofferen voor een markt
+  // (zonder markt geen handel, en zonder steen groeit het dorp nooit).
+  if (!has('market') && freeSlots === 0 && late(240) && r.food > 3 && canAfford(f.res, BUILDINGS.market.cost)) {
+    const victim = buildingsOf(s, f.id)
+      .filter((b) => (b.type === 'farm' && has('farm') > 2) || (b.type === 'lumber' && has('lumber') > 1))
+      .sort((a, b) => a.level - b.level)[0];
+    if (victim) demolish(s, victim);
+  }
+
   let actions = 0;
   const tried = new Set<BuildingType>();
   for (const t of wants) {
@@ -188,16 +204,66 @@ function thinkEconomy(s: GameState, f: Faction): void {
   }
 
   // Opwaarderen: vooral als de bouwplekken vol zitten.
-  if (freeSlots <= 1 || (f.res.wood > 500 && f.res.gold > 350)) {
-    const order = ['market', 'farm', 'goldmine', 'lumber', 'quarry', 'ironmine', 'smithy', 'barracks'];
+  const rich = f.res.gold > AI_TRADE.richGold;
+  if (freeSlots <= 1 || (f.res.wood > 500 && f.res.gold > 350) || rich) {
+    const order = ['market', 'farm', 'goldmine', 'lumber', 'quarry', 'ironmine', 'smithy', 'barracks', 'stable', 'range'];
     const list = buildingsOf(s, f.id).filter((b) => b.buildLeft === 0 && order.includes(b.type));
     list.sort((a, b) => a.level - b.level || order.indexOf(a.type) - order.indexOf(b.type));
-    for (const b of list.slice(0, 2)) if (canUpgrade(s, b).ok && f.res.gold > 120) upgradeBuilding(s, b);
+    for (const b of list.slice(0, rich ? 4 : 2)) if (canUpgrade(s, b).ok && f.res.gold > 120) upgradeBuilding(s, b);
+  }
+  // Rijk: extra torens en burchten aan de grens.
+  if (rich && late(240)) {
+    if (has('tower') < 2 + Math.floor(f.landTiles / 400) && canAfford(f.res, BUILDINGS.tower.cost)) tryBuild(s, f, 'tower');
+    if (has('castle') < 1 + Math.floor(f.landTiles / 1000) && canAfford(f.res, BUILDINGS.castle.cost)) tryBuild(s, f, 'castle');
   }
   if (f.res.iron > 150 && f.res.gold > 250) {
     if (canResearch(s, f.id, 'weapon').ok) research(s, f.id, 'weapon');
     else if (canResearch(s, f.id, 'armor').ok) research(s, f.id, 'armor');
   }
+}
+
+// ---------------------------------------------------------------------------
+// Handel: markt en handelsroutes
+// ---------------------------------------------------------------------------
+
+/** Wat de AI de komende tijd aan grondstoffen nodig heeft (groeien, muren). */
+function stockGoal(s: GameState, f: Faction): Record<ExRes, number> {
+  const goal: Record<ExRes, number> = { wood: AI_TRADE.minWood, stone: AI_TRADE.minStone, iron: AI_TRADE.minIron, food: AI_TRADE.minFood };
+  for (const st of s.settlements) {
+    if (st.owner !== f.id) continue;
+    const next = SETTLEMENT_TIERS[st.tier + 1];
+    if (next && st.pop >= next.upgradePop * 0.85) {
+      goal.stone = Math.max(goal.stone, (next.upgradeCost.stone ?? 0) + 40);
+      goal.wood = Math.max(goal.wood, (next.upgradeCost.wood ?? 0) + 40);
+    }
+    if (st.walls === 1 && s.tick > 200 * TICK_RATE) goal.stone = Math.max(goal.stone, 450);
+  }
+  return goal;
+}
+
+function thinkTrade(s: GameState, f: Faction): void {
+  if (!hasMarket(s, f.id)) return;
+  const goal = stockGoal(s, f);
+  const reserve = AI_TRADE.goldReserve + (warsOf(s, f.id).length ? AI_TRADE.warReserve : 0);
+  let lots = 0;
+  // Kopen wat ontbreekt (steen eerst: zonder steen groeit niets).
+  for (const r of ['stone', 'wood', 'iron', 'food'] as ExRes[]) {
+    while (lots < AI_TRADE.lotsPerThink && f.res[r] < goal[r] && canExchange(s, f.id, r, true).ok) {
+      const price = exchangePrice(s, f.id, r, true);
+      if (f.res.gold - price < reserve || price > AI_TRADE.maxPriceMult * EXCHANGE.buy[r] * EXCHANGE.lot) break;
+      exchange(s, f.id, r, true);
+      lots++;
+    }
+  }
+  // Overschot verkopen.
+  for (const r of ['food', 'wood', 'stone', 'iron'] as ExRes[]) {
+    const keep = Math.max(goal[r] * 2, r === 'food' ? AI_TRADE.keepFood : AI_TRADE.keepOther);
+    while (lots < AI_TRADE.lotsPerThink && f.res[r] > keep && canExchange(s, f.id, r, false).ok) {
+      exchange(s, f.id, r, false);
+      lots++;
+    }
+  }
+  // Handelsroutes opent convoys.ts (aiTrade) al, met een rem op de padzoekkosten.
 }
 
 // ---------------------------------------------------------------------------
@@ -249,7 +315,11 @@ function thinkExpansion(s: GameState, f: Faction): void {
       best = [x, y];
     }
   }
-  if (best) startExpansion(s, f.id, pkg, best[0], best[1]);
+  const ai = f.ai!;
+  if (best) {
+    startExpansion(s, f.id, pkg, best[0], best[1]);
+    ai.stuck = Math.max(0, (ai.stuck ?? 0) - 2);
+  } else ai.stuck = Math.min(30, (ai.stuck ?? 0) + 1);
 }
 
 // ---------------------------------------------------------------------------
@@ -346,6 +416,24 @@ function thinkMilitary(s: GameState, f: Faction): void {
     }
   }
 
+  // 1b. Huurlingen: goud omzetten in soldaten als de bevolking de grens is.
+  if (f.res.gold > AI_TRADE.richGold || (wars.length && f.res.gold > AI_TRADE.richGold * 0.5)) {
+    const cap2 = soldiers < target * (wars.length ? 1.6 : 1.2);
+    if (cap2) {
+      const enemy = enemyCompNear(s, f, cap.x, cap.y, 60);
+      const prefs = pickUnit(s, f, enemy, own);
+      const sts = s.settlements.filter((x) => x.owner === f.id && x.tier >= 1).sort((a, b) => b.tier - a.tier || b.pop - a.pop);
+      outer: for (const st of sts.slice(0, 2)) {
+        for (const u of prefs) {
+          if (canHire(s, st, u).ok && f.res.gold - mercCost(s, f.id, u) > AI_TRADE.goldReserve * 2) {
+            hire(s, st, u);
+            break outer;
+          }
+        }
+      }
+    }
+  }
+
   // 2. Garnizoenen: elke nederzetting een minimum; hoofdstad meer.
   for (const st of s.settlements) {
     if (st.owner !== f.id) continue;
@@ -367,13 +455,23 @@ function thinkMilitary(s: GameState, f: Faction): void {
   for (const a of idle) {
     if (!s.armies.has(a.id)) continue;
     const raiding = s.tick < ai.raidUntil && a.supply >= SUPPLY.lowThreshold;
-    if (Math.hypot(a.x - cap.x, a.y - cap.y) >= 10 && !raiding && (a.targetSettlement < 0 || a.supply < SUPPLY.lowThreshold)) orderMove(s, a, cap.x + 1, cap.y + 1);
+    if (Math.hypot(a.x - cap.x, a.y - cap.y) >= 10 && !raiding && (a.targetSettlement < 0 || (a.supply < SUPPLY.lowThreshold && !convoyFor(s, a)))) orderMove(s, a, cap.x + 1, cap.y + 1);
   }
 
-  // 4. Terugtrekken bij slechte bevoorrading of moraal.
+  // 4. Terugtrekken bij slechte bevoorrading of moraal. Een leger op
+  // veldtocht vraagt vroeg een konvooi en wacht erop in plaats van om te keren.
   for (const a of field) {
     if (!s.armies.has(a.id) || a.inCombat) continue;
-    if (a.supply < 0.2 || a.morale < 0.35) {
+    const t = a.targetSettlement >= 0 ? s.settlements[a.targetSettlement] : undefined;
+    if (t && a.supply < 0.8 && f.res.food >= 120 && s.tick >= (a.convoyTryAt ?? 0) && !convoyFor(s, a)) {
+      if (!sendConvoy(s, a)) a.convoyTryAt = s.tick + 60 * TICK_RATE;
+    }
+    const cv = convoyFor(s, a);
+    const tDist = t ? Math.hypot(a.x - t.x, a.y - t.y) : 0;
+    if (t && cv && a.supply < 0.6 && a.path.length && tDist > 6) a.path = []; // wachten op het konvooi
+    else if (t && !a.path.length && a.supply > 0.9 && tDist > 1.5) orderMove(s, a, t.x, t.y); // verder
+    const fed = !!cv && Math.hypot(cv.x - a.x, cv.y - a.y) < 25;
+    if ((a.supply < 0.2 && !fed) || a.morale < 0.35) {
       a.stance = 'hold';
       a.targetSettlement = -1;
       orderMove(s, a, cap.x + 1, cap.y + 1);
@@ -397,6 +495,32 @@ function thinkMilitary(s: GameState, f: Faction): void {
         orderMove(s, main, st.x, st.y);
         return;
       }
+    }
+  }
+
+  // 5b. Een veel sterkere vijand bij de hoofdstad: veldleger terug naar huis (muren en heerban helpen).
+  {
+    const threat = enemyCompNear(s, f, cap.x, cap.y, 16);
+    if (threat.reduce((a, b) => a + b, 0) > 20) {
+      const ours = armyStrength(s, main, threat);
+      const theirs = strength({ comp: threat, morale: 1, supply: 1, weaponLvl: 0, armorLvl: 0, terrain: T.Plains, fortDef: 1, behindWalls: false, onFord: false }, main.comp);
+      if (theirs > ours * 1.15 && Math.hypot(main.x - cap.x, main.y - cap.y) > 3) {
+        main.targetSettlement = -1;
+        main.stance = 'hold';
+        orderMove(s, main, cap.x, cap.y);
+        return;
+      }
+    }
+  }
+
+  // 5c. Kans grijpen: een zwakker vijandelijk veldleger vlakbij aanvallen.
+  if (!main.path.length || main.targetSettlement < 0) {
+    const prey = weakEnemyArmyNear(s, f, main, AI_TRADE.preyRange);
+    if (prey) {
+      main.stance = 'attack';
+      orderMove(s, main, prey.x, prey.y);
+      ai.lastAttackTick = s.tick;
+      return;
     }
   }
 
@@ -428,7 +552,14 @@ function thinkMilitary(s: GameState, f: Faction): void {
       ai.targetSettlement = st.id; // onthouden: belegeringswapens bouwen
       continue;
     }
-    const score = -d + (st.owner ? 10 * ai.aggression : 15) + st.pop * 0.05;
+    // In oorlog gaan vijandelijke dorpen voor op neutrale gehuchten.
+    let score = -d + (st.owner ? (10 + AI.warTargetBonus) * ai.aggression : wars.length ? 5 : 15) + st.pop * 0.05;
+    if (st.owner) {
+      // Toeslaan waar het vijandelijke veldleger niet is.
+      const away = enemyFieldDistance(s, st.owner, st.x, st.y);
+      score += Math.min(30, away) * 0.6;
+      if (st.id === s.factions[st.owner].capitalId) score += 8;
+    }
     if (score > bestScore) {
       bestScore = score;
       bestT = st;
@@ -456,6 +587,36 @@ function thinkMilitary(s: GameState, f: Faction): void {
       ai.campaign = tgt;
     }
   }
+}
+
+/** Afstand van (x, y) tot het grootste veldleger van factie `owner`. */
+function enemyFieldDistance(s: GameState, owner: number, x: number, y: number): number {
+  let best: Army | null = null;
+  for (const a of s.armies.values()) if (a.owner === owner && a.garrisonOf < 0 && (!best || armySize(a) > armySize(best))) best = a;
+  if (!best) return 99;
+  const p = armyPos(best);
+  return Math.hypot(p.x - x, p.y - y);
+}
+
+/** Een vijandelijk veldleger binnen `r` tegels dat we duidelijk aankunnen. */
+function weakEnemyArmyNear(s: GameState, f: Faction, main: Army, r: number): { x: number; y: number } | null {
+  const mp = armyPos(main);
+  let best: { x: number; y: number } | null = null;
+  let bestD = Infinity;
+  for (const a of s.armies.values()) {
+    if (!a.owner || a.owner === f.id || a.garrisonOf >= 0 || !atWar(s, f.id, a.owner)) continue;
+    const p = armyPos(a);
+    const d = Math.hypot(p.x - mp.x, p.y - mp.y);
+    if (d > r || d >= bestD) continue;
+    if (s.fortZone[s.map.idx(Math.round(p.x), Math.round(p.y))] === a.owner) continue;
+    const near = enemyCompNear(s, f, p.x, p.y, 6);
+    const ours = armyStrength(s, main, near);
+    const theirs = strength({ comp: near, morale: a.morale, supply: 1, weaponLvl: s.factions[a.owner].weaponLvl ?? 0, armorLvl: s.factions[a.owner].armorLvl ?? 0, terrain: s.map.terrain[s.map.idx(Math.round(p.x), Math.round(p.y))], fortDef: 1, behindWalls: false, onFord: false }, main.comp);
+    if (ours < theirs * AI_TRADE.preyRatio) continue;
+    best = { x: Math.round(p.x), y: Math.round(p.y) };
+    bestD = d;
+  }
+  return best;
 }
 
 /** Zwak verdedigd vijandelijk grensland dicht bij het veldleger. */
@@ -515,6 +676,7 @@ export function aiThink(s: GameState, f: Faction): void {
     if (!other) return;
   }
   thinkEconomy(s, f);
+  thinkTrade(s, f);
   thinkExpansion(s, f);
   thinkMilitary(s, f);
 }

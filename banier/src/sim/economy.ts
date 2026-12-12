@@ -5,6 +5,7 @@
 import { tr } from '../i18n';
 import {
   BUILDINGS,
+  EXCHANGE,
   COMBAT,
   FOOD_PER_POP_PER_SEC,
   LAND,
@@ -267,3 +268,60 @@ export function research(s: GameState, fid: number, kind: 'weapon' | 'armor'): b
   return true;
 }
 
+
+// ---------------------------------------------------------------------------
+// Markthandel
+// ---------------------------------------------------------------------------
+
+export type ExRes = 'wood' | 'stone' | 'iron' | 'food';
+export const EX_RES: ExRes[] = ['wood', 'stone', 'iron', 'food'];
+
+export function hasMarket(s: GameState, fid: number): boolean {
+  for (const b of s.buildings.values()) if (b.owner === fid && b.type === 'market' && isActive(b)) return true;
+  return false;
+}
+
+/** Goud voor één partij (EXCHANGE.lot stuks). */
+export function exchangePrice(s: GameState, fid: number, res: ExRes, buy: boolean): number {
+  const p = s.factions[fid].exPressure?.[res] ?? 0;
+  const base = (buy ? EXCHANGE.buy[res] : EXCHANGE.sell[res]) * EXCHANGE.lot;
+  return Math.max(1, Math.round(buy ? base * (1 + Math.max(0, p)) : base / (1 + Math.max(0, -p))));
+}
+
+export function canExchange(s: GameState, fid: number, res: ExRes, buy: boolean): { ok: boolean; reason: string } {
+  if (!hasMarket(s, fid)) return { ok: false, reason: tr('Bouw eerst een markt', 'Build a market first') };
+  const f = s.factions[fid];
+  const price = exchangePrice(s, fid, res, buy);
+  if (buy && f.res.gold < price) return { ok: false, reason: tr('Niet genoeg goud', 'Not enough gold') };
+  if (!buy && f.res[res] < EXCHANGE.lot) return { ok: false, reason: tr('Niet genoeg voorraad', 'Not enough stock') };
+  return { ok: true, reason: '' };
+}
+
+export function exchange(s: GameState, fid: number, res: ExRes, buy: boolean): boolean {
+  if (!canExchange(s, fid, res, buy).ok) return false;
+  const f = s.factions[fid];
+  const price = exchangePrice(s, fid, res, buy);
+  const pr = (f.exPressure ??= {});
+  if (buy) {
+    f.res.gold -= price;
+    f.res[res] += EXCHANGE.lot;
+    pr[res] = Math.min(EXCHANGE.maxPressure, (pr[res] ?? 0) + EXCHANGE.pressurePerLot);
+  } else {
+    f.res[res] -= EXCHANGE.lot;
+    f.res.gold += price;
+    pr[res] = Math.max(-EXCHANGE.maxPressure, (pr[res] ?? 0) - EXCHANGE.pressurePerLot);
+  }
+  return true;
+}
+
+/** Prijsdruk zakt langzaam terug (elke seconde). */
+export function tickExchange(s: GameState): void {
+  for (const f of s.factions) {
+    const pr = f.exPressure;
+    if (!pr) continue;
+    for (const k of Object.keys(pr)) {
+      const v = pr[k];
+      pr[k] = Math.abs(v) <= EXCHANGE.pressureDecayPerSec ? 0 : v - Math.sign(v) * EXCHANGE.pressureDecayPerSec;
+    }
+  }
+}

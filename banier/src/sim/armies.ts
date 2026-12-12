@@ -33,6 +33,7 @@ import {
   UNIT_IDS,
   UnitId,
   WALLS,
+  MERCENARY,
 } from '../config/balance';
 import { MinHeap } from '../core/heap';
 import { F, GameMap } from '../world/map';
@@ -251,6 +252,38 @@ export function canRecruit(s: GameState, st: Settlement, unit: UnitId): { ok: bo
   return { ok: true, reason: '' };
 }
 
+/** Huurlingen: alleen goud, geen bevolking. Elke huur maakt de volgende duurder. */
+export function mercCost(s: GameState, fid: number, unit: UnitId): number {
+  const def = UNITS[unit];
+  let per = 0;
+  for (const [k, v] of Object.entries(def.cost)) per += (v ?? 0) * (MERCENARY.goldValue[k] ?? 1);
+  const p = s.factions[fid].exPressure?.merc ?? 0;
+  return Math.round(per * COMPANY_SIZE[unit] * MERCENARY.priceMult * (1 + Math.max(0, p)));
+}
+
+export function canHire(s: GameState, st: Settlement, unit: UnitId): { ok: boolean; reason: string } {
+  const def = UNITS[unit];
+  if (!def.requires || def.cls === 'siege') return { ok: false, reason: tr('Geen huurlingen van dit soort', 'No mercenaries of this kind') };
+  if (st.tier < 1) return { ok: false, reason: tr('Alleen in een dorp of stad', 'Villages and towns only') };
+  if (!settlementHas(s, st, def.requires)) return { ok: false, reason: tr(`${BUILDINGS[def.requires].name} nodig binnen de invloed`, `Needs a ${BUILDINGS[def.requires].name.toLowerCase()} within influence`) };
+  if (s.factions[st.owner].res.gold < mercCost(s, st.owner, unit)) return { ok: false, reason: tr('Niet genoeg goud', 'Not enough gold') };
+  if (st.queue.length >= 8) return { ok: false, reason: tr('Wachtrij vol', 'Queue full') };
+  return { ok: true, reason: '' };
+}
+
+export function hire(s: GameState, st: Settlement, unit: UnitId): boolean {
+  if (!canHire(s, st, unit).ok) return false;
+  const f = s.factions[st.owner];
+  f.res.gold -= mercCost(s, st.owner, unit);
+  const pr = (f.exPressure ??= {});
+  pr.merc = Math.min(3, (pr.merc ?? 0) + MERCENARY.pressurePerHire);
+  const n = COMPANY_SIZE[unit];
+  const t = Math.round(UNITS[unit].trainTime * TICK_RATE * MERCENARY.timeMult);
+  const rally = f.rallyArmy >= 0 ? s.armies.get(f.rallyArmy) : undefined;
+  st.queue.push({ unit, count: n, ticksLeft: t, ticksTotal: t, armyId: rally && rally.owner === st.owner && rally.garrisonOf < 0 ? rally.id : -1 });
+  return true;
+}
+
 export function recruit(s: GameState, st: Settlement, unit: UnitId): boolean {
   if (!canRecruit(s, st, unit).ok) return false;
   const def = UNITS[unit];
@@ -355,6 +388,11 @@ export function tickOrders(s: GameState): void {
 // Padvinden (A*, 8 richtingen, geen hoeken afsnijden)
 // ---------------------------------------------------------------------------
 
+/** Hoe lang een mislukte zoektocht onthouden wordt (ticks). */
+const PATH_FAIL_MEMO_TICKS = 150;
+/** Zoeklimiet voor bevelen van AI-legers. */
+const AI_PATH_NODES = 30000;
+
 let gScore = new Float32Array(0);
 let came = new Int32Array(0);
 let stamp = new Uint32Array(0);
@@ -393,6 +431,11 @@ function stepCost(s: GameState, fid: number, i: number): number {
   return c;
 }
 
+/**
+ * A* over de kaart. Een zoektocht die het doel niet haalt, wordt 15 s onthouden
+ * (zelfde start en doel): zo'n mislukte zoektocht doorzoekt de hele limiet en
+ * werd anders elke seconde herhaald (konvooien, AI-bevelen).
+ */
 export function findPath(s: GameState, fid: number, sx: number, sy: number, tx: number, ty: number, maxNodes = 60000, trade = false): number[] | null {
   const m = s.map;
   pathTrade = trade;
@@ -421,6 +464,9 @@ export function findPath(s: GameState, fid: number, sx: number, sy: number, tx: 
   const gy = (goal - gx) / m.w;
   const start = m.idx(sx, sy);
   if (start === goal) return [];
+  const key = `${fid}:${start}:${goal}:${trade ? 1 : 0}:${maxNodes}`;
+  const failed = (s.pathFail ??= new Map()).get(key);
+  if (failed && s.tick < failed.until) return failed.path.slice();
   pathLeaveOwner = m.owner[start] !== fid ? m.owner[start] : 0;
   heap.clear();
   gScore[start] = 0;
@@ -473,6 +519,10 @@ export function findPath(s: GameState, fid: number, sx: number, sy: number, tx: 
     end = came[end];
   }
   path.reverse();
+  if (closedStamp[goal] !== gen) {
+    if (s.pathFail.size > 400) for (const [k, v] of s.pathFail) if (s.tick >= v.until) s.pathFail.delete(k);
+    s.pathFail.set(key, { until: s.tick + PATH_FAIL_MEMO_TICKS, path: path.slice() });
+  }
   return path;
 }
 
@@ -500,7 +550,9 @@ export function orderMove(s: GameState, a: Army, tx: number, ty: number): void {
     const o = m.owner[m.idx(tx, ty)];
     if (o !== 0 && atWar(s, a.owner, o) && a.stance === 'hold' && a.joinId < 0) a.stance = 'attack';
   }
-  const path = findPath(s, a.owner, a.x, a.y, tx, ty);
+  // AI-legers zoeken minder ver (piekbeperking); halen ze het doel niet, dan lopen ze
+  // het beste deelpad en zoeken onderweg opnieuw.
+  const path = findPath(s, a.owner, a.x, a.y, tx, ty, s.factions[a.owner]?.ai ? AI_PATH_NODES : 60000);
   a.path = path ?? [];
   a.pathIdx = 0;
   a.repathAt = s.tick + 30;
@@ -864,9 +916,9 @@ export function rout(s: GameState, a: Army): void {
 // Frontdruk: vijandelijk land innemen
 // ---------------------------------------------------------------------------
 
-const frontCarry = new Map<number, number>();
 
 export function tickFront(s: GameState, grid: Map<number, Army[]>): void {
+  const frontCarry = (s.frontCarry ??= new Map<number, number>());
   const m = s.map;
   const R = FRONT.radius;
   const cand: { i: number; d: number }[] = [];

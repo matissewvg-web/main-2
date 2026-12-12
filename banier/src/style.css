@@ -1656,3 +1656,16 @@ button.big {
   -webkit-user-select: none;
 }
 #bbar .seg button { white-space: nowrap; }
+#saves { display: flex; flex-direction: column; gap: 4px; margin-top: 10px; }
+#saves .saverow { text-align: left; font-size: 13px; padding: 6px 10px; }
+#saves .blabel { font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; opacity: 0.7; }
+.exch { margin-top: 8px; display: flex; flex-direction: column; gap: 3px; }
+.exch .blabel { font-size: 11px; letter-spacing: 0.06em; text-transform: uppercase; opacity: 0.7; }
+.exrow { display: flex; align-items: center; gap: 4px; }
+.exrow button { flex: 1; font-size: 12px; padding: 2px 6px; white-space: nowrap; }
+.mercs { display: flex; flex-wrap: wrap; gap: 4px; } .mercs button { display: flex; align-items: center; gap: 3px; font-size: 12px; padding: 2px 6px; } .mercs button img { width: 18px; height: 18px; }
+.debrief { text-align: left; margin: 10px 0; padding: 8px 12px; background: rgba(0,0,0,0.06); border-radius: 6px; }
+.debrief h3 { margin: 0 0 4px; font-size: 14px; }
+.debrief ul { margin: 0 0 6px; padding-left: 18px; }
+.debrief li { margin: 2px 0; font-size: 13px; }
+.debrief .tl { background: rgba(255,255,255,0.35); border-radius: 4px; }

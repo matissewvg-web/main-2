@@ -8,6 +8,7 @@ import { Battle, Block, C, Formation, LINE_ROLES, LineRole, alive, battleTick, c
 import { BattleSummary, applyResult, pendingArmies, placeName } from '../battle/resolve';
 import { tr } from '../i18n';
 import { BattleView } from '../render/battle';
+import { debriefLines, timelineSvg } from './debrief';
 import { cultureDesc, cultureName, variantName } from '../sim/doctrine';
 import { Army, GameState, PendingBattle } from '../sim/state';
 import { ic, unitImg } from './uiIcons';
@@ -102,6 +103,13 @@ export function battlePromptHtml(s: GameState, p: PendingBattle): string {
   </div>`;
 }
 
+function debriefHtml(sum: BattleSummary, me: 0 | 1): string {
+  const lines = debriefLines(sum, me);
+  if (!lines.length) return '';
+  const col = (c?: [number, number, number]) => (c ? `rgb(${c.join(',')})` : '#999');
+  return `<div class="debrief"><h3>${tr('Nabespreking', 'Debrief')}</h3><ul>${lines.map((l) => `<li>${esc(l)}</li>`).join('')}</ul>${timelineSvg(sum, [col(sum.colors?.[0]), col(sum.colors?.[1])])}</div>`;
+}
+
 export function battleResultHtml(sum: BattleSummary, playerSide = 0): string {
   const won = sum.winner === playerSide;
   const draw = sum.winner === 2;
@@ -118,6 +126,7 @@ export function battleResultHtml(sum: BattleSummary, playerSide = 0): string {
     <h2>${ic(won ? 'star' : draw ? 'flag' : 'fire')} ${title}</h2>
     <p class="muted">${tr(`Veldslag bij ${esc(sum.place)}`, `Battle of ${esc(sum.place)}`)}</p>
     <table class="comp"><thead><tr><th></th><th>${tr('Begin', 'Start')}</th><th>${tr('Verlies', 'Lost')}</th><th></th></tr></thead><tbody>${rows}</tbody></table>
+    ${debriefHtml(sum, playerSide as 0 | 1)}
     ${sum.pursuit >= 1 ? `<p class="hint">${tr(`Achtervolging: ${Math.round(sum.pursuit)} vluchters gedood door ruiters.`, `Pursuit: ${Math.round(sum.pursuit)} fleeing men cut down by cavalry.`)}</p>` : ''}
     <p class="hint">${won ? tr('De vijand slaat op de vlucht. Je legers krijgen even rust voor de volgende slag.', 'The enemy flees. Your armies get a short rest before the next battle.') : draw ? tr('Niemand houdt het veld. Het gevecht gaat gewoon verder op de kaart.', 'Nobody holds the field. The fight continues on the map.') : tr('Je leger slaat op de vlucht naar de dichtstbijzijnde nederzetting.', 'Your army flees to the nearest settlement.')}</p>
     <div class="row center"><button class="big" data-action="battle-close">${ic('map')} ${tr('Terug naar de kaart', 'Back to the map')}</button></div>

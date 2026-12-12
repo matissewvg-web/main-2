@@ -54,10 +54,14 @@ export interface AIState {
   campaign: { x: number; y: number } | null;
   /** Volgende tick waarop de AI aan diplomatie denkt. */
   nextDiplo: number;
+  /** Hoe vaak de AI geen vrij land meer vond om naar uit te breiden (ingesloten). */
+  stuck?: number;
 }
 
 export interface Faction {
   id: number;
+  /** Markthandel: prijsdruk per grondstof (koop > 0, verkoop < 0). */
+  exPressure?: Record<string, number>;
   name: string;
   color: [number, number, number];
   emblem: number;
@@ -180,6 +184,8 @@ export interface Army {
   spottedTick: number;
   /** Automatisch bevoorradingskonvooien sturen als de bevoorrading laag is. */
   autoConvoy: boolean;
+  /** AI: niet eerder dan deze tick opnieuw een konvooi proberen. */
+  convoyTryAt?: number;
 }
 
 /** Karavaan (handel) of konvooi (bevoorrading) dat over de kaart rijdt. */
@@ -321,6 +327,10 @@ export interface GameState {
   pendingBattle: PendingBattle | null;
   /** Leger-id → tick tot wanneer het geen nieuwe veldslag start. */
   battleCd: Map<number, number>;
+  /** Frontdruk: opgespaarde fractie van een tegel per leger. */
+  frontCarry?: Map<number, number>;
+  /** Mislukte padzoektochten (sleutel → tot wanneer, en het beste deelpad). */
+  pathFail?: Map<string, { until: number; path: number[] }>;
 }
 
 export interface PendingBattle {

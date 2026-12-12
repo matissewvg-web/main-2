@@ -21,6 +21,7 @@ import {
   UNIT_COUNT,
   UNIT_IDS,
   VICTORY,
+  CULTURES,
 } from '../config/balance';
 import { Rng } from '../core/rng';
 import { generateMap } from '../world/mapgen';
@@ -43,6 +44,7 @@ import {
 import { tickBuildings } from './buildings';
 import { aiDiplomacy, recomputeRelations, tickDiplomacy, warsOf } from './diplomacy';
 import { AI_GEAR } from '../config/balance';
+import { tickExchange } from './economy';
 import { aiReviewGear, initialGear } from './doctrine';
 import { economyTick, isActive, tickLand } from './economy';
 import { tickConvoySecond, tickConvoys } from './convoys';
@@ -62,6 +64,8 @@ export interface NewGameOptions {
   playerId?: number;
   /** Kaarttype (zie MAP_TYPES). */
   mapType?: string;
+  /** Cultuur van de speler (-1 of weglaten = standaard). */
+  culture?: number;
 }
 
 function addSettlement(s: GameState, names: NameGen, x: number, y: number, owner: number, tier: number, pop: number): Settlement {
@@ -116,6 +120,13 @@ export function newGame(opts: NewGameOptions): GameState {
   const playerId = opts.playerId ?? 1;
   const s = createState(gen.map, opts.seed, opts.factions, playerId);
   s.difficulty = opts.difficulty;
+  const pc = opts.culture ?? -1;
+  const pf = s.factions[playerId];
+  if (pf && pc >= 0 && pc < CULTURES.length && pf.culture !== pc) {
+    const other = s.factions.find((f) => f.id && f.culture === pc);
+    if (other) other.culture = pf.culture;
+    pf.culture = pc;
+  }
   resetContested();
   const rng = new Rng(opts.seed ^ 0x1234567);
   const names = new NameGen(rng);
@@ -224,6 +235,7 @@ export function step(s: GameState): void {
     economyTick(s, 1);
     tickSupply(s, 1);
     tickConvoySecond(s);
+    tickExchange(s);
     tickDiplomacy(s);
     reconcileLevies(s);
     checkFactions(s);

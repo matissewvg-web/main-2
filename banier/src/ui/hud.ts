@@ -12,6 +12,7 @@ import {
   LEVY,
   RES_KEYS,
   RES_NAMES,
+  EXCHANGE,
   RESOURCE_NAMES,
   SETTLEMENT_TIERS,
   SUPPLY,
@@ -26,7 +27,8 @@ import {
   WALLS,
 } from '../config/balance';
 import { canRetrain, cultureDesc, cultureName, retrainCost } from '../sim/doctrine';
-import { armyName, armySize, canRecruit, garrisonOfSettlement } from '../sim/armies';
+import { armyName, armySize, canHire, canRecruit, garrisonOfSettlement, mercCost } from '../sim/armies';
+import { settlementHas } from '../sim/buildings';
 import { alliesOf, canAlly, canDeclareWar, fairTribute, opinion, power, truceLeft, warScore, warsOf } from '../sim/diplomacy';
 import { canSendConvoy, canStartRoute, convoyCost, convoyFor, marketCount, routeGoldPerMin, routesFrom } from '../sim/convoys';
 import { frontArmies, getFront } from '../sim/fronts';
@@ -40,6 +42,7 @@ import { F } from '../world/map';
 import { UIState } from '../render/renderer';
 import { tr } from '../i18n';
 import { buildingImg, costHtml, ic, resIcon, unitImg } from './uiIcons';
+import { EX_RES, canExchange, exchangePrice } from '../sim/economy';
 
 
 function fmt(n: number): string {
@@ -50,7 +53,7 @@ function rate(n: number): string {
   const v = Math.abs(n) < 0.05 ? '0' : n.toFixed(1);
   return n > 0.05 ? `+${v}` : v;
 }
-function esc(t: string): string {
+export function esc(t: string): string {
   return t.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
 }
 function pct(n: number): string {
@@ -221,6 +224,7 @@ export class Hud {
       <button data-action="diplo" class="dbtn ${this.g.diploOpen ? 'on' : ''} ${offers ? 'alert' : ''}" title="${tr('Diplomatie', 'Diplomacy')} (P)">${ic('flag')}<span>${tr('Diplomatie', 'Diplomacy')}</span>${offers ? `<b class="badge">${offers}</b>` : ''}${wars ? `<span class="warc" title="${tr('Oorlogen', 'Wars')}">${ic('swords')}${wars}</span>` : ''}</button>
       <span class="time">${time}</span>
       <span class="speeds">${speeds}</span>
+      <button data-action="save" class="iconbtn" title="${tr('Opslaan (Ctrl+S). Elke 2 minuten ook automatisch.', 'Save (Ctrl+S). Also automatic every 2 minutes.')}">${ic('check')}</button>
       <button data-action="help" class="iconbtn" title="${tr('Uitleg en toetsen (F1)', 'Help and keys (F1)')}">${ic('help')}</button>`;
   }
 
@@ -400,6 +404,16 @@ export class Hud {
         ${costHtml(d.cost, COMPANY_SIZE[uid])}</button>`;
     }
     h += '</div>';
+    const hires = UNIT_IDS.filter((u) => UNITS[u].requires && UNITS[u].cls !== 'siege' && settlementHas(s, st, UNITS[u].requires!));
+    if (hires.length && st.tier >= 1) {
+      h += `<h3>${tr('Huurlingen', 'Mercenaries')}</h3><div class="mercs">`;
+      for (const uid of hires) {
+        const c = canHire(s, st, uid);
+        const cost = mercCost(s, st.owner, uid);
+        h += `<button data-action="hire:${uid}" ${c.ok ? '' : 'disabled'} title="${esc(c.ok ? tr(`${UNITS[uid].name} ×${COMPANY_SIZE[uid]} voor ${cost} goud. Kost geen bevolking en staat twee keer zo snel klaar. Elke huur maakt de volgende duurder.`, `${UNITS[uid].name} ×${COMPANY_SIZE[uid]} for ${cost} gold. Costs no population and is ready twice as fast. Every hire makes the next one dearer.`) : c.reason)}">${unitImg(UNIT_IDS.indexOf(uid))}${cost}${resIcon('gold')}</button>`;
+      }
+      h += '</div>';
+    }
     if (st.queue.length) {
       h += `<h3>${tr('Wachtrij', 'Queue')}</h3>`;
       h += st.queue
@@ -562,7 +576,25 @@ export class Hud {
         title: c.ok ? tr(`Karavaan: ${TRADE.cargoFood} voedsel per rit wordt goud. Meer goud voor langere routes en voor handel met een ander huis (zij krijgen ook een deel). Vijanden in oorlog plunderen karavanen.`, `Caravan: ${TRADE.cargoFood} food per trip becomes gold. More gold for longer routes and for trade with another house (they get a share too). Enemies at war plunder caravans.`) : c.reason,
       })}</div>`;
     else html += `<p class="hint">${tr('Bouw een markt om handelsroutes te openen: voedsel wordt goud.', 'Build a market to open trade routes: food becomes gold.')}</p>`;
+    if (markets) html += this.exchangeHtml();
     return html;
+  }
+
+  /** Markthandel: koop/verkoop per partij van EXCHANGE.lot. */
+  private exchangeHtml(): string {
+    const { s } = this.g;
+    const pid = s.playerId;
+    let html = `<div class="exch"><span class="blabel">${tr(`Markt: per ${EXCHANGE.lot}`, `Market: per ${EXCHANGE.lot}`)}</span>`;
+    for (const r of EX_RES) {
+      const pb = exchangePrice(s, pid, r, true);
+      const ps = exchangePrice(s, pid, r, false);
+      const cb = canExchange(s, pid, r, true);
+      const cs = canExchange(s, pid, r, false);
+      html += `<div class="exrow">${resIcon(r)}
+        <button data-action="ex-buy:${r}" ${cb.ok ? '' : 'disabled'} title="${esc(cb.ok ? tr(`Koop ${EXCHANGE.lot} voor ${pb} goud. Elke aankoop maakt de volgende duurder.`, `Buy ${EXCHANGE.lot} for ${pb} gold. Every purchase makes the next one dearer.`) : cb.reason)}">${tr('Koop', 'Buy')} ${pb}${resIcon('gold')}</button>
+        <button data-action="ex-sell:${r}" ${cs.ok ? '' : 'disabled'} title="${esc(cs.ok ? tr(`Verkoop ${EXCHANGE.lot} voor ${ps} goud.`, `Sell ${EXCHANGE.lot} for ${ps} gold.`) : cs.reason)}">${tr('Verkoop', 'Sell')} ${ps}${resIcon('gold')}</button></div>`;
+    }
+    return html + '</div>';
   }
 
   private routesSummary(): string {

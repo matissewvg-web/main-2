@@ -10,7 +10,7 @@ import { addWarScore } from '../sim/diplomacy';
 import { Army, GameState, PendingBattle, armyPos, log } from '../sim/state';
 import { F } from '../world/map';
 import { battleThink, chooseTemplate, deploy } from './ai';
-import { Battle, Block, C, Field, battleTick, makeBlock, makeField } from './core';
+import { Battle, BattleStats, Block, C, Field, battleTick, makeBlock, makeField } from './core';
 
 function hash(x: number, y: number, s: number): number {
   let h = (x * 374761393 + y * 668265263 + s * 2147483647) | 0;
@@ -185,6 +185,10 @@ export interface BattleSummary {
   lostBy: [number[], number[]];
   pursuit: number;
   names: [string, string];
+  /** Nabespreking: verliezen per oorzaak, gebeurtenissen, verloop. */
+  stats?: BattleStats;
+  ticks?: number;
+  colors?: [[number, number, number], [number, number, number]];
 }
 
 export function summarize(bt: Battle, pursuit = 0): BattleSummary {
@@ -200,6 +204,9 @@ export function summarize(bt: Battle, pursuit = 0): BattleSummary {
     lostBy,
     pursuit,
     names: [bt.sides[0].name, bt.sides[1].name],
+    stats: bt.stats,
+    ticks: bt.tick,
+    colors: [bt.sides[0].color, bt.sides[1].color],
   };
 }
 

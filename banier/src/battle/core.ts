@@ -132,7 +132,44 @@ export interface Shot {
   side: number;
 }
 
+export type Cause = 'melee' | 'flank' | 'charge' | 'ranged' | 'rout';
+export const CAUSES: Cause[] = ['melee', 'flank', 'charge', 'ranged', 'rout'];
+
+/** Wat er gebeurde in de slag (voor de nabespreking). */
+export interface BattleEvent {
+  tick: number;
+  /** Kant die het overkwam. */
+  side: 0 | 1;
+  kind: 'rout' | 'flank' | 'brace';
+  unit: number;
+  /** 0 = linkerflank, 1 = midden, 2 = rechterflank (vanuit die kant gezien). */
+  zone: 0 | 1 | 2;
+}
+
+export interface BattleStats {
+  lost: Record<Cause, [number, number]>;
+  events: BattleEvent[];
+  timeline: { t: number; men: [number, number]; morale: [number, number] }[];
+  /** Blokken waarvan een flankaanval al gemeld is. */
+  flankSeen: number[];
+}
+
+function newStats(): BattleStats {
+  const lost = {} as Record<Cause, [number, number]>;
+  for (const c of CAUSES) lost[c] = [0, 0];
+  return { lost, events: [], timeline: [], flankSeen: [] };
+}
+
+function zoneOf(bt: Battle, b: Block): 0 | 1 | 2 {
+  const h = bt.field.h;
+  const third = b.y < h / 3 ? 0 : b.y > (2 * h) / 3 ? 2 : 1;
+  // Kant 0 kijkt naar +x: links is noord (kleine y). Kant 1 kijkt naar -x: links is zuid.
+  if (third === 1) return 1;
+  return (b.side === 0 ? third : 2 - third) as 0 | 2;
+}
+
 export interface Battle {
+  stats?: BattleStats;
   field: Field;
   blocks: Block[];
   tick: number;
@@ -512,6 +549,8 @@ interface Hit {
   target: Block;
   men: number;
   morale: number;
+  ranged?: boolean;
+  cause: Cause;
 }
 
 function meleeHits(bt: Battle, out: Hit[]): void {
@@ -560,7 +599,10 @@ function meleeHits(bt: Battle, out: Hit[]): void {
       if (d.charge > 0 && d.cls === 'cavalry' && braced(a, facingA)) p *= BATTLE.braceMult * (a.eff.pike ? BATTLE.pikeBrace : 1);
       const men = (p * BATTLE.rate) / mitigationOf(bt, d, a, false, facingD);
       a.dealt += men;
-      out.push({ target: d, men, morale: mor * a.eff.moraleDmg });
+      const cause: Cause = d.state === 'rout' ? 'rout' : a.charge > 0 && a.cls === 'cavalry' ? 'charge' : facingD !== 'front' ? 'flank' : 'melee';
+      // Een charge die op gezette speren breekt: één keer melden per charge.
+      if (a.charge === BATTLE.chargeTicks && a.cls === 'cavalry' && braced(d, facingD) && bt.stats) bt.stats.events.push({ tick: bt.tick, side: a.side, kind: 'brace', unit: a.unit, zone: zoneOf(bt, a) });
+      out.push({ target: d, men, morale: mor * a.eff.moraleDmg, cause });
     }
   }
 }
@@ -615,7 +657,7 @@ function rangedHits(bt: Battle, out: Hit[]): void {
     if (between(bt, a, t)) p *= BATTLE.overheadMult;
     const dist = Math.hypot(t.x - a.x, t.y - a.y);
     p *= 1.15 - 0.35 * (dist / rangeOf(bt, a));
-    out.push({ target: t, men: p / mitigationOf(bt, t, a, true, facingOf(t, a.x, a.y)), morale: 0.002 * a.eff.moraleDmg });
+    out.push({ target: t, men: p / mitigationOf(bt, t, a, true, facingOf(t, a.x, a.y)), morale: 0.002 * a.eff.moraleDmg, ranged: true, cause: 'ranged' });
     bt.shots.push({ x0: a.x, y0: a.y, x1: t.x + (bt.rng.next() - 0.5) * 1.5, y1: t.y + (bt.rng.next() - 0.5) * 1.5, t: 0, side: a.side });
   }
 }
@@ -853,6 +895,7 @@ function pushBack(bt: Battle): void {
 function startRout(bt: Battle, b: Block): void {
   if (b.state !== 'ok') return;
   b.state = 'rout';
+  bt.stats?.events.push({ tick: bt.tick, side: b.side, kind: 'rout', unit: b.unit, zone: zoneOf(bt, b) });
   b.charge = 0;
   b.withdraw = false;
   b.reform = 0;
@@ -875,6 +918,8 @@ const hits: Hit[] = [];
 export function battleTick(bt: Battle): void {
   if (bt.phase !== 'fight') return;
   bt.tick++;
+  const st = (bt.stats ??= newStats());
+  if (bt.tick % 20 === 1) st.timeline.push({ t: bt.tick, men: [sideMen(bt, 0, true), sideMen(bt, 1, true)], morale: [sideMorale(bt, 0), sideMorale(bt, 1)] });
   hits.length = 0;
   for (const b of bt.blocks) b.dealt = 0;
   meleeHits(bt, hits);
@@ -886,10 +931,15 @@ export function battleTick(bt: Battle): void {
     const men = Math.min(t.men, h.men);
     t.men -= men;
     t.hit = 4;
+    st.lost[h.cause][t.side] += men;
+    if (h.cause === 'flank' && t.state === 'ok' && !st.flankSeen.includes(t.id)) {
+      st.flankSeen.push(t.id);
+      st.events.push({ tick: bt.tick, side: t.side, kind: 'flank', unit: t.unit, zone: zoneOf(bt, t) });
+    }
     lostNow.set(t.id, (lostNow.get(t.id) ?? 0) + men);
     if (h.morale) {
       t.morale -= h.morale * t.eff.moraleLoss;
-      t.flanked = 3;
+      if (!h.ranged) t.flanked = 3;
     }
   }
   for (const b of bt.blocks) {

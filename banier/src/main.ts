@@ -1,5 +1,5 @@
 import './style.css';
-import { AI, BuildingType, MAP_DEFAULTS, MAP_TYPES, TICK_RATE, U, UNIT_COUNT, UnitId } from './config/balance';
+import { AI, BuildingType, CULTURES, MAP_DEFAULTS, MAP_TYPES, TICK_RATE, U, UNIT_COUNT, UnitId } from './config/balance';
 import { hashSeed } from './core/rng';
 import { Camera, Mode, Renderer, UIState } from './render/renderer';
 import {
@@ -8,6 +8,7 @@ import {
   mergeArmies,
   orderMove,
   recruit,
+  hire,
   sortie,
   splitArmy,
   stationArmy,
@@ -17,14 +18,16 @@ import { canCreateRoute, canSendConvoy, createRoute, interceptPoint, removeRoute
 import { assignToFront, createFront, deleteFront, executePlan, getFront, setPlan, unassign } from './sim/fronts';
 import { disbandLevies, raiseAllLevies, raiseLevy } from './sim/levy';
 import { buildBridge, buildRoadTile, buildWalls, canRoad, demolish, growSettlement, placeBuilding, upgradeBuilding } from './sim/buildings';
-import { research } from './sim/economy';
+import { ExRes, exchange, research } from './sim/economy';
 import { newGame, step } from './sim/sim';
+import { deserializeGame, saveMeta, serializeGame } from './sim/save';
+import { listSaves, readSave, writeSave } from './ui/saveStore';
 import { Army, Convoy, GameState, REL, allied, armyPos, atWar, convoyPos, log, setRelation } from './sim/state';
 import { cancelExpansion, startExpansion } from './sim/territory';
-import { Hud } from './ui/hud';
+import { Hud, esc } from './ui/hud';
 import { BattleController, battlePromptHtml, battleResultHtml } from './ui/battleUi';
 import { autoResolve, createBattle } from './battle/resolve';
-import { retrain } from './sim/doctrine';
+import { cultureDesc, cultureName, retrain } from './sim/doctrine';
 import { F } from './world/map';
 import { Lang, setLang, tr } from './i18n';
 import { HELP_EN } from './ui/helpEn';
@@ -66,8 +69,12 @@ class Game {
   private raf = 0;
   stopped = false;
 
+  private lastAutoSave = 0;
+  private saving = false;
+
   constructor(s: GameState) {
     this.s = s;
+    this.lastAutoSave = s.tick;
     this.renderer = new Renderer(s, this.ctx, this.cam);
     this.hud = new Hud(this);
     this.resize();
@@ -77,6 +84,23 @@ class Game {
     this.cam.zoom = 7;
     this.hud.forceRefresh();
     this.raf = requestAnimationFrame((t) => this.frame(t));
+  }
+
+  /** Slaat het spel op (IndexedDB). Niet tijdens een geleide veldslag. */
+  async save(slot: 'auto' | 'manual'): Promise<void> {
+    if (this.saving || this.battle) {
+      if (slot === 'manual') this.hud.toast(tr('Opslaan kan niet tijdens een veldslag.', 'Cannot save during a battle.'));
+      return;
+    }
+    this.saving = true;
+    try {
+      await writeSave(slot, saveMeta(this.s), serializeGame(this.s));
+      if (slot === 'manual') this.hud.toast(tr('Spel opgeslagen.', 'Game saved.'));
+    } catch (err) {
+      this.hud.toast(tr('Opslaan mislukt: ', 'Saving failed: ') + String(err));
+    } finally {
+      this.saving = false;
+    }
   }
 
   destroy(): void {
@@ -108,6 +132,10 @@ class Game {
       return;
     }
     if (this.s.pendingBattle && !this.promptOpen) this.openBattlePrompt();
+    if (!this.s.pendingBattle && !this.s.ended && this.s.tick - this.lastAutoSave >= AUTOSAVE_SEC * TICK_RATE) {
+      this.lastAutoSave = this.s.tick;
+      void this.save('auto');
+    }
     if (!this.paused && !this.s.ended) this.acc += dt * this.speed;
     let steps = 0;
     const tickLen = 1 / TICK_RATE;
@@ -667,6 +695,9 @@ class Game {
       case 'recruit':
         recruit(s, s.settlements[this.ui.selSettlement], arg as UnitId);
         break;
+      case 'hire':
+        hire(s, s.settlements[this.ui.selSettlement], arg as UnitId);
+        break;
       case 'upgrade': {
         const b = s.buildings.get(this.ui.selBuilding);
         if (b) upgradeBuilding(s, b);
@@ -685,6 +716,14 @@ class Game {
         break;
       case 'help':
         $('help').classList.toggle('hidden');
+        break;
+      case 'ex-buy':
+      case 'ex-sell':
+        exchange(s, pid, arg as ExRes, cmd === 'ex-buy');
+        this.hud.forceRefresh();
+        break;
+      case 'save':
+        void this.save('manual');
         break;
       case 'rally': {
         const f = s.factions[pid];
@@ -844,6 +883,9 @@ class Game {
     if (k === ' ') {
       this.paused = !this.paused;
       e.preventDefault();
+    } else if (k === 's' && (e.ctrlKey || e.metaKey)) {
+      e.preventDefault();
+      void this.save('manual');
     } else if (k === 'escape') {
       if (this.ui.mode.kind !== 'select') this.setMode({ kind: 'select' });
       else if (this.diploOpen) this.diploOpen = false;
@@ -923,6 +965,46 @@ function applyStaticText(l: Lang): void {
 }
 
 let game: Game | null = null;
+/** Autosave: om de zoveel seconden speltijd. */
+const AUTOSAVE_SEC = 120;
+
+function fmtTime(tick: number): string {
+  const sec = Math.floor(tick / TICK_RATE);
+  return `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
+}
+
+async function refreshSaves(): Promise<void> {
+  const el = $('saves');
+  const saves = await listSaves();
+  el.innerHTML = saves.length
+    ? `<span class="blabel">${tr('Opgeslagen spellen', 'Saved games')}</span>` +
+      saves
+        .map(
+          ({ slot, meta }) =>
+            `<button class="saverow" data-menu="load-${slot}"><b>${slot === 'auto' ? tr('Autosave', 'Autosave') : tr('Handmatig', 'Manual')}</b> · ${esc(meta.player)} · ${fmtTime(meta.tick)} · ${meta.land.toFixed(1)}% ${tr('land', 'land')}<small class="muted"> ${new Date(meta.savedAt).toLocaleString()}</small></button>`,
+        )
+        .join('')
+    : '';
+}
+
+async function loadGame(slot: string): Promise<void> {
+  $('menu').classList.add('hidden');
+  $('loading').classList.remove('hidden');
+  try {
+    const text = await readSave(slot);
+    if (!text) throw new Error('leeg');
+    const s = deserializeGame(text);
+    s.tacticalBattles = true;
+    game?.destroy();
+    game = new Game(s);
+    $('hud').classList.remove('hidden');
+  } catch (err) {
+    $('menu').classList.remove('hidden');
+    alert(tr('Laden mislukt: ', 'Loading failed: ') + String(err));
+  } finally {
+    $('loading').classList.add('hidden');
+  }
+}
 
 function startGame(): void {
   const seedText = ($<HTMLInputElement>('seed').value || '').trim() || String(Math.floor(Math.random() * 1e9));
@@ -930,11 +1012,12 @@ function startGame(): void {
   const difficulty = $<HTMLSelectElement>('difficulty').value;
   const mapType = $<HTMLSelectElement>('maptype').value;
   const color = Number($<HTMLSelectElement>('color').value);
+  const culture = Number($<HTMLSelectElement>('culture').value);
   $('menu').classList.add('hidden');
   $('loading').classList.remove('hidden');
   setTimeout(() => {
     game?.destroy();
-    const s = newGame({ seed: hashSeed(seedText), factions, difficulty, mapType, width: MAP_DEFAULTS.width, height: MAP_DEFAULTS.height, playerId: Math.min(color, factions) });
+    const s = newGame({ seed: hashSeed(seedText), factions, difficulty, mapType, width: MAP_DEFAULTS.width, height: MAP_DEFAULTS.height, playerId: Math.min(color, factions), culture });
     s.tacticalBattles = true;
     game = new Game(s);
     $('loading').classList.add('hidden');
@@ -970,6 +1053,13 @@ function init(): void {
       .map((d) => `<option value="${d}">${tr(d[0].toUpperCase() + d.slice(1), DIFF_EN[d] ?? d)}</option>`)
       .join('');
     diff.value = dv;
+    const cu = $<HTMLSelectElement>('culture');
+    const cv = cu.value || '-1';
+    cu.innerHTML = `<option value="-1">${tr('Standaard voor dit huis', 'Default for this house')}</option>` + CULTURES.map((c, k) => `<option value="${k}">${esc(cultureName(k))}</option>`).join('');
+    cu.value = cv;
+    const cd = () => ($('culture-desc').textContent = Number(cu.value) >= 0 ? cultureDesc(Number(cu.value)) : '');
+    cu.onchange = cd;
+    cd();
   };
   const langSel = $<HTMLSelectElement>('lang');
   const applyLang = (l: Lang) => {
@@ -993,6 +1083,7 @@ function init(): void {
   }
   const startLang = (q0 === 'en' || q0 === 'nl' ? q0 : saved === 'en' ? 'en' : 'nl') as Lang;
   applyLang(startLang);
+  void refreshSaves();
 
   document.addEventListener('click', (e) => {
     const t = e.target as HTMLElement;
@@ -1000,6 +1091,7 @@ function init(): void {
     if (menuBtn) {
       const m = menuBtn.dataset.menu;
       if (m === 'start') startGame();
+      if (m?.startsWith('load-')) void loadGame(m.slice(5));
       if (m === 'random') $<HTMLInputElement>('seed').value = String(Math.floor(Math.random() * 1e9));
       if (m === 'restart') {
         game?.battle?.destroy();
@@ -1007,6 +1099,7 @@ function init(): void {
         $('endscreen').classList.add('hidden');
         $('hud').classList.add('hidden');
         $('menu').classList.remove('hidden');
+        void refreshSaves();
       }
       if (m === 'continue') $('endscreen').classList.add('hidden');
       if (m === 'close-help') $('help').classList.add('hidden');

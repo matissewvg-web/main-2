@@ -436,7 +436,9 @@ export function aiDiplomacy(s: GameState, f: Faction): void {
   }
 
   // 3. Oorlog verklaren aan een zwakkere buur als we nergens in oorlog zijn.
-  if (wars.length === 0 && s.rng.chance(0.18 * ai.aggression)) {
+  // Ingesloten (geen vrij land meer): groeien kan alleen nog door oorlog.
+  const boxed = (ai.stuck ?? 0) >= 6;
+  if (wars.length === 0 && s.rng.chance(0.18 * ai.aggression * (boxed ? 2.5 : 1))) {
     let best = 0;
     let bestScore = -Infinity;
     for (const c of s.factions) {
@@ -447,7 +449,7 @@ export function aiDiplomacy(s: GameState, f: Faction): void {
       let theirAllies = 0;
       for (const x of alliesOf(s, c.id)) theirAllies += power(s, x);
       const ratioAll = myPow / Math.max(1, power(s, c.id) + theirAllies * 0.6);
-      if (ratioAll < 1.15 / ai.aggression) continue;
+      if (ratioAll < (boxed ? 0.95 : 1.15) / ai.aggression) continue;
       const sc = ratio * 10 - opinion(s, me, c.id) * 0.3 + s.diplo.border[me * s.diplo.n + c.id] * 0.02;
       if (sc > bestScore) {
         bestScore = sc;

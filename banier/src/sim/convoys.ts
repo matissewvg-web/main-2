@@ -149,7 +149,8 @@ export function sendConvoy(s: GameState, a: Army): boolean {
   const f = s.factions[a.owner];
   // Probeer de dichtstbijzijnde bronnen; het pad moet het leger echt bereiken.
   for (const src of supplySources(s, a.owner, a.x, a.y).slice(0, 3)) {
-    const p = findPath(s, a.owner, src.x, src.y, a.x, a.y, 30000);
+    // Konvooipaden zijn hoogstens CONVOY.maxPath lang: een kleine zoeklimiet volstaat.
+    const p = findPath(s, a.owner, src.x, src.y, a.x, a.y, 12000);
     if (!reached(s, p, src.x, src.y, a.x, a.y) || p!.length > CONVOY.maxPath) continue;
     const cost = convoyCost(a);
     f.res.food -= cost.food;
@@ -373,7 +374,8 @@ function autoConvoys(s: GameState): void {
     if (!a.autoConvoy && !f.ai) continue;
     if (f.ai && f.res.food < 200) continue;
     if (inSupply(s, a) || armySize(a) < 5) continue;
-    if (canSendConvoy(s, a).ok) sendConvoy(s, a);
+    if (s.tick < (a.convoyTryAt ?? 0) || !canSendConvoy(s, a).ok) continue;
+    if (!sendConvoy(s, a)) a.convoyTryAt = s.tick + 60 * TICK_RATE;
   }
 }
 
