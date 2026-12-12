@@ -1583,7 +1583,11 @@ function init(): void {
     mt.value = q.get('map')!;
     mtDesc();
   }
-  if (q.get('start')) startGame();
+  if (q.get('start')) {
+    // Snelstart via de URL: startplek alleen kiezen met &pick=1.
+    $<HTMLInputElement>('pickstart').checked = q.get('pick') === '1';
+    startGame();
+  }
   (window as unknown as { banier: () => Game | null }).banier = () => game;
   // Testhulp: n ticks vooruitspoelen.
   // Testhulp: twee legers naast elkaar zetten zodat een veldslag start.

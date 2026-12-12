@@ -5,7 +5,6 @@
 import { tr } from '../i18n';
 import {
   AI,
-  BUILDINGS,
   CASTLE,
   SETTLEMENT_TIERS,
   START_GARRISON_LEVY,
@@ -61,7 +60,7 @@ import { tickConvoySecond, tickConvoys } from './convoys';
 import { tickFronts } from './fronts';
 import { reconcileLevies } from './levy';
 import { NameGen } from './names';
-import { Building, Comp, GameState, REL, Settlement, armyPos, atWar, convoyPos, createState, emptyComp, log, newId, setRelation } from './state';
+import { Comp, GameState, REL, Settlement, armyPos, atWar, convoyPos, createState, emptyComp, log, setRelation } from './state';
 import { claimAround, controlPass, recomputeSupply, recomputeSupport, recomputeZones, tickExpansions } from './territory';
 
 export interface NewGameOptions {
@@ -144,26 +143,6 @@ function addSettlement(s: GameState, names: NameGen, x: number, y: number, owner
   return st;
 }
 
-function addReadyBuilding(s: GameState, owner: number, type: Building['type'], x: number, y: number): void {
-  const b: Building = {
-    id: newId(s),
-    type,
-    x,
-    y,
-    owner,
-    level: 1,
-    buildLeft: 0,
-    buildTotal: 0,
-    upgrading: false,
-    hp: BUILDINGS[type].hp,
-    penalty: 0,
-    wallHp: 0,
-    garrisonId: -1,
-  };
-  s.buildings.set(b.id, b);
-  s.map.building[s.map.idx(x, y)] = b.id + 1;
-}
-
 export function newGame(opts: NewGameOptions): GameState {
   const w = opts.width ?? 400;
   const h = opts.height ?? 250;
@@ -232,23 +211,7 @@ export function newGame(opts: NewGameOptions): GameState {
     const g = ensureGarrison(s, 'settlement', st.id);
     g.comp[U.levy] = START_GARRISON_LEVY;
     st.levied = START_GARRISON_LEVY;
-    // Startgebouwen: een boerderij (bij voorkeur op vruchtbare grond) en een houthakkershut.
-    let farm: [number, number] | null = null;
-    let lumber: [number, number] | null = null;
-    for (let r = 1; r <= START_LAND_RADIUS - 1; r++)
-      for (let dy = -r; dy <= r; dy++)
-        for (let dx = -r; dx <= r; dx++) {
-          const x = p.x + dx;
-          const y = p.y + dy;
-          if (!m.inBounds(x, y) || (dx === 0 && dy === 0)) continue;
-          const i = m.idx(x, y);
-          if (m.owner[i] !== fid || m.building[i] || m.settlement[i]) continue;
-          if (!farm && m.terrain[i] === T.Plains && m.resource[i] === 1) farm = [x, y];
-          if (!lumber && m.terrain[i] !== T.Forest && m.terrain[i] === T.Plains && m.nearTerrain(x, y, T.Forest, 1)) lumber = [x, y];
-        }
-    if (!farm) farm = [p.x + 1, p.y + 1];
-    addReadyBuilding(s, fid, 'farm', farm[0], farm[1]);
-    if (lumber && (lumber[0] !== farm[0] || lumber[1] !== farm[1])) addReadyBuilding(s, fid, 'lumber', lumber[0], lumber[1]);
+    // Geen gebouwen vooraf: de speler (en de AI) kiest zelf wat waar komt.
     if (fid !== playerId) {
       const d = AI.difficulty[opts.difficulty] ?? AI.difficulty.normaal;
       f.ai = {
