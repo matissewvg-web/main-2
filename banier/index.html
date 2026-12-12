@@ -26,30 +26,40 @@
     <div id="toasts"></div>
 
     <div id="menu" class="overlay">
-      <div class="box">
+      <div class="box menu2">
         <h1>BANIER</h1>
         <p class="sub" data-en="Medieval territory strategy. Not the largest realm wins, but the smartest.">Middeleeuwse territoriumstrategie. Niet het grootste rijk wint, maar het slimste.</p>
-        <label><span>Taal / Language</span> <select id="lang"><option value="nl">Nederlands</option><option value="en">English</option></select></label>
-        <label>Seed <span class="row"><input id="seed" /><button data-menu="random" title="Willekeurige seed" data-en-title="Random seed">⟳</button></span></label>
-        <label><span><span data-en="Factions:">Facties:</span> <b id="factions-label">8</b></span><input id="factions" type="range" min="2" max="8" /></label>
-        <label><span data-en="Map">Kaart</span> <select id="maptype"></select></label>
-        <p class="muted small" id="maptype-desc"></p>
-        <label><span data-en="Difficulty">Moeilijkheid</span> <select id="difficulty"></select></label>
-        <label><span data-en="Your house">Jouw huis</span>
-          <select id="color">
-            <option value="1" data-en="House Valcke (red)">Huis Valcke (rood)</option>
-            <option value="2" data-en="House Aerden (blue)">Huis Aerden (blauw)</option>
-            <option value="3" data-en="House Gruyter (gold)">Huis Gruyter (goud)</option>
-            <option value="4" data-en="House Mertens (green)">Huis Mertens (groen)</option>
-            <option value="5" data-en="House Dornick (purple)">Huis Dornick (paars)</option>
-            <option value="6" data-en="House Lanoy (orange)">Huis Lanoy (oranje)</option>
-            <option value="7" data-en="House Strael (teal)">Huis Strael (blauwgroen)</option>
-            <option value="8" data-en="House Brabe (white)">Huis Brabe (wit)</option>
-          </select>
-        </label>
-        <label><span data-en="Culture">Cultuur</span> <select id="culture"></select></label>
-        <p class="muted small" id="culture-desc"></p>
-        <label class="check"><input type="checkbox" id="pickstart" /> <span data-en="Choose my own starting spot">Startplek zelf kiezen</span></label>
+        <div class="mcols">
+          <section>
+            <h3 class="mh" data-en="Your realm">Jouw land</h3>
+            <div class="realm"><canvas id="cpreview" width="96" height="112"></canvas>
+              <div class="grow">
+                <label><span data-en="Name">Naam</span> <input id="cname" maxlength="28" /></label>
+                <label><span data-en="Capital (empty = random)">Hoofdstad (leeg = willekeurig)</span> <input id="ccap" maxlength="24" /></label>
+              </div>
+            </div>
+            <span class="flabel" data-en="Colour">Kleur</span>
+            <div id="ccolors" class="swatches"></div>
+            <span class="flabel" data-en="Coat of arms">Wapen</span>
+            <div id="cemblems" class="emblems"></div>
+            <label><span data-en="Starting bonus">Startbonus</span> <select id="perk"></select></label>
+            <label><span data-en="Culture">Cultuur</span> <select id="culture"></select></label>
+            <p class="muted small" id="culture-desc"></p>
+          </section>
+          <section>
+            <h3 class="mh" data-en="Game">Spel</h3>
+            <label><span>Taal / Language</span> <select id="lang"><option value="nl">Nederlands</option><option value="en">English</option></select></label>
+            <label><span data-en="Mode">Modus</span> <select id="mode"></select></label>
+            <p class="muted small" id="mode-desc"></p>
+            <label><span data-en="Pace">Tempo</span> <select id="pace"></select></label>
+            <label><span><span data-en="Realms:">Landen:</span> <b id="factions-label">12</b></span><input id="factions" type="range" min="2" max="24" /></label>
+            <label><span data-en="Map">Kaart</span> <select id="maptype"></select></label>
+            <p class="muted small" id="maptype-desc"></p>
+            <label><span data-en="Difficulty">Moeilijkheid</span> <select id="difficulty"></select></label>
+            <label>Seed <span class="row"><input id="seed" /><button data-menu="random" title="Willekeurige seed" data-en-title="Random seed">⟳</button></span></label>
+            <label class="check"><input type="checkbox" id="pickstart" /> <span data-en="Choose my own starting spot">Startplek zelf kiezen</span></label>
+          </section>
+        </div>
         <button class="big" data-menu="start" data-en="To battle">Ten strijde</button>
         <div id="saves"></div>
         <p class="muted" data-en="Tip: press F1 in game for help.">Tip: druk F1 in het spel voor uitleg.</p>
@@ -89,6 +99,10 @@
             <p>Botst een leger van jou (minstens 60 man) op een groot vijandelijk veldleger, dan stopt de kaart en kies je: <b>zelf leiden</b> of <b>automatisch</b>. Het slagveld komt van de echte tegels: bos, heuvels, moeras, rivieren met doorwaadbare plaatsen. Je stelt je blokken op (sjablonen Linie, Verdediging, Haak, Wig, of slepen) en geeft bevelen: klik, sleep een kader, rechtsklik om te bewegen of aan te vallen, rechtsklik-slepen voor de richting.</p>
             <p><b>Flank</b> ×1,5 en <b>rug</b> ×2 schade plus een moraalklap. Alleen de voorste rijen vechten: een brede <b>linie</b> klopt een smalle <b>kolom</b>. Ruiters <b>chargen</b> na een aanloop, maar breken op speren van voren of een <b>kring</b>. Schutters hebben bereik en munitie, <b>los</b> verspreid neem je minder pijlen. Moe = trager en zwakker. Een vluchtend blok doet buren schrikken. Zonder verkenners zie je de vijandelijke opstelling niet.</p>
             <p><b>Linies</b>: elk blok heeft een positie (I voorste linie, II tweede linie, R reserve, F flank, S schutters). De voorste linie rukt samen op, de tweede volgt, <b>lost vermoeide blokken af</b> en dicht gaten, de reserve grijpt in bij een doorbraak of omtrekking. Een blok met eigen volk vlak achter zich is <b>gesteund</b> en verliest minder moraal. <b>Schildmuur</b> (schild of piek): stopt charges en pijlen van voren, maar traag en zwak in de flank. Lange <b>pieken</b> straffen een charge extra af, maar zonder schild helpen ze niet tegen pijlen. <b>Wig</b>: harde charge en doorbraak, kwetsbaar opzij. Formatie wisselen kost een paar seconden waarin het blok stilstaat en zwakker is. Wie een gevecht duidelijk wint, <b>duwt</b> de vijand terug (schildmuur en kring houden beter stand). <b>Terugvallen</b> (W): achteruit met het gezicht naar de vijand. De AI kiest zijn uitrusting ook: veel ruiters bij jou = pieken bij hem, veel schutters = schilden.</p>
+            <h3>Vazallen</h3>
+            <p>In Diplomatie (P) kun je van een zwakker land eisen dat het je <b>vazal</b> wordt. Ze aanvaarden als jij veel sterker bent of de oorlog duidelijk wint; weigeren betekent vaak oorlog. Een vazal betaalt 30% van zijn goudinkomen, volgt al jouw oorlogen en laat je legers door. Na 4 minuten kun je hem <b>inlijven</b> voor goud: al zijn land, steden en legers worden van jou. Wordt een vazal te sterk, dan verklaart hij zich onafhankelijk. Vazallen tellen mee voor de overwinning.</p>
+            <h3>Modus en tempo</h3>
+            <p><b>Alleen oorlog</b>: iedereen is meteen in oorlog, elk land begint met een leger en krijgt elke 30 s gratis versterkingen bij de hoofdstad. Vrede bestaat niet, vazallen wel. <b>Tempo snel</b> (standaard): dubbele startmiddelen, half zo lange bouwtijden, sneller rekruteren en uitbreiden, en legers raken veel trager uitgeput buiten je land.</p>
             <h3>Snelle bevelen</h3>
             <p>Niets geselecteerd? <b>Rechtsklik op neutraal land</b> start een uitbreiding die kant op. <b>Rechtsklik op een neutraal gehucht</b>: de heerban van je dichtstbijzijnde nederzettingen valt het aan. Bij het nieuwe spel kun je met <b>Startplek zelf kiezen</b> je hoofdstad op de kaart aanklikken.</p>
             <h3>Markt en huurlingen</h3>

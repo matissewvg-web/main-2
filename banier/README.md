@@ -63,6 +63,11 @@ URL-parameters: `?seed=1234&factions=8&start=1` (start meteen zonder menu), `?la
 - **Landopbrengst**: eigen land binnen de invloed van een nederzetting levert per terrein (vlakte voedsel, bos hout, heuvels steen/ijzer, heide wat goud, extra op vruchtbare grond en aan het water). Per 2 inwoners wordt één tegel bewerkt. Te zien in het nederzettingspaneel.
 - **Marktruil**: met een markt koop/verkoop je hout, steen, ijzer en voedsel per 50 tegen goud. Prijsdruk per factie stijgt per lot en zakt langzaam terug.
 - **Huurlingen**: met kazerne/schietbaan/stal; alleen goud (2,2× de goudwaarde van de normale kost), geen inwoners, halve trainingstijd.
+- **Eigen land**: naam, hoofdstad, kleur (24 + eigen kleur), wapen (12 figuren) en een startbonus (Handelaars, Krijgers, Kolonisten, Bouwers), onthouden tussen spellen.
+- **Tot 24 landen**: de kaart groeit mee (tot dubbele oppervlakte).
+- **Tempo snel** (standaard): dubbele startmiddelen, halve bouwtijd, 40% sneller rekruteren, dubbel zo snel uitbreiden, bevoorrading raakt 70% trager op.
+- **Vazallen**: eisen in Diplomatie; een vazal betaalt 30% van zijn goudinkomen, volgt je oorlogen; na 4 min inlijven voor goud. AI doet het ook en wordt onafhankelijk als hij te sterk wordt.
+- **Modus Alleen oorlog**: iedereen in oorlog vanaf de start, startleger, elke 30 s gratis versterkingen, geen vrede.
 - **Willekeurige kaart**: kaarttype Willekeurig dobbelt zeeniveau, bergen, bossen, rivieren en meren per seed.
 - **Startplek kiezen**: vinkje in het startmenu, daarna klik je je hoofdstad op de kaart.
 - **Cultuurkeuze**: in het startmenu. Het huis dat die cultuur had krijgt de jouwe.

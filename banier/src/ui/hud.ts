@@ -29,13 +29,13 @@ import {
 import { canRetrain, cultureDesc, cultureName, retrainCost } from '../sim/doctrine';
 import { armyName, armySize, canHire, canRecruit, garrisonOfSettlement, mercCost } from '../sim/armies';
 import { settlementHas } from '../sim/buildings';
-import { alliesOf, canAlly, canDeclareWar, fairTribute, opinion, power, truceLeft, warScore, warsOf } from '../sim/diplomacy';
+import { alliesOf, annexCost, canAlly, canAnnex, canDeclareWar, canDemandVassal, fairTribute, opinion, power, truceLeft, warScore, warsOf } from '../sim/diplomacy';
 import { canSendConvoy, canStartRoute, convoyCost, convoyFor, marketCount, routeGoldPerMin, routesFrom } from '../sim/convoys';
 import { frontArmies, getFront } from '../sim/fronts';
 import { canDisband, canRaiseLevy } from '../sim/levy';
 import { BRIDGE_COST, ROAD_COST, canBuildWalls, canGrow, canUpgrade, costText, settlementFor, slotsUsed, upgradeCost } from '../sim/buildings';
 import { buildingOutput, canResearch, isActive, smithyResearchCost } from '../sim/economy';
-import { Army, Comp, Convoy, GameState, REL, allied, atWar, castleName, emptyComp, relation } from '../sim/state';
+import { Army, Comp, Convoy, GameState, REL, allied, atWar, castleName, emptyComp, isWarMode, relation, vassalOf } from '../sim/state';
 import { totalSoldiers } from '../sim/sim';
 import { canStartExpansion } from '../sim/territory';
 import { F } from '../world/map';
@@ -649,7 +649,9 @@ export class Hud {
             ? `${ic('peace')} ${tr('vrede', 'peace')}${o.gold > 0 ? tr(` — zij betalen ${o.gold} goud`, ` — they pay ${o.gold} gold`) : o.gold < 0 ? tr(` — jij betaalt ${-o.gold} goud`, ` — you pay ${-o.gold} gold`) : ''}`
             : o.kind === 'alliance'
               ? `${ic('ally')} ${tr('bondgenootschap', 'alliance')}`
-              : tr(`eist ${o.gold} goud schatting (weigeren = oorlog)`, `demands ${o.gold} gold tribute (refuse = war)`);
+              : o.kind === 'vassal'
+                ? tr('eist dat je vazal wordt: je betaalt schatting en volgt zijn oorlogen (weigeren = oorlog)', 'demands you become its vassal: you pay tribute and follow its wars (refuse = war)')
+                : tr(`eist ${o.gold} goud schatting (weigeren = oorlog)`, `demands ${o.gold} gold tribute (refuse = war)`);
         html += `<div class="offer"><i class="sw" style="background: rgb(${f.color.join(',')})"></i><b>${esc(f.name)}</b><span>${what}</span><small class="muted">${left}s</small>
           <span class="row">${btn(`offer-yes:${o.id}`, 'check', tr('Aanvaarden', 'Accept'), { cls: 'good' })}${btn(`offer-no:${o.id}`, 'close', tr('Weigeren', 'Refuse'))}</span></div>`;
       }
@@ -671,9 +673,17 @@ export class Hud {
       const sc = war ? Math.round(warScore(s, pid, f.id)) : 0;
       const fair = fairTribute(s, pid, f.id);
       const btns: string[] = [];
-      if (war) {
+      const myVassal = vassalOf(s, f.id, pid);
+      const myLord = vassalOf(s, pid, f.id);
+      if (myVassal) {
+        const ca = canAnnex(s, pid, f.id);
+        btns.push(btn(`annex:${f.id}`, 'check', tr('Inlijven', 'Annex'), { cls: 'good', disabled: !ca.ok, title: ca.reason || tr('Al hun land, steden en legers worden van jou', 'All their land, towns and armies become yours'), small: `${annexCost(s, f.id)} ${tr('goud', 'gold')}` }));
+        btns.push(btn(`release:${f.id}`, 'close', tr('Vrijlaten', 'Release')));
+      } else if (myLord) {
+        btns.push(btn(`war:${f.id}`, 'swords', tr('Onafhankelijk', 'Independence'), { cls: 'danger', title: tr('Verklaar je onafhankelijkheid: dat is oorlog met je leenheer', 'Declare independence: that means war with your overlord') }));
+      } else if (war) {
         const t = fair > 0 ? `+${fair}` : fair < 0 ? `−${-fair}` : '';
-        btns.push(btn(`peace:${f.id}`, 'peace', tr('Vrede', 'Peace'), { cls: 'good', title: tr('Vrede: wie verliest, betaalt volgens de oorlogsscore', 'Peace: the loser pays according to the war score'), small: t ? `${t} ${tr('goud', 'gold')}` : '' }));
+        if (!isWarMode(s)) btns.push(btn(`peace:${f.id}`, 'peace', tr('Vrede', 'Peace'), { cls: 'good', title: tr('Vrede: wie verliest, betaalt volgens de oorlogsscore', 'Peace: the loser pays according to the war score'), small: t ? `${t} ${tr('goud', 'gold')}` : '' }));
       } else {
         const dw = canDeclareWar(s, pid, f.id);
         btns.push(btn(`war:${f.id}`, 'swords', tr('Oorlog', 'War'), { cls: 'danger', disabled: !dw.ok, title: dw.reason || tr('Oorlog verklaren: hun bondgenoten kunnen meedoen', 'Declare war: their allies may join') }));
@@ -683,12 +693,16 @@ export class Hud {
           btns.push(btn(`ally:${f.id}`, 'ally', tr('Bondgenoot', 'Ally'), { disabled: !ca.ok, title: ca.reason || tr(`Bondgenootschap: zij aanvaarden bij mening ≥ ${DIPLOMACY.allianceMinOpinion} of een gemeenschappelijke vijand`, `Alliance: they accept at opinion ≥ ${DIPLOMACY.allianceMinOpinion} or a common enemy`) }));
         }
       }
+      if (!myVassal && !myLord) {
+        const cv = canDemandVassal(s, pid, f.id);
+        if (cv.ok) btns.push(btn(`vassal:${f.id}`, 'flag', tr('Vazal eisen', 'Demand vassalage'), { title: tr('Ze aanvaarden als jij veel sterker bent of de oorlog wint. Een vazal betaalt schatting en vecht mee; later kun je hem inlijven. Weigeren betekent vaak oorlog.', 'They accept if you are much stronger or winning the war. A vassal pays tribute and fights alongside you; later you can annex it. Refusal often means war.') }));
+      }
       const allies = alliesOf(s, f.id).map((id) => `<i class="dot" title="${esc(s.factions[id].name)}" style="background: rgb(${s.factions[id].color.join(',')})"></i>`).join('');
-      const theirWars = warsOf(s, f.id).filter((id) => id !== pid).map((id) => `<i class="dot" title="${tr('In oorlog met', 'At war with')} ${esc(s.factions[id].name)}" style="background: rgb(${s.factions[id].color.join(',')})"></i>`).join('');
+      const theirWars = isWarMode(s) ? '' : warsOf(s, f.id).filter((id) => id !== pid).map((id) => `<i class="dot" title="${tr('In oorlog met', 'At war with')} ${esc(s.factions[id].name)}" style="background: rgb(${s.factions[id].color.join(',')})"></i>`).join('');
       const opL = op < 0 ? 50 + op / 2 : 50;
       const opW = Math.abs(op) / 2;
       html += `<tr><td><i class="sw" style="background: rgb(${f.color.join(',')})"></i><b>${esc(f.name)}</b><div class="small muted" title="${esc(cultureDesc(f.culture))}">${esc(cultureName(f.culture))}</div><div class="small muted">${allies ? `${ic('ally')}${allies}` : ''} ${theirWars ? `${ic('swords')}${theirWars}` : ''}</div></td>
-        <td><span class="pill ${REL_CLASS[r]}">${ic(RI[r])}${relName(r)}</span>${truce > 0 ? `<div class="small muted">${tr('bestand', 'truce')} ${Math.ceil(truce)}s</div>` : ''}</td>
+        <td><span class="pill ${REL_CLASS[r]}">${ic(RI[r])}${myVassal ? tr('Jouw vazal', 'Your vassal') : myLord ? tr('Leenheer', 'Overlord') : f.overlord ? tr(`Vazal van ${s.factions[f.overlord].name}`, `Vassal of ${s.factions[f.overlord].name}`) : relName(r)}</span>${truce > 0 ? `<div class="small muted">${tr('bestand', 'truce')} ${Math.ceil(truce)}s</div>` : ''}</td>
         <td><span class="obar" title="${op}"><span class="${op < 0 ? 'neg' : 'pos'}" style="left:${opL}%;width:${opW}%"></span></span><small class="${op < -20 ? 'neg' : op > 20 ? 'pos' : 'muted'}">${op > 0 ? '+' : ''}${op}</small></td>
         <td><span class="pbar ${pw > 1.4 ? 'neg' : pw < 0.7 ? 'pos' : ''}"><span style="width:${Math.round(Math.min(1, pw / 4) * 100)}%"></span></span><small>×${pw.toFixed(1)}</small></td>
         <td class="num ${sc < 0 ? 'neg' : sc > 0 ? 'pos' : ''}">${war ? (sc > 0 ? '+' : '') + sc : '–'}</td>
@@ -768,12 +782,14 @@ export class Hud {
   private renderRanking(): void {
     const { s } = this.g;
     const max = Math.max(1, ...s.factions.map((f) => f.landTiles));
-    const rows = s.factions
-      .filter((f) => f.id !== 0)
-      .sort((a, b) => b.landTiles - a.landTiles)
+    const sorted = s.factions.filter((f) => f.id !== 0 && (f.alive || s.factions.length <= 9)).sort((a, b) => b.landTiles - a.landTiles);
+    const top = sorted.slice(0, 10);
+    const me = s.factions[s.playerId];
+    if (me && !top.includes(me)) top.push(me);
+    const rows = top
       .map(
         (f) =>
-          `<div class="rank ${f.alive ? '' : 'dead'} ${f.id === s.playerId ? 'me' : ''}"><i style="background: rgb(${f.color.join(',')})"></i><span class="rn">${esc(f.name)}</span>${f.id !== s.playerId && atWar(s, s.playerId, f.id) ? `<span class="tag war" title="${tr('In oorlog', 'At war')}">${ic('swords')}</span>` : ''}${f.id !== s.playerId && allied(s, s.playerId, f.id) ? `<span class="tag ally" title="${tr('Bondgenoot', 'Ally')}">${ic('ally')}</span>` : ''}<span class="rbar"><span style="width:${Math.round((f.landTiles / max) * 100)}%;background: rgb(${f.color.join(',')})"></span></span><b>${((f.landTiles / s.totalLand) * 100).toFixed(1)}%</b></div>`,
+          `<div class="rank ${f.alive ? '' : 'dead'} ${f.id === s.playerId ? 'me' : ''}"><i style="background: rgb(${f.color.join(',')})"></i><span class="rn">${esc(f.name)}${f.overlord ? ` <small class="muted" title="${tr('Vazal van', 'Vassal of')} ${esc(s.factions[f.overlord].name)}">⚑</small>` : ''}</span>${f.id !== s.playerId && atWar(s, s.playerId, f.id) ? `<span class="tag war" title="${tr('In oorlog', 'At war')}">${ic('swords')}</span>` : ''}${f.id !== s.playerId && allied(s, s.playerId, f.id) ? `<span class="tag ally" title="${tr('Bondgenoot', 'Ally')}">${ic('ally')}</span>` : ''}<span class="rbar"><span style="width:${Math.round((f.landTiles / max) * 100)}%;background: rgb(${f.color.join(',')})"></span></span><b>${((f.landTiles / s.totalLand) * 100).toFixed(1)}%</b></div>`,
       )
       .join('');
     this.ranking.innerHTML = rows;

@@ -4,6 +4,7 @@
  */
 import { tr } from '../i18n';
 import {
+  FAST,
   CAPTURE_SETTLEMENT_LAND,
   CASTLE,
   Cost,
@@ -21,7 +22,7 @@ import { MinHeap } from '../core/heap';
 import { F, neighbors4 } from '../world/map';
 import { canAfford, pay, refund } from './buildings';
 import { isActive } from './economy';
-import { Expansion, GameState, armyPos, log, markDirty, newId, setOwner } from './state';
+import { isFast, Expansion, GameState, armyPos, log, markDirty, newId, setOwner } from './state';
 
 const N4 = new Int32Array(4);
 
@@ -349,7 +350,7 @@ export function startExpansion(s: GameState, fid: number, pkg: number, tx: numbe
   const len = Math.hypot(dx, dy) || 1;
   const e: Expansion = {
     id: newId(s),
-    points: p.points,
+    points: p.points * (isFast(s) ? FAST.expansionPointsMult : 1),
     tx,
     ty,
     ox: ox - (dx / len) * 6,
@@ -371,7 +372,7 @@ export function tickExpansions(s: GameState): void {
     if (!f.expansions.length) continue;
     for (let ei = f.expansions.length - 1; ei >= 0; ei--) {
       const e = f.expansions[ei];
-      e.carry += EXPANSION.tilesPerSec / TICK_RATE;
+      e.carry += (EXPANSION.tilesPerSec * (isFast(s) ? FAST.expansionSpeedMult : 1)) / TICK_RATE;
       let guard = 0;
       while (e.carry > 0 && e.points > 0 && guard++ < 40) {
         const dirx = e.tx - e.ox;

@@ -1,5 +1,6 @@
 import './style.css';
-import { AI, BuildingType, CULTURES, MAP_DEFAULTS, MAP_TYPES, TICK_RATE, U, UNIT_COUNT, UnitId } from './config/balance';
+import { AI, BuildingType, CULTURES, EMBLEM_COUNT, FACTION_STYLES, MAP_DEFAULTS, MAP_TYPES, PERKS, Perk, TICK_RATE, U, UNIT_COUNT, UnitId } from './config/balance';
+import { drawShield } from './render/icons';
 import { hashSeed } from './core/rng';
 import { Camera, Mode, Renderer, UIState } from './render/renderer';
 import {
@@ -14,7 +15,7 @@ import {
   splitArmy,
   stationArmy,
 } from './sim/armies';
-import { answerOffer, breakAlliance, declareWar, fairTribute, propose } from './sim/diplomacy';
+import { annex, answerOffer, breakAlliance, declareWar, fairTribute, propose, releaseVassal } from './sim/diplomacy';
 import { canCreateRoute, canSendConvoy, createRoute, interceptPoint, removeRoute, sendConvoy } from './sim/convoys';
 import { assignToFront, createFront, deleteFront, executePlan, getFront, setPlan, unassign } from './sim/fronts';
 import { disbandLevies, raiseAllLevies, raiseLevy } from './sim/levy';
@@ -932,6 +933,18 @@ class Game {
       case 'break':
         breakAlliance(s, pid, Number(arg));
         break;
+      case 'vassal': {
+        const r = propose(s, pid, Number(arg), 'vassal');
+        if (r === 'accepted') this.flash(tr(`${s.factions[Number(arg)].name} is nu je vazal.`, `${s.factions[Number(arg)].name} is now your vassal.`));
+        else if (r === 'invalid') this.flash(tr('Dat kan nu niet.', 'That is not possible now.'));
+        break;
+      }
+      case 'annex':
+        if (!annex(s, pid, Number(arg))) this.flash(tr('Inlijven lukt niet.', 'Cannot annex.'));
+        break;
+      case 'release':
+        if (confirm(tr(`${s.factions[Number(arg)].name} vrijlaten?`, `Release ${s.factions[Number(arg)].name}?`))) releaseVassal(s, pid, Number(arg));
+        break;
       case 'offer-yes':
         answerOffer(s, Number(arg), true);
         break;
@@ -1090,15 +1103,116 @@ async function loadGame(slot: string): Promise<void> {
   }
 }
 
+/** Keuzes voor het eigen land (onthouden tussen spellen). */
+const realm: { color: [number, number, number]; emblem: number } = { color: FACTION_STYLES[0].color, emblem: FACTION_STYLES[0].emblem };
+
+function saveRealm(c: object): void {
+  try {
+    localStorage.setItem('banier-realm', JSON.stringify(c));
+  } catch {
+    /* geen opslag */
+  }
+}
+
+function loadRealm(): { name?: string; capital?: string; color?: [number, number, number]; emblem?: number; perk?: string } {
+  try {
+    return JSON.parse(localStorage.getItem('banier-realm') || '{}');
+  } catch {
+    return {};
+  }
+}
+
+const PERK_TEXT: Record<Perk, [string, string, string, string]> = {
+  evenwicht: ['Evenwicht', 'Balanced', 'Geen bonus.', 'No bonus.'],
+  handel: ['Handelaars', 'Merchants', '+400 goud en +200 voedsel.', '+400 gold and +200 food.'],
+  krijg: ['Krijgers', 'Warriors', 'Een lijfwacht van 55 man en +60 ijzer.', 'A household guard of 55 men and +60 iron.'],
+  groei: ['Kolonisten', 'Settlers', 'Groter startland en +60 inwoners.', 'Larger starting land and +60 people.'],
+  bouw: ['Bouwers', 'Builders', '+250 hout en +200 steen.', '+250 wood and +200 stone.'],
+};
+
+function hex(c: [number, number, number]): string {
+  return '#' + c.map((v) => v.toString(16).padStart(2, '0')).join('');
+}
+
+function drawRealmPreview(): void {
+  const cv = $<HTMLCanvasElement>('cpreview');
+  const ctx = cv.getContext('2d')!;
+  ctx.clearRect(0, 0, cv.width, cv.height);
+  drawShield(ctx, cv.width / 2, cv.height / 2, cv.width * 0.8, cv.height * 0.82, realm.color, realm.emblem);
+  document.querySelectorAll<HTMLElement>('#ccolors .sw').forEach((el) => el.classList.toggle('on', el.dataset.c === hex(realm.color)));
+  document.querySelectorAll<HTMLCanvasElement>('#cemblems canvas').forEach((el, k) => {
+    el.classList.toggle('on', k === realm.emblem);
+    const c2 = el.getContext('2d')!;
+    c2.clearRect(0, 0, el.width, el.height);
+    drawShield(c2, el.width / 2, el.height / 2, el.width * 0.78, el.height * 0.8, realm.color, k);
+  });
+}
+
+function setupRealm(): void {
+  const saved = loadRealm();
+  if (saved.color && saved.color.length === 3) realm.color = saved.color;
+  if (typeof saved.emblem === 'number') realm.emblem = saved.emblem % EMBLEM_COUNT;
+  $<HTMLInputElement>('cname').value = saved.name ?? FACTION_STYLES[0].name;
+  $<HTMLInputElement>('ccap').value = saved.capital ?? '';
+  const sw = $('ccolors');
+  sw.innerHTML =
+    FACTION_STYLES.map((f) => `<button type="button" class="sw" data-c="${hex(f.color)}" style="background:${hex(f.color)}" title="${hex(f.color)}"></button>`).join('') +
+    `<label class="sw custom" title="${tr('Eigen kleur', 'Custom colour')}"><input type="color" id="ccustom" /></label>`;
+  sw.addEventListener('click', (e) => {
+    const b = (e.target as HTMLElement).closest<HTMLElement>('.sw[data-c]');
+    if (!b) return;
+    const h = b.dataset.c!;
+    realm.color = [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16)) as [number, number, number];
+    drawRealmPreview();
+  });
+  const cc = $<HTMLInputElement>('ccustom');
+  cc.value = hex(realm.color);
+  cc.addEventListener('input', () => {
+    realm.color = [1, 3, 5].map((i) => parseInt(cc.value.slice(i, i + 2), 16)) as [number, number, number];
+    drawRealmPreview();
+  });
+  const em = $('cemblems');
+  em.innerHTML = Array.from({ length: EMBLEM_COUNT }, (_, k) => `<canvas width="34" height="40" data-k="${k}"></canvas>`).join('');
+  em.addEventListener('click', (e) => {
+    const c = (e.target as HTMLElement).closest<HTMLCanvasElement>('canvas');
+    if (!c) return;
+    realm.emblem = Number(c.dataset.k);
+    drawRealmPreview();
+  });
+  if (saved.perk) $<HTMLSelectElement>('perk').dataset.v = saved.perk;
+  drawRealmPreview();
+}
+
 function startGame(): void {
   const seedText = ($<HTMLInputElement>('seed').value || '').trim() || String(Math.floor(Math.random() * 1e9));
   const factions = Number($<HTMLInputElement>('factions').value);
   const difficulty = $<HTMLSelectElement>('difficulty').value;
   const mapType = $<HTMLSelectElement>('maptype').value;
-  const color = Number($<HTMLSelectElement>('color').value);
   const culture = Number($<HTMLSelectElement>('culture').value);
   const pick = $<HTMLInputElement>('pickstart').checked;
-  const opts: NewGameOptions = { seed: hashSeed(seedText), factions, difficulty, mapType, width: MAP_DEFAULTS.width, height: MAP_DEFAULTS.height, playerId: Math.min(color, factions), culture };
+  // Meer landen = grotere kaart (tot dubbele oppervlakte).
+  const k = Math.sqrt(Math.max(1, Math.min(2, factions / 10)));
+  const custom = {
+    name: $<HTMLInputElement>('cname').value,
+    capital: $<HTMLInputElement>('ccap').value,
+    color: realm.color,
+    emblem: realm.emblem,
+    perk: $<HTMLSelectElement>('perk').value as Perk,
+  };
+  saveRealm(custom);
+  const opts: NewGameOptions = {
+    seed: hashSeed(seedText),
+    factions,
+    difficulty,
+    mapType,
+    width: Math.round(MAP_DEFAULTS.width * k),
+    height: Math.round(MAP_DEFAULTS.height * k),
+    playerId: 1,
+    culture,
+    custom,
+    pace: $<HTMLSelectElement>('pace').value as 'snel' | 'normaal',
+    mode: $<HTMLSelectElement>('mode').value as 'normaal' | 'oorlog',
+  };
   const launch = (o: NewGameOptions, choose: boolean) => {
     $('loading').classList.remove('hidden');
     setTimeout(() => {
@@ -1118,6 +1232,7 @@ function startGame(): void {
 
 function init(): void {
   $<HTMLInputElement>('seed').value = String(Math.floor(Math.random() * 1e9));
+  setupRealm();
   const fac = $<HTMLInputElement>('factions');
   const facLabel = $('factions-label');
   fac.value = String(MAP_DEFAULTS.factions);
@@ -1151,6 +1266,26 @@ function init(): void {
     const cd = () => ($('culture-desc').textContent = Number(cu.value) >= 0 ? cultureDesc(Number(cu.value)) : '');
     cu.onchange = cd;
     cd();
+    const pk = $<HTMLSelectElement>('perk');
+    const pv = pk.value || pk.dataset.v || 'evenwicht';
+    pk.innerHTML = PERKS.map((p) => `<option value="${p}">${tr(PERK_TEXT[p][0], PERK_TEXT[p][1])} — ${tr(PERK_TEXT[p][2], PERK_TEXT[p][3])}</option>`).join('');
+    pk.value = pv;
+    const md = $<HTMLSelectElement>('mode');
+    const mv = md.value || 'normaal';
+    md.innerHTML = `<option value="normaal">${tr('Veroveren (normaal)', 'Conquest (normal)')}</option><option value="oorlog">${tr('Alleen oorlog', 'Total war')}</option>`;
+    md.value = mv;
+    const mdesc = () =>
+      ($('mode-desc').textContent =
+        md.value === 'oorlog'
+          ? tr('Iedereen is meteen in oorlog met iedereen. Elk land begint met een leger en krijgt elke 30 s gratis versterkingen. Geen vrede, wel vazallen.', 'Everyone is at war with everyone from the start. Every realm begins with an army and gets free reinforcements every 30 s. No peace, but vassals.')
+          : tr('Bouw je land op, breid uit, sluit vrede of verklaar oorlog. Maak zwakkere landen tot vazal.', 'Build your realm, expand, make peace or declare war. Turn weaker realms into vassals.'));
+    md.onchange = mdesc;
+    mdesc();
+    const pc = $<HTMLSelectElement>('pace');
+    const pcv = pc.value || 'snel';
+    pc.innerHTML = `<option value="snel">${tr('Snel en eenvoudig', 'Fast and simple')}</option><option value="normaal">${tr('Normaal', 'Normal')}</option>`;
+    pc.title = tr('Snel: dubbele startmiddelen, half zo lang bouwen, sneller rekruteren en uitbreiden, minder bevoorradingszorgen. Normaal: trager, bevoorrading telt volledig.', 'Fast: double starting resources, half the build time, faster recruiting and expansion, fewer supply worries. Normal: slower, supply fully counts.');
+    pc.value = pcv;
   };
   const langSel = $<HTMLSelectElement>('lang');
   const applyLang = (l: Lang) => {

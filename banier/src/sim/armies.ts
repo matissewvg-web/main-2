@@ -4,6 +4,7 @@
  */
 import { ordinal, tr } from '../i18n';
 import {
+  FAST,
   ARMY,
   BATTLE,
   DIPLOMACY,
@@ -40,7 +41,7 @@ import { F, GameMap } from '../world/map';
 import { canAfford, pay, removeBuilding, settlementHas } from './buildings';
 import { Side, moraleAfterLoss, applyLosses, casualties, strength } from './combat';
 import { isActive } from './economy';
-import { Army, Building, Comp, GameState, Settlement, allied, armyPos, atWar, compTotal, emptyComp, log, markDirty, newId, setOwner, wallDef } from './state';
+import { isFast, Army, Building, Comp, GameState, Settlement, allied, armyPos, atWar, compTotal, emptyComp, log, markDirty, newId, setOwner, wallDef } from './state';
 import { addWarScore } from './diplomacy';
 import { claimAround } from './territory';
 
@@ -278,7 +279,7 @@ export function hire(s: GameState, st: Settlement, unit: UnitId): boolean {
   const pr = (f.exPressure ??= {});
   pr.merc = Math.min(3, (pr.merc ?? 0) + MERCENARY.pressurePerHire);
   const n = COMPANY_SIZE[unit];
-  const t = Math.round(UNITS[unit].trainTime * TICK_RATE * MERCENARY.timeMult);
+  const t = Math.round(UNITS[unit].trainTime * TICK_RATE * MERCENARY.timeMult * (isFast(s) ? FAST.trainTimeMult : 1));
   const rally = f.rallyArmy >= 0 ? s.armies.get(f.rallyArmy) : undefined;
   st.queue.push({ unit, count: n, ticksLeft: t, ticksTotal: t, armyId: rally && rally.owner === st.owner && rally.garrisonOf < 0 ? rally.id : -1 });
   return true;
@@ -290,7 +291,7 @@ export function recruit(s: GameState, st: Settlement, unit: UnitId): boolean {
   const n = COMPANY_SIZE[unit];
   pay(s.factions[st.owner].res, def.cost, n);
   st.pop -= n;
-  const t = Math.round(def.trainTime * TICK_RATE);
+  const t = Math.round(def.trainTime * TICK_RATE * (isFast(s) ? FAST.trainTimeMult : 1));
   const f = s.factions[st.owner];
   const rally = f.rallyArmy >= 0 ? s.armies.get(f.rallyArmy) : undefined;
   st.queue.push({ unit, count: n, ticksLeft: t, ticksTotal: t, armyId: rally && rally.owner === st.owner && rally.garrisonOf < 0 ? rally.id : -1 });
@@ -550,6 +551,9 @@ export function orderMove(s: GameState, a: Army, tx: number, ty: number): void {
     const o = m.owner[m.idx(tx, ty)];
     if (o !== 0 && atWar(s, a.owner, o) && a.stance === 'hold' && a.joinId < 0) a.stance = 'attack';
   }
+  // Zelfde doel en het huidige pad komt er nog: niet opnieuw zoeken.
+  const goal = m.idx(tx, ty);
+  if (a.pathIdx < a.path.length && a.path[a.path.length - 1] === goal) return;
   // AI-legers zoeken minder ver (piekbeperking); halen ze het doel niet, dan lopen ze
   // het beste deelpad en zoeken onderweg opnieuw.
   const path = findPath(s, a.owner, a.x, a.y, tx, ty, s.factions[a.owner]?.ai ? AI_PATH_NODES : 60000);
@@ -653,7 +657,7 @@ export function tickSupply(s: GameState, dt: number): void {
     const inRange = m.owner[i] === a.owner && s.supplyCost[i] <= SUPPLY.range;
     const depot = nearGranary(s, a);
     if (inRange) a.supply = Math.min(1, a.supply + SUPPLY.refillPerSec * (depot ? GRANARY.refillMult : 1) * dt);
-    else a.supply = Math.max(0, a.supply - SUPPLY.drainPerSec * dt);
+    else a.supply = Math.max(0, a.supply - SUPPLY.drainPerSec * (isFast(s) ? FAST.supplyDrainMult : 1) * dt);
     if (depot && a.routTicks <= 0) a.morale = Math.min(1, a.morale + GRANARY.moraleRegenBonus * dt);
     // Terrein: ziekte in moeras, kou in de bergen.
     const att = TERRAIN[m.terrain[i]]?.attrition ?? 0;

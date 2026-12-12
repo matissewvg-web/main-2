@@ -1,5 +1,6 @@
 import { getLang, tr } from '../i18n';
 import {
+  FAST,
   BUILDINGS,
   BuildingType,
   CASTLE,
@@ -15,7 +16,7 @@ import {
   WALLS,
 } from '../config/balance';
 import { F, isFlat } from '../world/map';
-import { Building, GameState, Resources, Settlement, log, markDirty, newId } from './state';
+import { isFast, Building, GameState, Resources, Settlement, log, markDirty, newId } from './state';
 
 // ---------------------------------------------------------------------------
 // Kosten
@@ -175,8 +176,8 @@ export function placeBuilding(s: GameState, fid: number, type: BuildingType, x: 
     y,
     owner: fid,
     level: 1,
-    buildLeft: Math.round(def.buildTime * TICK_RATE),
-    buildTotal: Math.round(def.buildTime * TICK_RATE),
+    buildLeft: Math.round(def.buildTime * TICK_RATE * (isFast(s) ? FAST.buildTimeMult : 1)),
+    buildTotal: Math.round(def.buildTime * TICK_RATE * (isFast(s) ? FAST.buildTimeMult : 1)),
     upgrading: false,
     hp: def.hp,
     penalty: 0,
@@ -207,7 +208,7 @@ export function canUpgrade(s: GameState, b: Building): PlaceCheck {
 export function upgradeBuilding(s: GameState, b: Building): boolean {
   if (!canUpgrade(s, b).ok) return false;
   pay(s.factions[b.owner].res, upgradeCost(b));
-  const t = Math.round(BUILDINGS[b.type].buildTime * TICK_RATE * (0.6 + 0.4 * b.level));
+  const t = Math.round(BUILDINGS[b.type].buildTime * TICK_RATE * (0.6 + 0.4 * b.level) * (isFast(s) ? FAST.buildTimeMult : 1));
   b.buildLeft = t;
   b.buildTotal = t;
   b.upgrading = true;

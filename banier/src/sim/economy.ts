@@ -4,6 +4,7 @@
  */
 import { tr } from '../i18n';
 import {
+  FAST,
   BUILDINGS,
   EXCHANGE,
   COMBAT,
@@ -28,7 +29,7 @@ import {
   UPKEEP,
 } from '../config/balance';
 import { canAfford, factionHas, pay } from './buildings';
-import { Building, Comp, GameState, Resources, Settlement, log } from './state';
+import { isFast, Building, Comp, GameState, Resources, Settlement, log } from './state';
 
 export function zeroRes(): Resources {
   return { food: 0, wood: 0, stone: 0, iron: 0, gold: 0 };
@@ -213,7 +214,7 @@ export function economyTick(s: GameState, dt: number): void {
       const max = SETTLEMENT_TIERS[st.tier].maxPop;
       if (f.starving) st.pop -= st.pop * POP_STARVE_PER_SEC * dt;
       else if (st.pop < max) {
-        st.pop = Math.min(max, st.pop + Math.max(POP_MIN_GROWTH_PER_SEC * growth, st.pop * POP_GROWTH_PER_SEC * growth) * dt);
+        st.pop = Math.min(max, st.pop + Math.max(POP_MIN_GROWTH_PER_SEC * growth, st.pop * POP_GROWTH_PER_SEC * growth) * dt * (isFast(s) ? FAST.popGrowthMult : 1));
       } else if (st.pop > max) st.pop = Math.max(max, st.pop - st.pop * 0.01 * dt);
       if (st.pop < 1) st.pop = 1;
     }

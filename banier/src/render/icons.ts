@@ -45,7 +45,7 @@ export function drawShield(
   ctx.fillStyle = chargeColor(color);
   const l = x - w / 2;
   const t = y - h / 2;
-  switch (emblem % 8) {
+  switch (emblem % 12) {
     case 0: // keper
       ctx.beginPath();
       ctx.moveTo(l, y + h * 0.15);
@@ -95,6 +95,34 @@ export function drawShield(
       shieldPath(ctx, x, y, w, h);
       ctx.stroke();
       break;
+    case 8: // gevierendeeld
+      ctx.fillRect(l, t, w / 2, h / 2);
+      ctx.fillRect(x, y, w / 2, h / 2);
+      break;
+    case 9: // schijf
+      ctx.beginPath();
+      ctx.arc(x, y - h * 0.04, w * 0.24, 0, Math.PI * 2);
+      ctx.fill();
+      break;
+    case 10: // gedeeld
+      ctx.fillRect(x, t, w / 2, h);
+      break;
+    case 11: { // ster
+      ctx.beginPath();
+      const r1 = w * 0.3;
+      const r2 = w * 0.12;
+      for (let k = 0; k < 10; k++) {
+        const a = -Math.PI / 2 + (k * Math.PI) / 5;
+        const r = k % 2 ? r2 : r1;
+        const px = x + Math.cos(a) * r;
+        const py = y - h * 0.04 + Math.sin(a) * r;
+        if (k) ctx.lineTo(px, py);
+        else ctx.moveTo(px, py);
+      }
+      ctx.closePath();
+      ctx.fill();
+      break;
+    }
   }
   ctx.restore();
   shieldPath(ctx, x, y, w, h);

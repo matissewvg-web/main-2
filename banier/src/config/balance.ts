@@ -24,7 +24,7 @@ export const MAP_DEFAULTS = {
   width: 400,
   height: 250,
   /** Standaardaantal facties (inclusief de speler). */
-  factions: 8,
+  factions: 12,
 };
 
 export type ResKey = 'food' | 'wood' | 'stone' | 'iron' | 'gold';
@@ -823,7 +823,74 @@ export const FACTION_STYLES: { name: string; color: [number, number, number]; em
   { name: 'Huis Lanoy', color: [226, 112, 30], emblem: 5 },
   { name: 'Huis Strael', color: [30, 150, 160], emblem: 6 },
   { name: 'Huis Brabe', color: [210, 210, 200], emblem: 7 },
+  { name: 'Huis Coninck', color: [120, 20, 30], emblem: 8 },
+  { name: 'Huis Vos', color: [20, 50, 110], emblem: 9 },
+  { name: 'Huis Haecht', color: [150, 200, 60], emblem: 10 },
+  { name: 'Huis Rijckel', color: [230, 120, 160], emblem: 11 },
+  { name: 'Huis Sterck', color: [70, 70, 75], emblem: 3 },
+  { name: 'Huis Leeuw', color: [240, 200, 110], emblem: 0 },
+  { name: 'Huis Moerman', color: [90, 60, 30], emblem: 5 },
+  { name: 'Huis Dyle', color: [100, 170, 230], emblem: 6 },
+  { name: 'Huis Wauters', color: [170, 90, 200], emblem: 1 },
+  { name: 'Huis Beke', color: [20, 110, 90], emblem: 4 },
+  { name: 'Huis Ravens', color: [160, 40, 110], emblem: 2 },
+  { name: 'Huis Aelst', color: [200, 80, 60], emblem: 9 },
+  { name: 'Huis Linden', color: [60, 120, 30], emblem: 8 },
+  { name: 'Huis Speeck', color: [255, 160, 60], emblem: 11 },
+  { name: 'Huis Corte', color: [80, 90, 170], emblem: 10 },
+  { name: 'Huis Pauwels', color: [0, 170, 200], emblem: 7 },
 ];
+/** Maximaal aantal facties in een spel. */
+export const MAX_FACTIONS = FACTION_STYLES.length;
+/** Aantal wapenfiguren (zie drawShield). */
+export const EMBLEM_COUNT = 12;
+
+/** Tempo "snel": eenvoudiger en vlotter begin. */
+export const FAST = {
+  startResMult: 2,
+  startPop: 190,
+  buildTimeMult: 0.5,
+  trainTimeMult: 0.6,
+  expansionSpeedMult: 2,
+  expansionPointsMult: 1.5,
+  popGrowthMult: 1.6,
+  supplyDrainMult: 0.3,
+};
+
+/** Startbonus naar keuze voor de speler. */
+export const PERKS = ['evenwicht', 'handel', 'krijg', 'groei', 'bouw'] as const;
+export type Perk = (typeof PERKS)[number];
+
+/** Spelmodus "Alleen oorlog". */
+export const WAR_MODE = {
+  startRes: { food: 1500, wood: 800, stone: 400, iron: 300, gold: 1200 } as Record<ResKey, number>,
+  /** Startleger per factie (per eenheidstype). */
+  army: { militia: 30, spear: 40, sword: 20, archer: 30, knight: 12 } as Partial<Record<UnitId, number>>,
+  /** Om de zoveel seconden komen er gratis versterkingen bij de hoofdstad. */
+  reinforceSec: 30,
+  reinforceBase: 10,
+  reinforcePerSettlement: 4,
+  reinforceMax: 60,
+  /** Verdeling van versterkingen. */
+  mix: { spear: 0.35, archer: 0.25, sword: 0.2, knight: 0.12, militia: 0.08 } as Partial<Record<UnitId, number>>,
+  aggressionMult: 1.4,
+};
+
+/** Vazallen. */
+export const VASSAL = {
+  /** Deel van het goudinkomen van een vazal dat naar de leenheer gaat. */
+  tributeShare: 0.3,
+  /** Vrijwillig vazal als de eisende partij zoveel keer sterker is. */
+  peaceRatio: 3.5,
+  /** In oorlog: vazal worden als je zoveel zwakker bent of duidelijk verliest. */
+  warRatio: 2.2,
+  /** Na zoveel seconden kan de leenheer de vazal inlijven. */
+  annexAfterSec: 240,
+  /** Goud per landtegel om in te lijven. */
+  annexGoldPerTile: 0.6,
+  /** Een vazal wordt onafhankelijk als hij sterker wordt dan dit deel van de leenheer. */
+  breakFreeRatio: 0.9,
+};
 export const NEUTRAL_COLOR: [number, number, number] = [120, 110, 95];
 
 // ---------------------------------------------------------------------------

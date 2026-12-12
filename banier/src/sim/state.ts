@@ -87,6 +87,10 @@ export interface Faction {
   culture: number;
   /** Gekozen uitrusting per eenheidstype (index in VARIANTS). */
   variants: number[];
+  /** Leenheer (0 = onafhankelijk). */
+  overlord?: number;
+  /** Tick waarop deze factie vazal werd. */
+  vassalSince?: number;
 }
 
 export interface RecruitOrder {
@@ -250,7 +254,7 @@ export interface DiploOffer {
   id: number;
   from: number;
   to: number;
-  kind: 'peace' | 'alliance' | 'demand';
+  kind: 'peace' | 'alliance' | 'demand' | 'vassal';
   /** Goud dat `from` betaalt (vrede) of eist (demand); negatief = `from` ontvangt. */
   gold: number;
   expires: number;
@@ -284,6 +288,10 @@ export interface GameEvent {
 }
 
 export interface GameState {
+  /** Tempo: 'snel' = eenvoudiger en vlotter begin. */
+  pace?: 'snel' | 'normaal';
+  /** Spelmodus: 'oorlog' = iedereen in oorlog, gratis versterkingen. */
+  mode?: 'normaal' | 'oorlog';
   map: GameMap;
   rng: Rng;
   seed: number;
@@ -436,6 +444,19 @@ export function relation(s: GameState, a: number, b: number): number {
 export function atWar(s: GameState, a: number, b: number): boolean {
   if (!a || !b || a === b) return false;
   return s.diplo.rel[a * s.diplo.n + b] === REL.War;
+}
+
+export function isFast(s: GameState): boolean {
+  return s.pace === 'snel';
+}
+
+export function isWarMode(s: GameState): boolean {
+  return s.mode === 'oorlog';
+}
+
+/** Is `v` vazal van `o`? */
+export function vassalOf(s: GameState, v: number, o: number): boolean {
+  return !!v && !!o && s.factions[v]?.overlord === o;
 }
 
 export function allied(s: GameState, a: number, b: number): boolean {

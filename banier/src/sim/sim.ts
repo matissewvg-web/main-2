@@ -22,6 +22,10 @@ import {
   UNIT_IDS,
   VICTORY,
   CULTURES,
+  FAST,
+  Perk,
+  UnitId,
+  WAR_MODE,
 } from '../config/balance';
 import { Rng } from '../core/rng';
 import { generateMap } from '../world/mapgen';
@@ -29,6 +33,9 @@ import { aiThink } from './ai';
 import {
   armySize,
   buildGrid,
+  createArmy,
+  mergeArmies,
+  orderMove,
   ensureGarrison,
   removeArmy,
   resetContested,
@@ -42,7 +49,7 @@ import {
   tickSupply,
 } from './armies';
 import { tickBuildings } from './buildings';
-import { aiDiplomacy, recomputeRelations, tickDiplomacy, warsOf } from './diplomacy';
+import { aiDiplomacy, recomputeRelations, tickDiplomacy, tickVassals, warsOf } from './diplomacy';
 import { AI_GEAR } from '../config/balance';
 import { tickExchange } from './economy';
 import { aiReviewGear, initialGear } from './doctrine';
@@ -51,7 +58,7 @@ import { tickConvoySecond, tickConvoys } from './convoys';
 import { tickFronts } from './fronts';
 import { reconcileLevies } from './levy';
 import { NameGen } from './names';
-import { Building, GameState, Settlement, armyPos, atWar, convoyPos, createState, log, newId } from './state';
+import { Building, Comp, GameState, REL, Settlement, armyPos, atWar, convoyPos, createState, emptyComp, log, newId, setRelation } from './state';
 import { claimAround, controlPass, recomputeSupply, recomputeSupport, recomputeZones, tickExpansions } from './territory';
 
 export interface NewGameOptions {
@@ -68,6 +75,22 @@ export interface NewGameOptions {
   culture?: number;
   /** Zelfgekozen startplek van de speler (zie startSpotProblem). */
   playerStart?: { x: number; y: number };
+  /** Eigen land: naam, kleur, wapen, naam van de hoofdstad en startbonus. */
+  custom?: { name?: string; color?: [number, number, number]; emblem?: number; capital?: string; perk?: Perk };
+  /** 'snel' (standaard) of 'normaal'. */
+  pace?: 'snel' | 'normaal';
+  /** 'normaal' of 'oorlog'. */
+  mode?: 'normaal' | 'oorlog';
+}
+
+function colorDist(a: [number, number, number], b: [number, number, number]): number {
+  return Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+}
+
+function compOf(mix: Partial<Record<UnitId, number>>, total = 1): Comp {
+  const c = emptyComp();
+  for (const [k, v] of Object.entries(mix)) c[UNIT_IDS.indexOf(k as UnitId)] = Math.round((v ?? 0) * total);
+  return c;
 }
 
 /** Minimale afstand van een zelfgekozen startplek tot een andere hoofdstad. */
@@ -149,6 +172,27 @@ export function newGame(opts: NewGameOptions): GameState {
   }
   const s = createState(gen.map, opts.seed, opts.factions, playerId);
   s.difficulty = opts.difficulty;
+  s.pace = opts.pace ?? 'snel';
+  s.mode = opts.mode ?? 'normaal';
+  const fast = s.pace === 'snel';
+  const war = s.mode === 'oorlog';
+  for (const f of s.factions) {
+    if (!f.id) continue;
+    if (war) f.res = { ...WAR_MODE.startRes };
+    else if (fast) for (const k of Object.keys(f.res) as (keyof typeof f.res)[]) f.res[k] *= FAST.startResMult;
+  }
+  const cu = opts.custom;
+  const me = s.factions[playerId];
+  if (me && cu) {
+    if (cu.name && cu.name.trim()) me.name = cu.name.trim().slice(0, 28);
+    if (cu.emblem !== undefined) me.emblem = cu.emblem;
+    if (cu.color) {
+      // Lijkt een ander huis te veel op je kleur? Dan krijgt dat huis jouw oude kleur.
+      const clash = s.factions.find((f) => f.id && f.id !== playerId && colorDist(f.color, cu.color!) < 70);
+      if (clash) clash.color = me.color;
+      me.color = cu.color;
+    }
+  }
   const pc = opts.culture ?? -1;
   const pf = s.factions[playerId];
   if (pf && pc >= 0 && pc < CULTURES.length && pf.culture !== pc) {
@@ -171,8 +215,9 @@ export function newGame(opts: NewGameOptions): GameState {
   gen.starts.forEach((p, k) => {
     const fid = k + 1;
     const f = s.factions[fid];
-    const st = addSettlement(s, names, p.x, p.y, fid, 1, START_POP);
+    const st = addSettlement(s, names, p.x, p.y, fid, 1, fast || war ? FAST.startPop : START_POP);
     st.name = names.next();
+    if (fid === playerId && cu?.capital?.trim()) st.name = cu.capital.trim().slice(0, 24);
     f.capitalId = st.id;
     claimAround(s, p.x, p.y, START_LAND_RADIUS, fid, TERRITORY.controlMax);
     const g = ensureGarrison(s, 'settlement', st.id);
@@ -212,6 +257,38 @@ export function newGame(opts: NewGameOptions): GameState {
     }
   });
 
+  // Startbonus van de speler.
+  if (me && cu?.perk) {
+    const cap = s.settlements[me.capitalId];
+    if (cu.perk === 'handel') {
+      me.res.gold += 400;
+      me.res.food += 200;
+    } else if (cu.perk === 'bouw') {
+      me.res.wood += 250;
+      me.res.stone += 200;
+    } else if (cu.perk === 'krijg' && cap) {
+      const a = createArmy(s, playerId, cap.x + 1, cap.y + 1, compOf({ militia: 25, spear: 20, archer: 10 }));
+      a.name = tr('Lijfwacht', 'Household guard');
+      me.res.iron += 60;
+    } else if (cu.perk === 'groei' && cap) {
+      cap.pop = Math.min(SETTLEMENT_TIERS[cap.tier].maxPop, cap.pop + 60);
+      claimAround(s, cap.x, cap.y, START_LAND_RADIUS + 3, playerId, TERRITORY.controlMax, 0);
+    }
+  }
+  // Alleen oorlog: iedereen tegen iedereen, met een startleger.
+  if (war) {
+    for (const f of s.factions) {
+      if (!f.id) continue;
+      const cap = s.settlements[f.capitalId];
+      if (cap) {
+        const a = createArmy(s, f.id, cap.x + 1, cap.y, compOf(WAR_MODE.army));
+        a.name = tr('Hoofdleger', 'Main army');
+      }
+      if (f.ai) f.ai.aggression *= WAR_MODE.aggressionMult;
+      for (const g of s.factions) if (g.id > f.id) setRelation(s, f.id, g.id, REL.War);
+    }
+  }
+
   for (const hm of gen.hamlets) {
     const st = addSettlement(s, names, hm.x, hm.y, 0, 0, 25 + Math.floor(rng.next() * 30));
     const g = ensureGarrison(s, 'settlement', st.id);
@@ -235,12 +312,14 @@ export function step(s: GameState): void {
   if (s.ended || s.pendingBattle) return;
   s.tick++;
   const sub = s.tick % TICK_RATE;
-  if (s.influenceDirty || sub === 0) {
+  // Invloed elke 2 s (of meteen na een wijziging), bevoorrading per derde van
+  // de facties elke seconde: de kaarten hoeven niet tick-precies te zijn.
+  const second = (s.tick - sub) / TICK_RATE;
+  if (s.influenceDirty || (sub === 0 && second % 2 === 0)) {
     recomputeSupport(s);
     s.influenceDirty = false;
   }
-  if (sub === 3) recomputeSupply(s, 0, 2);
-  if (sub === 8) recomputeSupply(s, 1, 2);
+  if (sub === 3) recomputeSupply(s, second % 3, 3);
   if (sub === 0 || sub === 5) recomputeZones(s);
 
   tickBuildings(s);
@@ -265,6 +344,8 @@ export function step(s: GameState): void {
     tickSupply(s, 1);
     tickConvoySecond(s);
     tickExchange(s);
+    if (s.mode === 'oorlog') tickReinforcements(s);
+    tickVassals(s);
     tickDiplomacy(s);
     reconcileLevies(s);
     checkFactions(s);
@@ -278,6 +359,33 @@ export function step(s: GameState): void {
     if (!f.alive || !f.ai) continue;
     if (s.tick >= f.ai.nextThink) aiThink(s, f);
     if (s.tick >= f.ai.nextDiplo) aiDiplomacy(s, f);
+  }
+}
+
+/** Alleen oorlog: elke paar seconden gratis troepen bij elke hoofdstad. */
+function tickReinforcements(s: GameState): void {
+  const sec = Math.floor(s.tick / TICK_RATE);
+  if (sec === 0 || sec % WAR_MODE.reinforceSec !== 0) return;
+  const count = new Array(s.factions.length).fill(0);
+  for (const st of s.settlements) if (st.owner) count[st.owner]++;
+  for (const f of s.factions) {
+    if (!f.id || !f.alive) continue;
+    const cap = s.settlements[f.capitalId];
+    if (!cap || cap.owner !== f.id) continue;
+    const n = Math.min(WAR_MODE.reinforceMax, WAR_MODE.reinforceBase + WAR_MODE.reinforcePerSettlement * count[f.id]);
+    const comp = compOf(WAR_MODE.mix, n);
+    // Bij een verzamelleger of een leger dat bij de hoofdstad staat; anders een nieuw leger.
+    const rally = f.rallyArmy >= 0 ? s.armies.get(f.rallyArmy) : undefined;
+    const near = rally && rally.owner === f.id && rally.garrisonOf < 0 ? null : [...s.armies.values()].find((a) => a.owner === f.id && a.garrisonOf < 0 && !a.inCombat && Math.hypot(a.x - cap.x, a.y - cap.y) < 3);
+    const fresh = createArmy(s, f.id, cap.x + 1, cap.y + 1, comp);
+    fresh.name = tr('Versterkingen', 'Reinforcements');
+    if (near) mergeArmies(s, [near, fresh]);
+    else if (rally && rally.owner === f.id && rally.garrisonOf < 0) {
+      fresh.stance = 'hold';
+      orderMove(s, fresh, Math.round(rally.x), Math.round(rally.y));
+      fresh.joinId = rally.id;
+    }
+    if (f.id === s.playerId) log(s, f.id, tr(`${n} man versterkingen bij ${cap.name}.`, `${n} men of reinforcements at ${cap.name}.`), cap.x, cap.y);
   }
 }
 
@@ -300,13 +408,17 @@ function checkFactions(s: GameState): void {
     s.winner = alive.length === 1 ? alive[0].id : -1;
     return;
   }
-  if (alive.length === 1) {
+  // Vazallen tellen mee voor hun leenheer.
+  const free = alive.filter((f) => !f.overlord);
+  if (free.length === 1) {
     s.ended = true;
-    s.winner = alive[0].id;
+    s.winner = free[0].id;
     return;
   }
-  for (const f of alive) {
-    if (f.landTiles >= s.totalLand * VICTORY.landShare) {
+  const land = new Array(s.factions.length).fill(0);
+  for (const f of alive) land[f.overlord || f.id] += f.landTiles;
+  for (const f of free) {
+    if (land[f.id] >= s.totalLand * VICTORY.landShare) {
       s.ended = true;
       s.winner = f.id;
       log(s, f.id, tr(`${f.name} beheerst ${Math.round(VICTORY.landShare * 100)}% van het land!`, `${f.name} controls ${Math.round(VICTORY.landShare * 100)}% of the land!`));
