@@ -10,7 +10,7 @@
 import { tr } from '../i18n';
 import { COMBAT_X, COMPANY_SIZE, STRIJD, T, TICK_RATE, U, UNIT_COUNT, UNIT_IDS, TERR, UnitId } from '../config/balance';
 import { neighbors4 } from '../world/map';
-import { Army, Faction, GameState, atWar, log } from './state';
+import { Army, Faction, GameState, atWar, avoided, log } from './state';
 import { armySize, captureTile, createArmy, orderMove } from './armies';
 import { armyZone, simpleBuild, troopCap, troops } from './waves';
 import { warsOf } from './diplomacy';
@@ -337,7 +337,7 @@ export function aiCombat(s: GameState, f: Faction): void {
     for (const e of s.armies.values()) {
       if (e.garrisonOf >= 0 || !wars.includes(e.owner)) continue;
       const d = (e.x - a.x) ** 2 + (e.y - a.y) ** 2;
-      if (d < bd && armySize(e) < n * 1.1) {
+      if (d < bd && armySize(e) < n * 1.1 && !avoided(s, a, e.x, e.y)) {
         bd = d;
         tx = e.x;
         ty = e.y;
@@ -347,7 +347,7 @@ export function aiCombat(s: GameState, f: Faction): void {
     if (tx < 0) {
       bd = Infinity;
       for (const st of s.settlements) {
-        if (!wars.includes(st.owner)) continue;
+        if (!wars.includes(st.owner) || avoided(s, a, st.x, st.y)) continue;
         const d = (st.x - a.x) ** 2 + (st.y - a.y) ** 2;
         if (d < bd) {
           bd = d;
@@ -356,7 +356,7 @@ export function aiCombat(s: GameState, f: Faction): void {
         }
       }
       // Te ver weg: eerst de grens oprukken.
-      if (bd > 45 * 45 && front) {
+      if (bd > 45 * 45 && front && !avoided(s, a, front.i % m.w, Math.floor(front.i / m.w))) {
         tx = front.i % m.w;
         ty = Math.floor(front.i / m.w);
       }

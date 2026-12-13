@@ -219,6 +219,11 @@ export interface Army {
   pathIdx: number;
   /** Territoriaal: landingsleger dat bij aankomst een golf wordt. */
   landing?: boolean;
+  /** Ticks dat het leger voor vijandelijk land wacht zonder dat de tegel valt. */
+  blocked?: number;
+  /** Doel waar dit leger net op vastliep: de AI kiest het een tijdje niet opnieuw. */
+  avoid?: { x: number; y: number; until: number };
+
   /** Doel-nederzetting (aanval op gehucht/stad) of -1. */
   targetSettlement: number;
   /** -1 voor veldlegers, anders het id van de nederzetting/burcht. */
@@ -602,4 +607,10 @@ export function convoyPos(c: Convoy): { x: number; y: number } {
 
 export function armyPos(a: Army): { x: number; y: number } {
   return { x: a.x + (a.nx - a.x) * a.progress + 0.5, y: a.y + (a.ny - a.y) * a.progress + 0.5 };
+}
+
+/** Ligt (x, y) bij een doel waarop dit leger recent vastliep? */
+export function avoided(s: GameState, a: Army, x: number, y: number): boolean {
+  const v = a.avoid;
+  return !!v && v.until > s.tick && (v.x - x) ** 2 + (v.y - y) ** 2 < 10 * 10;
 }

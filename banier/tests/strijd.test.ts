@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { newGame } from '../src/sim/sim';
 import { STRIJD, T, TICK_RATE, U } from '../src/config/balance';
 import { canDeploy, deployArmy, isSupplied, suppliedMap, tickEncirclement } from '../src/sim/encircle';
-import { atWar } from '../src/sim/state';
-import { createArmy, tickCombat, buildGrid } from '../src/sim/armies';
+import { atWar, avoided } from '../src/sim/state';
+import { createArmy, tickCombat, buildGrid, tickMovement } from '../src/sim/armies';
 
 const game = () => newGame({ seed: 99, factions: 6, difficulty: 'normaal', mapType: 'continent', playerId: 1, style: 'strijd' });
 
@@ -91,5 +91,40 @@ describe('Strijd', () => {
     s.tacticalBattles = false;
     tickCombat(s, buildGrid(s));
     expect(mid.flanked).toBe(true);
+  });
+  it('een leger dat niet door vijandelijk land komt, geeft het na 30 s op', () => {
+    const s = game();
+    const m = s.map;
+    // Zoek een eigen tegel van 1 naast vijandelijk land.
+    let from = -1;
+    let to = -1;
+    for (let i = 0; i < m.size && from < 0; i++) {
+      if (m.owner[i] !== 1 || m.terrain[i] === T.Water) continue;
+      const x = i % m.w;
+      const y = Math.floor(i / m.w);
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        if (!m.inBounds(x + dx, y + dy) || from >= 0) continue;
+        const j = m.idx(x + dx, y + dy);
+        if (m.owner[j] > 1 && atWar(s, 1, m.owner[j]) && m.terrain[j] !== T.Water && m.terrain[j] !== T.Mountain) {
+          from = i;
+          to = j;
+        }
+      }
+    }
+    expect(from).toBeGreaterThanOrEqual(0);
+    const comp = new Array(10).fill(0);
+    comp[U.spear] = 50;
+    const a = createArmy(s, 1, from % m.w, Math.floor(from / m.w), comp);
+    a.stance = 'attack';
+    a.target = { x: to % m.w, y: Math.floor(to / m.w) };
+    a.path = [to];
+    a.pathIdx = 0;
+    a.repathAt = 1e9;
+    for (let t = 0; t < 29 * TICK_RATE; t++) tickMovement(s);
+    expect(a.target).not.toBeNull();
+    for (let t = 0; t < 3 * TICK_RATE; t++) tickMovement(s);
+    expect(a.target).toBeNull();
+    expect(a.path.length).toBe(0);
+    expect(avoided(s, a, to % m.w, Math.floor(to / m.w))).toBe(true);
   });
 });

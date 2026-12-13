@@ -14,7 +14,7 @@ import { tr } from '../i18n';
 import { COMPANY_SIZE, DIPLOMACY, T, TERR, TERRAIN, TICK_RATE, U, UNIT_COUNT, UNIT_IDS, UnitId } from '../config/balance';
 import { neighbors4 } from '../world/map';
 import { NameGen } from './names';
-import { Army, Building, Faction, GameState, Settlement, Wave, allied, atWar, log, markDirty, newId, setOwner } from './state';
+import { Army, Building, Faction, GameState, Settlement, Wave, allied, atWar, avoided, log, markDirty, newId, setOwner } from './state';
 import { addWarScore, canDeclareWar, declareWar, warsOf } from './diplomacy';
 import { armySize, captureSettlement, createArmy, findPath, garrisonOfSettlement, orderMove, removeArmy } from './armies';
 import { hasNavy, isSeaCoast } from './naval';
@@ -836,7 +836,7 @@ function aiSimpleArmies(s: GameState, f: Faction, t: number, cap: number, wars: 
     for (const e of s.armies.values()) {
       if (e.garrisonOf >= 0 || !wars.includes(e.owner) || e.landing) continue;
       const d = (e.x - a.x) ** 2 + (e.y - a.y) ** 2;
-      if (d < bd && armySize(e) < armySize(a) * 1.3) {
+      if (d < bd && armySize(e) < armySize(a) * 1.3 && !avoided(s, a, e.x, e.y)) {
         bd = d;
         tx = e.x;
         ty = e.y;
@@ -846,7 +846,7 @@ function aiSimpleArmies(s: GameState, f: Faction, t: number, cap: number, wars: 
     if (tx < 0) {
       bd = Infinity;
       for (const st of s.settlements) {
-        if (!wars.includes(st.owner)) continue;
+        if (!wars.includes(st.owner) || avoided(s, a, st.x, st.y)) continue;
         const d = (st.x - a.x) ** 2 + (st.y - a.y) ** 2;
         if (d < bd) {
           bd = d;

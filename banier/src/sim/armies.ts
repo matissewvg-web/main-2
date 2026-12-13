@@ -130,6 +130,9 @@ export function armySpeed(a: Army, m?: GameMap, tile = -1): number {
   return ARMY.baseSpeed * slow * (a.supply < SUPPLY.lowThreshold ? ARMY.lowSupplySpeedMult : 1);
 }
 
+/** Na zoveel ticks wachten voor vijandelijk land dat niet valt, geeft een leger het op. */
+const ARMY_BLOCK_TICKS = 30 * TICK_RATE;
+
 function stopArmy(a: Army): void {
   a.path = [];
   a.pathIdx = 0;
@@ -611,7 +614,16 @@ export function tickMovement(s: GameState): void {
       a.nx = a.x;
       a.ny = a.y;
       if (a.stance === 'hold') stopArmy(a);
-      else if (s.tick >= a.repathAt && a.target) {
+      else if ((a.blocked = (a.blocked ?? 0) + 1) > ARMY_BLOCK_TICKS && a.frontId < 0) {
+        // De vijand houdt stand (te sterke verdediging of een fort): niet eeuwig blijven wachten.
+        a.blocked = 0;
+        stopArmy(a);
+        if (a.target) a.avoid = { x: a.target.x, y: a.target.y, until: s.tick + 90 * TICK_RATE };
+        a.target = null;
+        a.targetSettlement = -1;
+        if (a.owner && s.factions[a.owner].isPlayer)
+          log(s, a.owner, tr(`${armyName(s, a)} komt niet door: de vijand houdt stand. Stuur meer troepen of kies een ander doel.`, `${armyName(s, a)} cannot break through: the enemy holds. Send more troops or pick another target.`), a.x, a.y);
+      } else if (s.tick >= a.repathAt && a.target) {
         // Af en toe een betere weg zoeken (de front verschuift).
         a.repathAt = s.tick + 40;
         const p = findPath(s, a.owner, a.x, a.y, a.target.x, a.target.y, 20000, false, true);
@@ -639,6 +651,7 @@ export function tickMovement(s: GameState): void {
       a.x = nx;
       a.y = ny;
       a.progress = 0;
+      a.blocked = 0;
       a.pathIdx++;
       if (a.pathIdx >= a.path.length) {
         a.nx = a.x;
